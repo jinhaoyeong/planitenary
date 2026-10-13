@@ -8,11 +8,11 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta id="apple-status-bar" name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Travel Handbook" />
-    <meta id="theme-color" name="theme-color" content="#FAF7F2" />
+    <meta name="apple-mobile-web-app-title" content="Planitenary" />
+    <meta id="theme-color" name="theme-color" content="#ffffff" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>Travel Handbook — Plan your next journey</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Planitenary — your trip, as a timetable</title>
     <script>
       (function () {
         try {
@@ -20,7 +20,7 @@
           var theme = saved === 'light' || saved === 'dark'
             ? saved
             : (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-          var color = theme === 'dark' ? '#14110F' : '#FAF7F2';
+          var color = theme === 'dark' ? '#0f0f0e' : '#ffffff';
           document.documentElement.classList.add(theme);
           document.documentElement.dataset.theme = theme;
           document.documentElement.style.colorScheme = theme;

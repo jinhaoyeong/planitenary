@@ -15,7 +15,9 @@ import { clsx } from 'clsx';
 import { getPhotos, subscribeToPhotoChanges, syncAllPhotosFromRemote } from '../lib/photoStorage';
 import { PhotoGallery } from './PhotoGallery';
 import { PlannerPreview } from './PlannerPreview';
-import { JourneyTimelineOverview, resolvedDayCity } from './JourneyTimelineOverview';
+import { JourneyTimelineOverview } from './JourneyTimelineOverview';
+import { resolvedDayCity, stopIndexByDay } from '../lib/staySegments';
+import { routeLineStyle } from '../lib/routeLines';
 import { BookingEditor } from './BookingEditor';
 import type { TravelBooking } from '../lib/travelBooking';
 import { ItineraryChangeHistoryPanel } from './ItineraryChangeHistoryPanel';
@@ -42,6 +44,7 @@ import { useTripIntelligenceUi } from '../lib/tripIntelligenceUi';
 import { DaySemantics } from './DaySemantics';
 import { getDaySemanticModel } from '../lib/daySemanticsPresentation';
 import { emptyItinerary, sanitizeItinerary } from '../lib/itinerarySanitize';
+import '../timetableItinerary.css';
 
 const ICON_OPTIONS: { id: ActivityType, icon: any, label: string }[] = [
   { id: 'sight', icon: Camera, label: 'Sightseeing' },
@@ -779,7 +782,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
     );
   }
 
-  const actionButtonClass = "flex items-center px-2.5 py-1.5 rounded-lg text-xs font-bold border border-transparent transition-all duration-300 group/btn";
+  const actionButtonClass = "tt-act flex items-center group/btn";
   const isScheduleLocked = activity.lockedFields?.includes('schedule');
   const isActivityLocked = activity.locked === true || activity.lockedFields?.includes('all');
   const renderActionButtons = () => (
@@ -923,28 +926,28 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
       transition={{ duration: 0.3, ease: 'easeOut' }}
       // z-[41] keeps the roaming pet overlay (fixed, z-40 — see Pets.tsx)
       // walking behind this card instead of across the description text.
-      className="journey-activity-item flex gap-4 p-5 bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 hover:shadow-lg hover:-translate-y-0.5 transition-all group relative z-[41]"
+      className="journey-activity-item tt-activity-row group relative z-[41]"
       onTouchStart={handleTouchStart}
       onTouchEnd={clearLongPressTimer}
       onTouchCancel={clearLongPressTimer}
       onClick={handleCardClick}
     >
-      <div className="flex flex-col items-center min-w-[60px]">
-        <span className="text-sm font-bold text-slate-400 group-hover:text-rose-500 dark:group-hover:text-rose-400 transition-colors">{activity.time}</span>
+      <div className="tt-activity-time">
+        <span className="tt-activity-clock">{activity.time}</span>
         {activity.type === 'flight' && formatFlightDuration(activity.durationMinutes) && (
-          <span className="mt-1 text-center text-[10px] font-semibold leading-tight text-slate-400 dark:text-slate-500">
+          <span className="tt-activity-duration">
             {formatFlightDuration(activity.durationMinutes)}
           </span>
         )}
-        <div className="h-full w-0.5 bg-slate-100 dark:bg-slate-800 mt-2 mb-2 group-hover:bg-rose-100 dark:group-hover:bg-rose-900 transition-colors"></div>
       </div>
-      <div className="flex-1">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="p-2 bg-slate-50 dark:bg-slate-800 rounded-xl group-hover:bg-rose-50 dark:group-hover:bg-rose-900/30 transition-colors">
+      <span className="tt-activity-node" aria-hidden="true" />
+      <div className="tt-activity-body">
+        <div className="tt-activity-head">
+          <span className="tt-activity-icon">
             <ActivityIcon type={activity.type} />
-          </div>
+          </span>
           <div className="flex flex-wrap items-center gap-2">
-            <h4 className="font-bold text-lg text-slate-800 dark:text-white group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors">{activity.name}</h4>
+            <h4 className="tt-activity-name">{activity.name}</h4>
             {(isScheduleLocked || isActivityLocked) && <Lock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-300" aria-label={isActivityLocked ? 'Activity locked' : 'Schedule locked'} />}
             {activityRating !== undefined && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
@@ -954,7 +957,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
             )}
           </div>
         </div>
-        <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-3">{activity.description}</p>
+        <p className="tt-activity-desc">{activity.description}</p>
 
         {(reactionA || reactionB) && (
           <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800/90 px-2 py-1">
@@ -1014,30 +1017,26 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
          * The cost chip used to be a hardcoded `¥ {activity.cost}` — the yen
          * glyph applied to every country, in front of a free-text string.
          */}
-        <div className="flex flex-wrap gap-3 text-xs mb-3">
+        <div className="tt-activity-facts">
           {activity.location && (
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium">
+            <span className="tt-fact">
               <MapPin className="w-3.5 h-3.5" /> {activity.location}
             </span>
           )}
           {costChip && (
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-100/50 dark:border-emerald-800/50">
+            <span className="tt-fact is-cost">
               {costChip}
             </span>
           )}
           {hoursChip && (
             <span
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg font-bold border ${
-                dayHours.closedToday
-                  ? 'bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-400 border-rose-100/50 dark:border-rose-800/50'
-                  : 'bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border-transparent'
-              }`}
+              className={clsx('tt-fact', dayHours.closedToday && 'is-alert')}
             >
               <Clock className="w-3.5 h-3.5" /> {hoursChip}
             </span>
           )}
           {activity.reservationRequirement === 'required' && (
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 font-bold border border-amber-100/50 dark:border-amber-800/50">
+            <span className="tt-fact is-warn">
               Booking required
             </span>
           )}
@@ -1047,7 +1046,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
               more — no booking is created and no status moves. */}
           {attractionLink && (
             <a
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium underline decoration-slate-300 dark:decoration-slate-600 underline-offset-2 transition-colors hover:text-slate-700 dark:hover:text-slate-200"
+              className="tt-fact is-link"
               href={attractionLink.url}
               target="_blank"
               rel="noreferrer noopener"
@@ -1057,7 +1056,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
           )}
         </div>
 
-        <div className="hidden md:flex flex-wrap gap-2 opacity-0 group-hover:opacity-100 transition-all duration-300 md:opacity-0 min-h-[32px]">
+        <div className="tt-activity-actions hidden md:flex">
           {renderActionButtons()}
         </div>
         <AnimatePresence>
@@ -1833,7 +1832,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
    * a block of markup the stylesheet hides, so nothing led the eye to it.
    */
   const plannerSection = plannerProfile ? (
-    <>
+    <details className="tt-planning-tools">
+      <summary>
+        <span><Train className="w-4 h-4" /> Planning tools</span>
+        <span>Find places and organise your saved activities <Plus className="w-3.5 h-3.5" /></span>
+      </summary>
+      <div className="tt-planning-tools-body">
       {(customItinerary.unassignedActivities?.length || 0) > 0 && (
         <section className="rounded-3xl p-4 sm:p-5 space-y-3" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}>
           <div className="flex items-center justify-between gap-3">
@@ -1863,13 +1867,14 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
           onItineraryChange?.(next);
         }}
       />
-    </>
+      </div>
+    </details>
   ) : null;
 
   // Overview Mode (Default)
   if (selectedDay === null) {
     return (
-      <div className="journey-itinerary-overview-shell space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className={clsx("journey-itinerary-overview-shell tt-itinerary-shell space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500", isEditingMode && 'tt-editing-overview')}>
         {isEditingMode && (
           <div className="journey-overview-actions">
             <button type="button" onClick={() => setIsEditingMode(false)} className="is-active">
@@ -2549,49 +2554,42 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     );
   }
 
+  const dayStops = stopIndexByDay(customItinerary);
+
   return (
-    <div className="journey-day-detail space-y-8 animate-in fade-in slide-in-from-right-4 duration-300">
+    <div className="journey-day-detail tt-day-detail" style={routeLineStyle(dayStops.get(currentDay.day) ?? 0)}>
       {/* Navigation Header */}
-      <div className="flex items-center justify-between gap-2">
-        <button 
-          onClick={() => setSelectedDay(null)}
-          className="flex items-center gap-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors font-medium px-4 py-2 rounded-3xl hover:bg-white dark:hover:bg-slate-800"
-        >
-          <ChevronLeft className="w-5 h-5" /> Back to Overview
+      <div className="tt-day-toolbar">
+        <button type="button" onClick={() => setSelectedDay(null)} className="tt-day-back">
+          <ChevronLeft aria-hidden="true" /> Back to Overview
         </button>
 
-        <div className="flex items-center gap-2">
-        <button
-          onClick={() => setIsEditingMode(!isEditingMode)}
-          className={clsx(
-            "flex items-center gap-2 px-3 md:px-4 py-2 rounded-3xl text-sm font-medium transition-all",
-            isEditingMode 
-              ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30" 
-              : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-500/50"
-          )}
-        >
-          {isEditingMode ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
-          <span className="hidden sm:inline">{isEditingMode ? 'Done' : 'Customize'}</span>
-        </button>
-
-        <button
-          onClick={() => setGalleryDay(selectedDay)}
-          className="flex items-center gap-2 px-3 md:px-4 py-2 rounded-3xl text-sm font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-500/50 hover:text-rose-500 transition-all"
-        >
-          <ImageIcon className="w-4 h-4" />
-          <span className="hidden sm:inline">Photos</span>
-          {dayPhotos[selectedDay!] && dayPhotos[selectedDay!].length > 0 && (
-            <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center">
-              {dayPhotos[selectedDay!].length}
-            </span>
-          )}
-        </button>
-
+        <div className="tt-day-tools">
+          <button type="button" className="tt-button is-signal tt-add-activity" onClick={() => handleAddActivity(currentDay.day)}>
+            <Plus aria-hidden="true" /> Add Activity
+          </button>
+          <button
+            type="button"
+            onClick={() => setIsEditingMode(!isEditingMode)}
+            className={clsx('tt-button', isEditingMode && 'is-primary')}
+            aria-label={isEditingMode ? 'Done' : 'Customize'}
+          >
+            {isEditingMode ? <Save aria-hidden="true" /> : <Edit2 aria-hidden="true" />}
+            <span>{isEditingMode ? 'Done' : 'Customize'}</span>
+          </button>
+          <button type="button" onClick={() => setGalleryDay(selectedDay)} aria-label="Photos" className="tt-button">
+            <ImageIcon aria-hidden="true" />
+            <span>Photos</span>
+            {dayPhotos[selectedDay!] && dayPhotos[selectedDay!].length > 0 && (
+              <small className="tt-mono">{dayPhotos[selectedDay!].length}</small>
+            )}
+          </button>
         </div>
       </div>
 
-      {/* Day Selector */}
-      <div className="journey-day-selector" role="tablist" aria-label="Choose itinerary day">
+      <div className="tt-day-workspace">
+      {/* A persistent day rail keeps the trip visible while arranging a day. */}
+      <div className="journey-day-selector tt-day-rail" role="tablist" aria-label="Choose itinerary day">
         {customItinerary.days.map((day) => (
           <button
             key={day.day}
@@ -2600,12 +2598,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
             aria-selected={selectedDay === day.day}
             aria-label={`${day.date}, day ${day.day}${day.stayCity ? `, ${day.stayCity}` : ''}`}
             className={clsx(
-              "journey-day-selector-item",
+              "journey-day-selector-item tt-day-rail-item",
               selectedDay === day.day
                 ? "is-selected"
-                : undefined
+                : undefined,
+              day.activities.length === 0 && 'is-open'
             )}
+            style={routeLineStyle(dayStops.get(day.day) ?? 0)}
           >
+            <span className="tt-rail-node" aria-hidden="true" />
             <div className="journey-day-selector-date">
               {day.date}
             </div>
@@ -2623,29 +2624,25 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
       <AnimatePresence mode="wait">
         <motion.div
           key={customItinerary.id + selectedDay}
-          initial={{ opacity: 0, y: 15, filter: 'blur(4px)' }}
-          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-          exit={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-          className="space-y-4 md:space-y-6"
+          initial={{ opacity: 0, y: 5 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -5 }}
+          transition={{ duration: 0.15 }}
+          className="tt-day-content space-y-4 md:space-y-6"
           {...swipeHandlers}
         >
           <div
             // z-[41] keeps the roaming pet overlay (fixed, z-40 — see Pets.tsx)
             // walking behind this card instead of across its text.
-            className="p-5 md:p-8 rounded-3xl shadow-sm border relative z-[41] overflow-hidden"
-            style={{
-              background: 'linear-gradient(135deg, var(--bg-elevated) 0%, color-mix(in srgb, var(--bg) 70%, var(--bg-elevated)) 100%)',
-              borderColor: 'var(--border)',
-            }}
+            className="tt-day-heading relative z-[41]"
           >
-            <div className="absolute top-0 right-0 p-4 md:p-8 opacity-5 pointer-events-none">
-              <MapPin className="w-20 h-20 md:w-32 md:h-32 text-slate-900 dark:text-white" />
-            </div>
             <div className="relative z-10">
-              {!getDaySemanticModel(currentDay) && (
-                <div className="text-[10px] md:text-xs font-bold text-rose-500 uppercase tracking-widest mb-1 md:mb-2">Current Location</div>
-              )}
+              <div className="tt-day-heading-meta">
+                <span className="tt-roundel">{(dayStops.get(currentDay.day) ?? 0) + 1}</span>
+                <span>Day {currentDay.day}</span>
+                <span>{currentDay.date}</span>
+                <span>{currentDay.activities.length} {currentDay.activities.length === 1 ? 'plan' : 'plans'}</span>
+              </div>
               
               {isEditingMode && isTitleEditing ? (
                 <div className="flex items-center gap-2 mb-2 md:mb-3">
@@ -2666,10 +2663,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 </div>
               ) : (
                 <h2 
-                  className={clsx(
-                    "text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white mb-2 md:mb-3 tracking-tight flex items-center gap-3",
-                    isEditingMode && "cursor-pointer hover:text-rose-500 transition-colors"
-                  )}
+                  className={clsx("tt-day-title", isEditingMode && "is-editable")}
                   onClick={() => {
                     if (isEditingMode) {
                       setEditedTitle(currentDay.title);
@@ -2683,10 +2677,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               )}
 
               {!getDaySemanticModel(currentDay) && (
-                <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 font-medium text-sm md:text-base">
-                  <div className="p-1.5 bg-white dark:bg-slate-800 rounded-xl shadow-sm">
-                    <MapPin className="w-3.5 h-3.5 md:w-4 md:h-4 text-rose-500" />
-                  </div>
+                <div className="tt-day-city">
+                  <MapPin aria-hidden="true" />
                   {currentDayCity}
                 </div>
               )}
@@ -2696,7 +2688,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
           {routeRealityChecks.length > 0 && (
             <div
-              className="rounded-3xl border p-4 md:p-5 space-y-2 relative z-[41]"
+              className="tt-transfer-checks rounded-3xl border p-4 md:p-5 space-y-2 relative z-[41]"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
                 borderColor: 'var(--border)',
@@ -2750,7 +2742,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
             </div>
           )}
 
-          <div className="space-y-4">
+          <div className="tt-activity-list space-y-4">
             {sortedCurrentActivities.length === 0 && (
               <section className="journey-empty-day" aria-label={`No activities planned for day ${currentDay.day}`}>
                 <MapPin aria-hidden="true" />
@@ -2764,9 +2756,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
             )}
             {sortedCurrentActivities.map(({ activity, originalIndex }, idx) => (
               <motion.div
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: idx * 0.08, duration: 0.4, ease: 'easeOut' }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ delay: Math.min(idx, 6) * 0.03, duration: 0.15 }}
                 key={`${activity.name}-${activity.time}-${originalIndex}`}
                 className="relative group/edit"
               >
@@ -2784,7 +2776,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                     type="button"
                     aria-label={`Edit ${activity.name}`}
                     onClick={() => setEditingActivityIndex(originalIndex)}
-                    className="absolute top-4 right-4 p-2 bg-white dark:bg-slate-800 rounded-xl shadow-sm text-slate-400 hover:text-rose-500 opacity-0 group-hover/edit:opacity-100 transition-all md:opacity-0 opacity-100"
+                    className="tt-activity-edit"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
@@ -2792,18 +2784,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               </motion.div>
             ))}
 
-            {isEditingMode && (
-              <button
-                onClick={() => handleAddActivity(currentDay.day)}
-                className="w-full py-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl flex items-center justify-center gap-2 text-slate-400 dark:text-slate-500 hover:border-rose-300 hover:text-rose-500 transition-all"
-              >
-                <Plus className="w-5 h-5" />
-                Add Activity
-              </button>
-            )}
           </div>
         </motion.div>
       </AnimatePresence>
+      </div>
 
       {/*
         Add Activity Modal.

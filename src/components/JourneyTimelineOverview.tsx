@@ -1,11 +1,12 @@
 import { useRef, useState } from 'react';
-import { BedDouble, CalendarDays, ChevronRight, Clock3, MapPin, PencilLine, Route, TicketCheck, TrainFront } from 'lucide-react';
+import { ChevronRight, PencilLine, TicketCheck, TrainFront } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Activity, DayPhoto, DayPlan, Itinerary } from '../data';
-import { countryArtworkForItinerary } from '../lib/countryArtwork';
 import { sanitizeTripProfile } from '../lib/tripProfile';
+import { staySegments } from '../lib/staySegments';
 import { bookingDayNumber, type TravelBooking } from '../lib/travelBooking';
 import { JourneyBookingCard } from './JourneyBookingCard';
+import { routeLineStyle } from '../lib/routeLines';
 
 interface JourneyTimelineOverviewProps {
   itinerary: Itinerary;
@@ -42,31 +43,6 @@ interface JourneyTimelineOverviewProps {
   planner?: ReactNode;
 }
 
-interface StaySegment {
-  city: string;
-  days: DayPlan[];
-}
-
-export function resolvedDayCity(itinerary: Itinerary, index: number): string {
-  const profile = sanitizeTripProfile(itinerary.tripProfile);
-  const profileRoute = profile?.cityStays?.flatMap((stay) =>
-    Array.from({ length: Math.max(0, stay.days) }, () => stay.city),
-  ) ?? [];
-  const routeCities = profile?.cityStays?.length
-    ? profile.cityStays.map((stay) => stay.city)
-    : itinerary.cities;
-  const evenlyDistributedCity = routeCities.length
-    ? routeCities[Math.min(routeCities.length - 1, Math.floor((index * routeCities.length) / Math.max(1, itinerary.days.length)))]
-    : '';
-  const day = itinerary.days[index];
-  return day?.stayCity?.trim()
-    || day?.city?.trim()
-    || profileRoute[index]
-    || profileRoute[profileRoute.length - 1]
-    || evenlyDistributedCity
-    || 'Trip day';
-}
-
 type ActivityWithMedia = Activity & {
   imageUrl?: string;
   photoUrl?: string;
@@ -81,40 +57,6 @@ function dayPreview(day: DayPlan, fallbackCity: string, dayPhotos: Record<number
     image: userPhoto || verifiedPlacePhoto,
     label: firstPlace?.name || day.activityCities?.[0] || day.stayCity || fallbackCity,
   };
-}
-
-function staySegments(itinerary: Itinerary): StaySegment[] {
-  const profile = sanitizeTripProfile(itinerary.tripProfile);
-  const profileRoute = profile?.cityStays?.flatMap((stay) =>
-    Array.from({ length: Math.max(0, stay.days) }, () => stay.city),
-  ) ?? [];
-  const routeCities = profile?.cityStays?.length
-    ? profile.cityStays.map((stay) => stay.city)
-    : itinerary.cities;
-  const evenlyDistributedRoute = itinerary.days.map((_, index) => {
-    if (!routeCities.length) return '';
-    const cityIndex = Math.min(
-      routeCities.length - 1,
-      Math.floor((index * routeCities.length) / Math.max(1, itinerary.days.length)),
-    );
-    return routeCities[cityIndex];
-  });
-
-  return itinerary.days.reduce<StaySegment[]>((segments, day, index) => {
-    // A saved day remains authoritative. Older trips sometimes predate the
-    // stay-city field, so presentation falls back to the traveller's stored
-    // city-stay plan before using an even route preview as a last resort.
-    const city = day.stayCity?.trim()
-      || day.city?.trim()
-      || profileRoute[index]
-      || profileRoute[profileRoute.length - 1]
-      || evenlyDistributedRoute[index]
-      || resolvedDayCity(itinerary, index);
-    const last = segments[segments.length - 1];
-    if (last?.city === city) last.days.push(day);
-    else segments.push({ city, days: [day] });
-    return segments;
-  }, []);
 }
 
 const durationLabel = (day: DayPlan) => {
@@ -176,11 +118,11 @@ export function JourneyTimelineOverview({
   const [openedAt] = useState(() => Date.now());
   const readAt = now ?? openedAt;
   const segments = staySegments(itinerary);
-  const countryArtwork = countryArtworkForItinerary(itinerary);
   const placed = placeBookings(itinerary, bookings);
   const [activeSegment, setActiveSegment] = useState(0);
   const segmentRefs = useRef<Array<HTMLElement | null>>([]);
-  const verifiedSources = itinerary.days.reduce((total, day) => total + day.activities.filter((activity) => activity.sourceReferences?.length || activity.lastVerifiedAt).length, 0);
+  const activityCount = itinerary.days.reduce((total, day) => total + day.activities.length, 0);
+  const openDays = itinerary.days.filter((day) => day.activities.length === 0).length;
 
   const focusSegment = (index: number) => {
     setActiveSegment(index);
@@ -188,140 +130,136 @@ export function JourneyTimelineOverview({
   };
 
   return (
-    <div className="journey-itinerary-overview">
-      <section className="journey-itinerary-intro">
-        <div className="journey-itinerary-art">
-          <img
-            src={countryArtwork.src}
-            alt={countryArtwork.alt}
-            width={1536}
-            height={1024}
-            loading="eager"
-            decoding="async"
-            fetchPriority="high"
-            draggable={false}
-          />
+    <div className="journey-itinerary-overview tt-timetable">
+      <header className="tt-timetable-head">
+        <div>
+          <h2>Timetable</h2>
+          <p>Every day of the trip as a stop on the line. Open a day to set its times, places and transfers.</p>
         </div>
-        <div className="journey-itinerary-intro-copy">
-          <span className="journey-kicker"><i /> Your route</span>
-          <h2>{itinerary.name}</h2>
-          <p>{itinerary.overviewDescription || itinerary.description || 'A practical day-by-day plan with room to adjust as the trip gets closer.'}</p>
-          <div className="journey-itinerary-facts">
-            <span><CalendarDays /> {itinerary.days.length} days</span>
-            <span><MapPin /> {itinerary.cities.length} {itinerary.cities.length === 1 ? 'city' : 'cities'}</span>
-            <span><Route /> {verifiedSources ? `${verifiedSources} sourced stops` : 'Editable plan'}</span>
-          </div>
-        </div>
-      </section>
+        <dl className="tt-page-stats" aria-label="Itinerary totals">
+          <div><dt>Plans</dt><dd>{activityCount}</dd></div>
+          <div className={openDays ? 'needs-attention' : undefined}><dt>Open days</dt><dd>{openDays}</dd></div>
+        </dl>
+      </header>
 
-      <div className="journey-route-row">
-      <nav className="journey-city-tabs" aria-label="Route cities">
-        {segments.map((segment, index) => (
-          <button type="button" className={activeSegment === index ? 'is-active' : ''} aria-current={activeSegment === index ? 'location' : undefined} key={`${segment.city}-${index}`} onClick={() => focusSegment(index)}>
-            <span>{index + 1}</span>
-            <strong>{segment.city}</strong>
-            <small>Days {segment.days[0].day}–{segment.days[segment.days.length - 1].day}</small>
-          </button>
-        ))}
-      </nav>
-      <div className="journey-route-actions">
-        {actions}
-        {onManageBookings && (
-          <button type="button" className="journey-route-edit" onClick={onManageBookings}>
-            <TicketCheck className="w-3.5 h-3.5" aria-hidden="true" />
-            Bookings{bookings.length ? ` (${bookings.length})` : ''}
-          </button>
-        )}
-        {onEditRoute && (
-          <button type="button" className="journey-route-edit" onClick={onEditRoute}>
-            <PencilLine className="w-3.5 h-3.5" aria-hidden="true" />
-            Edit route
-          </button>
-        )}
-      </div>
+      <div className="journey-route-row tt-timetable-toolbar">
+        <nav className="journey-city-tabs tt-line-jumps" aria-label="Route cities">
+          {segments.map((segment, index) => (
+            <button
+              type="button"
+              className={activeSegment === index ? 'is-active' : ''}
+              aria-current={activeSegment === index ? 'location' : undefined}
+              key={`${segment.city}-${index}`}
+              onClick={() => focusSegment(index)}
+              style={routeLineStyle(index)}
+            >
+              <span className="tt-roundel">{index + 1}</span>
+              <strong>{segment.city}</strong>
+              <small>Days {segment.days[0].day}–{segment.days[segment.days.length - 1].day}</small>
+            </button>
+          ))}
+        </nav>
+        <div className="journey-route-actions tt-timetable-actions">
+          {actions}
+          {onManageBookings && (
+            <button type="button" className="journey-route-edit" onClick={onManageBookings}>
+              <TicketCheck aria-hidden="true" />
+              Bookings{bookings.length ? ` (${bookings.length})` : ''}
+            </button>
+          )}
+          {onEditRoute && (
+            <button type="button" className="journey-route-edit" onClick={onEditRoute}>
+              <PencilLine aria-hidden="true" />
+              Edit route
+            </button>
+          )}
+        </div>
       </div>
 
       {planner}
 
-      <div className="journey-stay-timeline">
+      <div className="journey-stay-timeline tt-lines">
+        <div className="tt-columns" aria-hidden="true">
+          <span>Date</span><span /><span>Stop</span><span>First dep.</span><span>Plans</span><span />
+        </div>
         {segments.map((segment, segmentIndex) => (
           <section
-            className="journey-stay-segment"
+            className="journey-stay-segment tt-line"
             key={`${segment.city}-${segmentIndex}`}
             ref={(node) => { segmentRefs.current[segmentIndex] = node; }}
+            style={routeLineStyle(segmentIndex)}
           >
-            <aside className="journey-stay-marker">
-              <span><BedDouble /></span>
-              <strong>Stay</strong>
-              <small>Days {segment.days[0].day}–{segment.days[segment.days.length - 1].day}</small>
-              <small>{segment.days.length} {segment.days.length === 1 ? 'day' : 'days'}</small>
-            </aside>
+            <header className="tt-line-head">
+              <span className="tt-roundel">{segmentIndex + 1}</span>
+              <h3>{segment.city}</h3>
+              <span className="tt-line-length">{segment.days.length} {segment.days.length === 1 ? 'day' : 'days'}</span>
+              <span className="journey-stay-dates">{segment.days[0].date} – {segment.days[segment.days.length - 1].date}</span>
+            </header>
 
-            <div className="journey-stay-content">
-              <header>
-                <div>
-                  <span>Base for this part of the trip</span>
-                  <h3>{segment.city}</h3>
-                </div>
-                <div className="journey-stay-dates"><CalendarDays /> {segment.days[0].date} – {segment.days[segment.days.length - 1].date}</div>
-              </header>
-
-              <div className="journey-day-rows">
-                {segment.days.map((day) => {
-                  const preview = dayPreview(day, segment.city, dayPhotos);
-                  const dayBookings = placed.byDay.get(day.day) || [];
-                  return (
-                  <div className="journey-day-block" key={day.day}>
-                  <button type="button" className="journey-day-row" onClick={() => onSelectDay(day.day)}>
-                    <span className="journey-day-place-preview">
-                      {preview.image ? (
-                        <img src={preview.image} alt={`Preview for ${preview.label}`} loading="lazy" />
-                      ) : (
-                        <span><MapPin aria-hidden="true" /><small>Going to</small><strong>{preview.label}</strong></span>
-                      )}
-                    </span>
-                    <span className="journey-day-badge">Day {day.day}</span>
-                    <span className="journey-day-copy">
-                      <small>{day.date} · {durationLabel(day)}</small>
-                      <strong>{day.title || `${segment.city} day`}</strong>
-                      <em><Clock3 /> {day.activities[0]?.time || 'Flexible start'}</em>
-                    </span>
-                    <ChevronRight aria-hidden="true" />
-                  </button>
-                  {dayBookings.length > 0 && (
-                    <div className="journey-day-bookings">
-                      {dayBookings.map((booking) => (
-                        <JourneyBookingCard
-                          key={booking.id}
-                          booking={booking}
-                          now={readAt}
-                          onEdit={onManageBookings ? () => onManageBookings() : undefined}
-                          compact
-                        />
-                      ))}
-                    </div>
-                  )}
+            <div className="journey-day-rows">
+              {segment.days.map((day) => {
+                const preview = dayPreview(day, segment.city, dayPhotos);
+                const dayBookings = placed.byDay.get(day.day) || [];
+                const stops = day.activities.slice(0, 3).map((activity) => activity.name).join(' · ');
+                const planned = day.activities.length > 0;
+                return (
+                  <div className={`journey-day-block${planned ? '' : ' is-open'}`} key={day.day}>
+                    <button type="button" className="journey-day-row tt-stop" onClick={() => onSelectDay(day.day)}>
+                      <span className="tt-stop-date">
+                        <strong>{day.date}</strong>
+                        <small>Day {day.day}</small>
+                      </span>
+                      <span className="tt-stop-node" aria-hidden="true" />
+                      <span className="tt-stop-plan">
+                        {preview.image && <img className="tt-stop-photo" src={preview.image} alt="" loading="lazy" />}
+                        <span className="tt-stop-text">
+                          <strong>{day.title || `${segment.city} day`}</strong>
+                          <small>{stops || <><span>Going to</span> {preview.label} · nothing planned yet</>}</small>
+                        </span>
+                      </span>
+                      <span className="tt-stop-dep">{day.activities[0]?.time || '—'}</span>
+                      <span className="tt-stop-count">
+                        {planned ? durationLabel(day) : 'Open day'}
+                        {dayBookings.length > 0 && <small><TicketCheck aria-hidden="true" /> {dayBookings.length} booked</small>}
+                      </span>
+                      <ChevronRight className="tt-stop-go" aria-hidden="true" />
+                    </button>
+                    {dayBookings.length > 0 && (
+                      <div className="journey-day-bookings">
+                        {dayBookings.map((booking) => (
+                          <JourneyBookingCard
+                            key={booking.id}
+                            booking={booking}
+                            now={readAt}
+                            onEdit={onManageBookings ? () => onManageBookings() : undefined}
+                            compact
+                          />
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  );
-                })}
-              </div>
-
-              {segmentIndex < segments.length - 1 && (
-                <div className="journey-transfer-row">
-                  <TrainFront />
-                  <span><small>Next base</small><strong>{segment.city} → {segments[segmentIndex + 1].city}</strong></span>
-                  <em>Route details stay editable</em>
-                </div>
-              )}
+                );
+              })}
             </div>
+
+            {segmentIndex < segments.length - 1 && (
+              <div className="journey-transfer-row tt-transfer" style={routeLineStyle(segmentIndex + 1)}>
+                <span className="tt-transfer-node" aria-hidden="true"><TrainFront /></span>
+                <span className="tt-transfer-copy">
+                  <small>Change</small>
+                  <strong>{segment.city} → {segments[segmentIndex + 1].city}</strong>
+                </span>
+                <em>Set the transfer on the last day in {segment.city}</em>
+              </div>
+            )}
           </section>
         ))}
       </div>
 
       {placed.unplaced.length > 0 && (
-        <section className="journey-unplaced-bookings">
+        <section className="journey-unplaced-bookings tt-unplaced">
           <header>
-            <span className="journey-kicker"><i /> Booked</span>
+            <span className="tt-label"><TicketCheck aria-hidden="true" /> Bookings</span>
             <h3>Not yet on a day</h3>
             <p>
               These have dates outside the trip, or the trip has no start date to count from.

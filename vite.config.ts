@@ -35,11 +35,11 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Travel Handbook',
-        short_name: 'Travel Handbook',
+        name: 'Planitenary',
+        short_name: 'Planitenary',
         description: 'Plan and organize your trips',
-        theme_color: '#FAF7F2',
-        background_color: '#FAF7F2',
+        theme_color: '#ffffff',
+        background_color: '#ffffff',
         display: 'standalone',
         start_url: '/',
         icons: [

@@ -1,0 +1,129 @@
+/* Trip list: every trip is a timetable; the current one is the next departure. */
+
+.tt-library-body {
+  display: grid;
+  gap: 24px;
+  width: min(1180px, 100% - 64px);
+  margin: 0 auto;
+  padding: 36px 0 64px;
+}
+
+.tt-library-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--tt-alert); border-radius: var(--tt-radius-sm); color: var(--tt-alert); font-size: 14px; font-weight: 600; }
+
+/* The current trip, set as the top line of a departure board. */
+.tt-next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 18px 28px;
+  padding: 22px 24px;
+  border-radius: 12px;
+  background: var(--tt-display);
+  color: var(--tt-display-ink);
+}
+.tt-next-label { color: var(--tt-display-time); font-size: 12px; }
+.tt-next h2 { margin: 6px 0; overflow-wrap: anywhere; color: var(--tt-display-ink); font-size: clamp(22px, 2.4vw, 30px); font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+.tt-next p { color: var(--tt-display-muted); font-family: var(--tt-mono); font-size: 13px; }
+.tt-next-code {
+  display: grid;
+  place-items: center;
+  min-width: 92px;
+  height: 72px;
+  padding: 0 12px;
+  border: 1px solid var(--tt-display-hair);
+  border-radius: 8px;
+  color: var(--tt-display-time);
+  font-family: var(--tt-mono);
+  font-size: 28px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+.tt-next-code svg { width: 28px; height: 28px; }
+.tt-next .tt-next-go { min-height: 46px; font-size: 15px; }
+
+
+.tt-library-register { display: grid; gap: 14px; }
+
+.tt-library-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.tt-library-search { position: relative; display: flex; align-items: center; flex: 1 1 260px; min-width: 0; }
+.tt-library-search > svg { position: absolute; left: 12px; width: 16px; height: 16px; color: var(--tt-muted); pointer-events: none; }
+.tt-library-search input {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 38px;
+  border: 1px solid var(--tt-rule);
+  border-radius: var(--tt-radius-sm);
+  background: var(--tt-sheet);
+  color: var(--tt-ink);
+  font-family: var(--tt-font);
+  font-size: 14px;
+}
+.tt-library-search input:focus { outline: 2px solid var(--tt-accent); outline-offset: 1px; }
+.tt-library-search button { position: absolute; right: 6px; display: grid; place-items: center; width: 28px; height: 28px; color: var(--tt-muted); }
+.tt-library-search button svg { width: 15px; height: 15px; }
+.tt-library-sort { display: inline-flex; align-items: center; gap: 8px; color: var(--tt-muted); font-size: 12px; }
+.tt-library-sort select { min-height: 38px; padding: 0 10px; border: 1px solid var(--tt-rule); border-radius: var(--tt-radius-sm); background: var(--tt-sheet); color: var(--tt-ink); font-family: var(--tt-font); font-size: 14px; letter-spacing: 0; text-transform: none; }
+.tt-library-refresh { width: 38px; padding: 0; }
+
+.tt-library-table { border-top: 1px solid var(--tt-rule); }
+.tt-library-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 130px 118px;
+  align-items: center;
+  gap: 16px;
+  min-height: 70px;
+  border-bottom: 1px solid var(--tt-hair);
+}
+.tt-library-columns {
+  grid-template-columns: 76px minmax(0, 1fr) 150px 130px 118px;
+  min-height: 34px;
+  border-bottom: 1px solid var(--tt-rule);
+  color: var(--tt-muted);
+  font-size: 12px;
+}
+.tt-library-row:not(.tt-library-columns):hover { background: var(--tt-tint); }
+
+.tt-library-open { display: grid; grid-template-columns: 60px minmax(0, 1fr); align-items: center; gap: 16px; min-height: 70px; text-align: left; }
+.tt-library-code {
+  display: grid;
+  place-items: center;
+  height: 44px;
+  border: 1px solid var(--tt-rule);
+  border-radius: 8px;
+  color: var(--tt-ink);
+  font-family: var(--tt-mono);
+  font-size: 17px;
+  font-weight: 600;
+}
+.tt-library-code svg { width: 18px; height: 18px; }
+.tt-library-trip { display: grid; gap: 3px; min-width: 0; }
+.tt-library-trip strong { overflow: hidden; color: var(--tt-ink); font-size: 18px; font-weight: 600; letter-spacing: -0.01em; text-overflow: ellipsis; white-space: nowrap; }
+.tt-library-trip > span { display: flex; align-items: center; gap: 8px; color: var(--tt-muted); font-size: 13px; }
+.tt-library-trip em { padding: 1px 8px; border-radius: 999px; background: var(--tt-accent-soft); color: var(--tt-accent); font-size: 12px; font-style: normal; }
+.tt-library-open:hover strong { color: var(--tt-accent); }
+
+.tt-library-length,
+.tt-library-date { color: var(--tt-ink); font-family: var(--tt-mono); font-size: 13px; }
+.tt-library-actions { display: flex; justify-content: flex-end; gap: 4px; padding-right: 4px; }
+.tt-library-actions button { display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid transparent; border-radius: var(--tt-radius-sm); color: var(--tt-muted); }
+.tt-library-actions button svg { width: 16px; height: 16px; }
+.tt-library-actions button:hover { border-color: var(--tt-rule); background: var(--tt-sheet); }
+.tt-library-actions button.is-danger:hover { border-color: var(--tt-alert); color: var(--tt-alert); }
+
+.tt-library-foot { padding: 12px 0; color: var(--tt-muted); font-family: var(--tt-mono); font-size: 12px; }
+
+@media (max-width: 860px) {
+  .tt-library-body { width: calc(100% - 32px); padding-top: 24px; }
+  .tt-next { grid-template-columns: minmax(0, 1fr) auto; padding: 18px; }
+  .tt-next-go { grid-column: 1 / -1; width: 100%; }
+  .tt-next-code { min-width: 72px; height: 58px; font-size: 26px; }
+  .tt-library-columns { display: none; }
+  .tt-library-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: 0 10px; padding: 10px 0; }
+  .tt-library-open { grid-column: 1; grid-row: 1 / 3; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; min-height: 0; }
+  .tt-library-code { height: 40px; font-size: 15px; }
+  .tt-library-length { grid-column: 2; grid-row: 1; justify-self: end; font-size: 11px; }
+  .tt-library-date { display: none; }
+  .tt-library-actions { grid-column: 2; grid-row: 2; padding: 0; }
+  .tt-library-actions button { width: 30px; height: 30px; }
+  .tt-library-tools .tt-segmented { width: 100%; }
+}

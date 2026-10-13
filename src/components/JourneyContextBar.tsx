@@ -1,25 +1,23 @@
 import {
   BusFront,
-  CalendarDays,
   CarFront,
-  Check,
   Footprints,
-  MapPin,
   PlaneTakeoff,
-  Route,
   TrainFront,
   type LucideIcon,
 } from 'lucide-react';
 import type { Itinerary } from '../data';
 import { describeStayDates } from '../lib/cityStays';
 import { sanitizeTripProfile } from '../lib/tripProfile';
+import { routeLineStyle } from '../lib/routeLines';
+import '../timetableItinerary.css';
 
 interface JourneyContextBarProps {
   itinerary: Itinerary;
 }
 
 const formatDateRange = (start?: string, end?: string) => {
-  if (!start && !end) return 'Dates not set';
+  if (!start && !end) return undefined;
   const formatter = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
   const safeDate = (value?: string) => value ? new Date(`${value}T12:00:00`) : null;
   const from = safeDate(start);
@@ -28,6 +26,10 @@ const formatDateRange = (start?: string, end?: string) => {
   return formatter.format((from || to)!);
 };
 
+/**
+ * The front of the timetable: what the trip is called, when it runs, and the
+ * route drawn as a line through every city it stops at.
+ */
 export function JourneyContextBar({ itinerary }: JourneyContextBarProps) {
   const profile = sanitizeTripProfile(itinerary.tripProfile);
   const dayCount = profile?.dayCount || itinerary.days.length;
@@ -53,6 +55,13 @@ export function JourneyContextBar({ itinerary }: JourneyContextBarProps) {
       };
     });
 
+  // A trip planned before dates were recorded still has dated days; the span
+  // reads from those rather than claiming the trip has no dates at all.
+  const firstDayDate = itinerary.days[0]?.date;
+  const lastDayDate = itinerary.days.at(-1)?.date;
+  const dateRange = formatDateRange(profile?.startDate, profile?.endDate)
+    ?? (firstDayDate && lastDayDate ? (firstDayDate === lastDayDate ? firstDayDate : `${firstDayDate} – ${lastDayDate}`) : 'Dates not set');
+
   const transport = profile?.transport || [];
   const localMode: { label: string; icon: LucideIcon } = transport.includes('train')
     ? { label: 'Train', icon: TrainFront }
@@ -66,41 +75,40 @@ export function JourneyContextBar({ itinerary }: JourneyContextBarProps) {
     : localMode;
 
   return (
-    <section className="journey-context-bar" aria-label="Current trip overview">
-      <div className="journey-context-primary">
-        <div className="journey-context-title">
-          <span>Your itinerary</span>
+    <section className="journey-context-bar tt-masthead" aria-label="Current trip overview">
+      <div className="tt-masthead-top">
+        <div className="tt-masthead-title">
+          <span className="tt-label">Route card</span>
           <h1>{itinerary.name || routeStops.map((stop) => stop.city).join(' · ')}</h1>
         </div>
-        <div className="journey-context-metrics">
-          <span><CalendarDays /> {formatDateRange(profile?.startDate, profile?.endDate)}</span>
-          <span><Route /> {dayCount || '—'} days</span>
-          <span><MapPin /> {itinerary.cities.length || '—'} {itinerary.cities.length === 1 ? 'city' : 'cities'}</span>
-        </div>
+        <dl className="tt-masthead-facts">
+          <div><dt>Runs</dt><dd>{dateRange}</dd></div>
+          <div><dt>Days</dt><dd>{dayCount || '—'}</dd></div>
+          <div><dt>Stops</dt><dd>{routeStops.length}</dd></div>
+        </dl>
       </div>
 
-      <div className="journey-route-strip" aria-label="Trip route">
-        <span className="journey-route-origin"><MapPin /> Trip start</span>
+      <ol className="journey-route-strip tt-line-map" aria-label="Trip route">
         {routeStops.map((stop, index) => {
           const mode = index === 0 ? arrivalMode : localMode;
           const ModeIcon = mode.icon;
           return (
-            <div className="journey-route-leg" key={`${stop.city}-${index}`}>
-              <span className="journey-route-mode" title={mode.label} aria-label={mode.label}>
+            <li className="journey-route-leg tt-line-leg" key={`${stop.city}-${index}`} style={routeLineStyle(index)}>
+              <span className="journey-route-mode tt-line-mode" title={mode.label} aria-label={mode.label}>
                 <ModeIcon aria-hidden="true" />
               </span>
-              <div className="journey-route-stop">
-                <span>{index + 1}</span>
+              <span className="tt-line-track" aria-hidden="true" />
+              <div className="journey-route-stop tt-line-stop">
+                <span className="tt-roundel">{index + 1}</span>
                 <span className="journey-route-stop-copy">
                   <strong>{stop.city}</strong>
                   <small>{stop.dates}</small>
                 </span>
               </div>
-            </div>
+            </li>
           );
         })}
-        <span className="journey-route-destination"><Check /> Ready</span>
-      </div>
+      </ol>
     </section>
   );
 }

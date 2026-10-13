@@ -1,0 +1,209 @@
+/* Trip sections other than the timetable: same rules, same controls. */
+
+/* ---------- Shared bits ---------- */
+
+.tt-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--tt-rule);
+  border-radius: 999px;
+  background: var(--tt-sheet);
+  color: var(--tt-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+.tt-chip svg { width: 15px; height: 15px; }
+.tt-chip:hover { background: var(--tt-tint); }
+.tt-chip.is-active { border-color: var(--tt-accent); background: var(--tt-accent-soft); color: var(--tt-accent); }
+.tt-chip.is-active svg { color: inherit !important; }
+
+.tt-progress { position: relative; height: 6px; overflow: hidden; border-radius: 999px; background: var(--tt-tint); }
+.tt-progress > span { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--tt-accent); transition: width 0.3s ease-out; }
+
+.tt-file-input { width: 100%; color: var(--tt-muted); font-size: 13px; }
+.tt-file-input::file-selector-button {
+  margin-right: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--tt-rule);
+  border-radius: var(--tt-radius-sm);
+  background: var(--tt-sheet);
+  color: var(--tt-ink);
+  font-family: var(--tt-font);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tt-page .tt-empty { margin: 0; }
+
+/* ---------- Budget ---------- */
+
+.tt-budget-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tt-budget-caption { margin-top: 8px; color: var(--tt-muted); font-size: 13px; }
+
+.tt-budget-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  overflow: hidden;
+  border-top: 1px solid var(--tt-rule);
+  border-left: 1px solid var(--tt-rule);
+  border-radius: var(--tt-radius);
+}
+
+.tt-budget-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  border-right: 1px solid var(--tt-rule);
+  border-bottom: 1px solid var(--tt-rule);
+  background: var(--tt-sheet);
+}
+.tt-budget-card-head { display: flex; align-items: center; gap: 10px; }
+.tt-budget-card-icon { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: var(--tt-radius-sm); background: var(--tt-accent-soft); color: var(--tt-accent); }
+.tt-budget-card-icon svg { width: 16px; height: 16px; }
+.tt-budget-card-head h3 { flex: 1; color: var(--tt-ink); font-size: 17px; font-weight: 600; }
+.tt-budget-share { color: var(--tt-muted); font-family: var(--tt-mono); font-size: 12px; }
+.tt-budget-range { color: var(--tt-ink); font-family: var(--tt-mono); font-size: 20px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
+.tt-budget-bar { height: 4px; overflow: hidden; border-radius: 999px; background: var(--tt-tint); }
+.tt-budget-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--tt-accent); }
+.tt-budget-note { color: var(--tt-muted); font-size: 13px; line-height: 1.45; }
+.tt-budget-range-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tt-budget-range-edit > span { grid-column: 1 / -1; color: var(--tt-muted); font-size: 12px; }
+.tt-budget-range-edit input { font-family: var(--tt-mono) !important; text-align: center; }
+
+.tt-budget-items { display: grid; gap: 6px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--tt-hair); }
+.tt-budget-items h4 { color: var(--tt-muted); font-size: 12px; font-weight: 400; }
+.tt-budget-item { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.tt-budget-item span:first-child { color: var(--tt-ink); overflow-wrap: anywhere; }
+.tt-budget-item span:last-child { flex-shrink: 0; color: var(--tt-ink); font-family: var(--tt-mono); font-size: 12px; }
+.tt-budget-item-edit { display: grid; grid-template-columns: minmax(0, 1fr) 84px 30px; gap: 4px; align-items: center; }
+.tt-budget-item-edit button { display: grid; place-items: center; height: 30px; color: var(--tt-alert); }
+.tt-budget-item-edit button svg { width: 15px; height: 15px; }
+.tt-budget-add { justify-self: start; margin-top: 4px; }
+
+.tt-expenses .tt-panel-head { min-height: 52px; }
+.tt-expenses-total { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0; padding: 14px 16px; border-bottom: 1px solid var(--tt-rule); background: var(--tt-signal); color: var(--tt-on-signal); }
+.tt-expenses-total dt { font-size: 12px; }
+.tt-expenses-total dd { margin: 0; font-family: var(--tt-mono); font-size: 24px; font-weight: 600; }
+.tt-expenses-empty { display: flex; align-items: center; gap: 10px; padding: 24px 16px; color: var(--tt-muted); font-size: 14px; }
+.tt-expenses-empty svg { width: 18px; height: 18px; }
+.tt-expenses-list { margin: 0; padding: 0; list-style: none; }
+.tt-expenses-list li { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto 32px; align-items: center; gap: 12px; min-height: 50px; padding: 0 8px 0 16px; border-bottom: 1px solid var(--tt-hair); }
+.tt-expenses-list li:last-child { border-bottom: 0; }
+.tt-expenses-list time { color: var(--tt-muted); font-family: var(--tt-mono); font-size: 12px; }
+.tt-expenses-list span { overflow: hidden; color: var(--tt-ink); font-size: 14px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.tt-expenses-list strong { color: var(--tt-ink); font-family: var(--tt-mono); font-size: 14px; font-weight: 600; }
+.tt-expenses-list button { display: grid; place-items: center; width: 30px; height: 30px; color: var(--tt-muted); }
+.tt-expenses-list button:hover { color: var(--tt-alert); }
+.tt-expenses-list button svg { width: 15px; height: 15px; }
+
+/* ---------- Map ---------- */
+
+.tt-map-search { padding: 12px; }
+.tt-map-search-form { position: relative; display: flex; gap: 8px; }
+.tt-map-search-form .editorial-input { flex: 1; min-height: 42px; padding-left: 40px !important; }
+.tt-map-search-icon { position: absolute; left: 13px; top: 12px; width: 18px; height: 18px; color: var(--tt-muted); pointer-events: none; }
+.tt-map-search-form .tt-button { min-height: 42px; }
+.tt-map-results { display: grid; gap: 0; max-height: 400px; margin-top: 12px; overflow-y: auto; border-top: 1px solid var(--tt-rule); }
+.tt-map-result { display: flex; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--tt-hair); }
+.tt-map-result-name { color: var(--tt-ink); font-size: 15px; font-weight: 600; }
+.tt-map-result-name:hover { text-decoration: underline; }
+.tt-map-filters { display: grid; gap: 16px; padding: 16px; }
+.tt-map-filters .space-y-3 > :not(:first-child) { margin-top: 8px; }
+.tt-map-frame { height: 560px; overflow: hidden; border: 1px solid var(--tt-rule); border-radius: var(--tt-radius); background: var(--tt-sheet); }
+
+/* ---------- Draft ---------- */
+
+.tt-draft-list { display: grid; gap: 0; border-top: 1px solid var(--tt-rule); }
+.tt-draft-list > .tt-empty { margin-top: 16px; }
+.tt-draft-item { padding: 16px 0; border-bottom: 1px solid var(--tt-hair); }
+.tt-draft-item h3, .tt-draft-item h4 { color: var(--tt-ink); font-weight: 600; }
+
+/* ---------- Checklist ---------- */
+
+.tt-checklist-controls { padding: 16px; display: grid; gap: 14px; }
+.tt-checklist-controls-row { display: flex; flex-wrap: wrap; gap: 18px 28px; }
+.tt-checklist-controls-row > div:first-child > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.tt-checklist-controls-row > div:last-child { flex: 1 1 380px; min-width: 0; }
+.tt-checklist-controls-row > div:last-child .editorial-input { min-height: 38px; }
+.tt-checklist-reset { display: flex; justify-content: flex-end; padding-top: 12px; border-top: 1px solid var(--tt-hair); }
+
+.tt-checklist-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
+  border-top: 1px solid var(--tt-rule);
+  border-left: 1px solid var(--tt-rule);
+  border-radius: var(--tt-radius);
+}
+.tt-check-item {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 64px;
+  padding: 14px 12px;
+  border-right: 1px solid var(--tt-rule);
+  border-bottom: 1px solid var(--tt-rule);
+  background: var(--tt-sheet);
+  cursor: pointer;
+  user-select: none;
+}
+.tt-check-item:hover { background: var(--tt-tint); }
+.tt-check-box { display: grid; place-items: center; width: 22px; height: 22px; flex-shrink: 0; border: 1.5px solid var(--tt-muted); border-radius: 5px; background: var(--tt-sheet); color: transparent; }
+.tt-check-box svg { width: 16px; height: 16px; }
+.tt-check-item.is-done .tt-check-box { border-color: var(--tt-accent); background: var(--tt-accent); color: var(--tt-on-accent); }
+.tt-check-text { margin-bottom: 4px; color: var(--tt-ink); font-size: 15px; font-weight: 500; line-height: 1.4; }
+.tt-check-item.is-done .tt-check-text { color: var(--tt-muted); text-decoration: line-through; }
+.tt-check-tag { display: inline-flex; align-items: center; gap: 5px; color: var(--tt-muted); font-size: 12px; }
+.tt-check-tag svg { width: 12px; height: 12px; }
+.tt-check-actions { display: flex; gap: 2px; margin-left: auto; opacity: 0; }
+.tt-check-item:hover .tt-check-actions,
+.tt-check-item:focus-within .tt-check-actions { opacity: 1; }
+.tt-check-actions button { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid transparent; border-radius: var(--tt-radius-sm); color: var(--tt-muted); }
+.tt-check-actions button svg { width: 15px; height: 15px; }
+.tt-check-actions button:hover { border-color: var(--tt-rule); background: var(--tt-sheet); }
+.tt-check-actions button.is-danger:hover { border-color: var(--tt-alert); color: var(--tt-alert); }
+
+/* ---------- Documents and photos ---------- */
+
+.tt-documents h3.font-display { font-size: 22px !important; }
+
+/* ---------- Settings ---------- */
+
+.settings-rail-link { border-radius: var(--tt-radius-sm) !important; font-weight: 600; }
+.settings-rail-link.is-active { background: var(--tt-signal) !important; color: var(--tt-on-signal) !important; }
+.settings-rail-link.is-active svg { color: inherit !important; }
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1023px) {
+  .tt-budget-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 640px) {
+  .tt-budget-grid,
+  .tt-checklist-grid { grid-template-columns: minmax(0, 1fr); }
+  .tt-expenses-list li { grid-template-columns: minmax(0, 1fr) auto 30px; grid-template-rows: auto auto; padding: 8px 4px 8px 12px; }
+  .tt-expenses-list time { grid-column: 1; grid-row: 2; }
+  .tt-expenses-list span { grid-column: 1; grid-row: 1; }
+  .tt-expenses-list strong { grid-column: 2; grid-row: 1 / 3; }
+  .tt-expenses-list button { grid-column: 3; grid-row: 1 / 3; }
+  .tt-map-search-form .tt-button span { display: none; }
+  .tt-map-frame { height: 380px; }
+  .tt-check-actions { opacity: 1; }
+}
+
+/* Wallet currency switch, shown beside the budget tools. */
+.tt-currency { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.tt-currency-rate { display: grid; gap: 1px; color: var(--tt-muted); font-family: var(--tt-mono); font-size: 11px; }
+.tt-currency-rate .is-offline { display: inline-flex; align-items: center; gap: 4px; color: var(--tt-alert); }
+
+/* Section icons in settings: a solid square, like a line symbol on a sign. */
+.tt-icon-tile { border-radius: 8px !important; background: var(--tt-accent-soft) !important; color: var(--tt-accent) !important; }
+.tt-icon-tile svg { color: inherit !important; }
+.tt-checklist-controls-row select.editorial-input { width: auto !important; min-width: 120px; }

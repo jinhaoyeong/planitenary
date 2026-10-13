@@ -13,6 +13,7 @@ import {
   Folder,
   Edit2,
 } from 'lucide-react';
+import { PageHeader } from './PageHeader';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx } from 'clsx';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -710,36 +711,27 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
   }
 
   return (
-    <div className="max-w-3xl mx-auto px-1 pb-8">
-      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-8">
-        <div>
-          <span className="eyebrow">{localMode ? 'Saved on this device' : 'Shared with both of you'}</span>
-          <h2 className="mt-2 font-display text-3xl md:text-4xl" style={{ color: 'var(--ink)' }}>
-            Documents
-          </h2>
-          <p className="mt-2 text-sm md:text-base max-w-xl" style={{ color: 'var(--ink-muted)' }}>
-            Tickets, visas, hotel PDFs, scans—tap any attachment to view it full screen. Changes sync
-            live.
-          </p>
-        </div>
-        <button
+    <div className="tt-page tt-documents">
+      <PageHeader
+        label={localMode ? 'Documents · saved on this device' : 'Documents · shared with both of you'}
+        title="Tickets and papers"
+        description="Tickets, visas, hotel confirmations and scans. Open any attachment full screen; changes sync live."
+        stats={[{ label: 'Files', value: rows.length }]}
+        actions={(
+          <button
             type="button"
             onClick={() => {
-              if (showForm) {
-                resetForm();
-                setShowForm(false);
-              } else {
-                resetForm();
-                setShowForm(true);
-              }
+              resetForm();
+              setShowForm(!showForm);
             }}
-            className="pill-btn pill-primary inline-flex items-center justify-center gap-2 self-start sm:self-auto"
+            className={showForm ? 'tt-button' : 'tt-button is-signal'}
             disabled={!!editingRow}
           >
-            {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+            {showForm ? <X aria-hidden="true" /> : <Plus aria-hidden="true" />}
             {showForm ? 'Cancel' : 'Add document'}
           </button>
-      </div>
+        )}
+      />
 
       <AnimatePresence>
         {showForm && !editingRow && renderForm(false)}
@@ -758,12 +750,10 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
           <SkeletonCard />
         </div>
       ) : rows.length === 0 ? (
-        <div
-          className="text-center py-16 px-4 rounded-2xl border"
-          style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}
-        >
-          <FileText className="w-10 h-10 mx-auto mb-3 opacity-40" />
-          <p className="text-sm md:text-base">No documents yet. Add one to share it instantly.</p>
+        <div className="tt-empty">
+          <FileText aria-hidden="true" />
+          <strong>No documents yet</strong>
+          Add a ticket, visa or booking confirmation to keep it with the trip.
         </div>
       ) : (
         <motion.div 

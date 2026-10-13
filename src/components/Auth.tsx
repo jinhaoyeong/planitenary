@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { supabase, isSupabaseConfigured, getAuthRedirectUrl } from '../lib/supabase';
-import { Plane, Lock, Mail, AlertTriangle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
-import { motion } from 'framer-motion';
+import { ArrowRight, Lock, Mail, AlertTriangle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { DEMO_EMAIL, DEMO_PASSWORD, useAuth } from '../contexts/AuthContext';
+import { ExampleBoard } from './WelcomeScreen';
+import { Wordmark } from './RouteMark';
+import '../timetableEntry.css';
 
 type AuthError = { message?: string; code?: string; status?: number };
 
@@ -46,6 +49,7 @@ const getAuthErrorMessage = (err: AuthError | null | undefined) => {
 };
 
 export const Auth = () => {
+  const reduceMotion = useReducedMotion();
   const {
     signInDemo,
     signInLocal,
@@ -252,216 +256,235 @@ export const Auth = () => {
   };
 
   return (
-    /* journey-trips-page carries the journey tokens. Without it the sign-in
-       screen sits outside every token root and renders in the legacy palette
-       while the rest of the app follows the chosen one. */
-    <div className="journey-trips-page min-h-screen flex items-center justify-center p-4" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}>
-      <motion.div 
-        initial={{ opacity: 0, y: 20 }}
+    <main className="tt-entry tt-auth">
+      <aside className="tt-auth-aside" aria-label="Planitenary">
+        <span className="tt-brand"><Wordmark /></span>
+        <div className="tt-auth-aside-content">
+          <h2>Every trip,<br />one line.</h2>
+          <p>Your timetables are where you left them. New here? Try the demo trip first.</p>
+          <ExampleBoard rows={5} />
+        </div>
+      </aside>
+
+      <motion.section
+        initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }}
         animate={{ opacity: 1, y: 0 }}
-        className="w-full max-w-md"
+        transition={{ duration: reduceMotion ? 0 : 0.2 }}
+        className="tt-entry-account"
+        aria-labelledby="tt-entry-account-title"
       >
-        <div className="editorial-card p-5 sm:p-8 text-center mb-8" style={{ backgroundColor: 'var(--bg-elevated)' }}>
-          <div className="mx-auto w-16 h-16 rounded-full flex items-center justify-center mb-6" style={{ backgroundColor: 'var(--accent-soft)' }}>
-            <Plane className="w-8 h-8" style={{ color: 'var(--accent)' }} />
-          </div>
-          <h1 className="font-display text-3xl sm:text-4xl mb-2" style={{ color: 'var(--ink)' }}>
-            Plani<span className="font-display-italic" style={{ color: 'var(--accent)' }}>tenary</span>
-          </h1>
-          <p className="text-sm" style={{ color: 'var(--ink-muted)' }}>
-            {needsMfaVerification
-              ? 'Enter the 6-digit code from your authenticator app.'
-              : isLogin
-                ? 'Welcome back. Sign in to your trips.'
-                : 'Create an account to start planning.'}
-          </p>
+        <div className="tt-auth-mobile-brand"><span className="tt-brand"><Wordmark /></span></div>
+        <div className="tt-entry-account-inner">
+          <header className="tt-entry-account-header">
+            <span className="tt-entry-kicker">{needsMfaVerification ? 'Account security' : 'Your account'}</span>
+            <h1 id="tt-entry-account-title">
+              {needsMfaVerification ? 'One more check.' : isLogin ? 'Sign in.' : 'Create an account.'}
+            </h1>
+            <p>
+              {needsMfaVerification
+                ? 'Enter the 6-digit code from your authenticator app.'
+                : isLogin
+                  ? 'Open your trips and carry on planning.'
+                  : 'Keep every trip, and every day of it, in one place.'}
+            </p>
+          </header>
 
           {needsMfaVerification ? (
-          <form onSubmit={handleMfaSubmit} className="mt-8 space-y-5 text-left">
-            {error && (
-              <div className="p-4 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 text-sm flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-            <div className="space-y-1.5">
-              <label className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Authenticator code</label>
-              <div className="relative">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  required
-                  maxLength={6}
-                  value={mfaCode}
-                  onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="editorial-input w-full !pl-11 tracking-[0.35em] text-center font-semibold"
-                  placeholder="000000"
-                />
-                <Lock className="w-5 h-5 absolute left-3.5 top-3.5" style={{ color: 'var(--ink-muted)' }} />
-              </div>
-            </div>
-            <button
-              type="submit"
-              disabled={loading || mfaCode.length !== 6}
-              className="auth-submit w-full py-3.5 rounded-xl font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {loading ? 'Verifying…' : 'Verify and continue'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMfaCode('');
-                setError(null);
-                void signOut();
-              }}
-              className="w-full py-3 rounded-xl border text-sm font-semibold transition-colors" style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-            >
-              Cancel and sign out
-            </button>
-          </form>
-          ) : (
-          <form onSubmit={handleSubmit} className="mt-8 space-y-5 text-left">
-            {!supabaseReady && (
-              <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-sm">
-                Cloud auth needs `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` before you can create or access an account.
-              </div>
-            )}
-            {error && (
-              <div className="p-4 rounded-xl bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 text-sm flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-            {localFallbackMessage && (
-              <div role="status" className="p-4 rounded-xl bg-amber-50 dark:bg-amber-900/30 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-sm flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 shrink-0" />
-                <span>{localFallbackMessage}</span>
-              </div>
-            )}
-            {successMessage && (
-              <div role="status" className="p-4 rounded-xl bg-[color:var(--accent-soft)] border border-[color:var(--accent)] text-[color:var(--ink)] text-sm flex items-start gap-3">
-                <CheckCircle2 className="w-5 h-5 shrink-0 text-[color:var(--accent)]" />
-                <div className="space-y-3">
-                  <span className="block">{successMessage}</span>
-                  {pendingConfirmationEmail && (
-                    <button
-                      type="button"
-                      onClick={() => void handleResendConfirmation()}
-                      disabled={loading}
-                      className="auth-submit inline-flex min-h-0 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-60"
-                    >
-                      {loading ? 'Sending...' : 'Resend verification email'}
-                    </button>
-                  )}
+            <form onSubmit={handleMfaSubmit} className="tt-entry-form" aria-busy={loading}>
+              {error && (
+                <div role="alert" className="tt-entry-notice tt-entry-notice-error">
+                  <AlertTriangle size={18} aria-hidden="true" /><span>{error}</span>
+                </div>
+              )}
+              <div className="tt-entry-field">
+                <label htmlFor="tt-entry-mfa">Authenticator code</label>
+                <div className="tt-entry-input-wrap">
+                  <Lock size={18} aria-hidden="true" />
+                  <input
+                    id="tt-entry-mfa"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    required
+                    maxLength={6}
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                    className="tt-entry-input tt-entry-mfa-input"
+                    placeholder="000000"
+                  />
                 </div>
               </div>
-            )}
+              <button
+                type="submit"
+                disabled={loading || mfaCode.length !== 6}
+                className="tt-button is-primary tt-entry-submit"
+              >
+                {loading ? 'Verifying…' : 'Verify and continue'}
+                <ArrowRight size={17} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMfaCode('');
+                  setError(null);
+                  void signOut();
+                }}
+                className="tt-button tt-entry-secondary"
+              >
+                Cancel and sign out
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleSubmit} className="tt-entry-form" aria-busy={loading}>
+              {!supabaseReady && (
+                <div role="status" className="tt-entry-notice tt-entry-notice-warning">
+                  <AlertTriangle size={18} aria-hidden="true" />
+                  <span>Account sign-in is unavailable right now. You can still explore a sample trip in Demo Mode.</span>
+                </div>
+              )}
+              {error && (
+                <div role="alert" className="tt-entry-notice tt-entry-notice-error">
+                  <AlertTriangle size={18} aria-hidden="true" /><span>{error}</span>
+                </div>
+              )}
+              {localFallbackMessage && (
+                <div role="status" className="tt-entry-notice tt-entry-notice-warning">
+                  <AlertTriangle size={18} aria-hidden="true" /><span>{localFallbackMessage}</span>
+                </div>
+              )}
+              {successMessage && (
+                <div role="status" className="tt-entry-notice tt-entry-notice-success">
+                  <CheckCircle2 size={18} aria-hidden="true" />
+                  <div>
+                    <span>{successMessage}</span>
+                    {pendingConfirmationEmail && (
+                      <button
+                        type="button"
+                        onClick={() => void handleResendConfirmation()}
+                        disabled={loading}
+                        className="tt-entry-text-button tt-entry-resend"
+                      >
+                        {loading ? 'Sending...' : 'Resend verification email'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
-            <div className="space-y-1.5">
-              <label className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Email Address</label>
-              <div className="relative">
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="editorial-input w-full !pl-11"
-                  placeholder="you@example.com"
-                />
-                <Mail className="w-5 h-5 absolute left-3.5 top-3.5" style={{ color: 'var(--ink-muted)' }} />
+              <div className="tt-entry-field">
+                <label htmlFor="tt-entry-email">Email address</label>
+                <div className="tt-entry-input-wrap">
+                  <Mail size={18} aria-hidden="true" />
+                  <input
+                    id="tt-entry-email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="tt-entry-input"
+                    placeholder="you@example.com"
+                  />
+                </div>
               </div>
-            </div>
 
-            <div className="space-y-1.5">
-              <label className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Password</label>
-              <div className="relative">
-                <input
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  className="editorial-input w-full !pl-11 !pr-11"
-                  placeholder={isLogin ? "••••••••" : "Min. 8 chars, 1 uppercase, 1 number"}
-                />
-                <Lock className="w-5 h-5 absolute left-3.5 top-3.5" style={{ color: 'var(--ink-muted)' }} />
+              <div className="tt-entry-field">
+                <label htmlFor="tt-entry-password">Password</label>
+                <div className="tt-entry-input-wrap">
+                  <Lock size={18} aria-hidden="true" />
+                  <input
+                    id="tt-entry-password"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete={isLogin ? 'current-password' : 'new-password'}
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    className="tt-entry-input tt-entry-password-input"
+                    placeholder={isLogin ? 'Enter your password' : 'Choose a password'}
+                    aria-describedby={!isLogin ? 'tt-entry-password-hint' : undefined}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword(!showPassword)}
+                    className="tt-entry-password-toggle"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
+                  >
+                    {showPassword ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+                  </button>
+                </div>
+                {!isLogin && (
+                  <p id="tt-entry-password-hint" className={password && !isStrongPassword(password) ? 'tt-entry-field-hint tt-entry-field-warning' : 'tt-entry-field-hint'}>
+                    Use at least 8 characters, one uppercase letter, and one number.
+                  </p>
+                )}
+              </div>
+
+              {isLogin && (
+                <div className="tt-entry-form-options">
+                  <label className="tt-entry-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={rememberMe}
+                      onChange={(e) => setRememberMe(e.target.checked)}
+                    />
+                    <span>Remember me</span>
+                  </label>
+                  <button type="button" onClick={() => void handleForgotPassword()} disabled={loading} className="tt-entry-text-button">Forgot password?</button>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading || (!isLogin && !isStrongPassword(password))}
+                className="tt-button is-primary tt-entry-submit"
+              >
+                {loading ? 'Please wait...' : (isLogin ? 'Sign In' : 'Create Account')}
+                <ArrowRight size={17} aria-hidden="true" />
+              </button>
+
+              <div className="tt-entry-demo">
+                <div className="tt-entry-demo-divider"><span>Take a look first</span></div>
                 <button
                   type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3.5 top-3.5" style={{ color: 'var(--ink-muted)' }}
+                  onClick={() => {
+                    setIsLogin(true);
+                    setEmail(DEMO_EMAIL);
+                    setPassword(DEMO_PASSWORD);
+                    setError(null);
+                    setSuccessMessage(null);
+                    setLocalFallbackMessage(null);
+                    signInDemo();
+                  }}
+                  className="tt-button tt-entry-secondary"
                 >
-                  {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  Enter Demo Mode
                 </button>
+                <p>Explore a sample trip. Saved on this device only.</p>
               </div>
-              {!isLogin && password && !isStrongPassword(password) && (
-                <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
-                  Password must be 8+ chars with at least 1 uppercase and 1 number.
-                </p>
-              )}
-            </div>
-
-            {isLogin && (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={rememberMe}
-                    onChange={(e) => setRememberMe(e.target.checked)}
-                    className="rounded accent-[color:var(--accent)]" style={{ borderColor: 'var(--border)' }}
-                  />
-                  <span className="text-sm" style={{ color: 'var(--ink-muted)' }}>Remember me</span>
-                </label>
-                <button type="button" onClick={() => void handleForgotPassword()} className="text-sm font-semibold" style={{ color: 'var(--accent)' }}>Forgot password?</button>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading || (!isLogin && !isStrongPassword(password))}
-              className="auth-submit w-full py-3.5 rounded-xl font-bold transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {loading ? 'Please wait...' : (isLogin ? 'Sign In' : 'Create Account')}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setIsLogin(true);
-                setEmail(DEMO_EMAIL);
-                setPassword(DEMO_PASSWORD);
-                setError(null);
-                setSuccessMessage(null);
-                setLocalFallbackMessage(null);
-                signInDemo();
-              }}
-              className="w-full py-3 rounded-xl border text-sm font-semibold transition-colors" style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
-            >
-              Enter Demo Mode
-            </button>
-            <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
-              Demo Mode uses a local sample trip on this device only.
-            </p>
-          </form>
+            </form>
           )}
 
           {!needsMfaVerification && (
-          <div className="mt-8 pt-6 border-t text-sm" style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}>
-            {isLogin ? "Don't have an account?" : "Already have an account?"}{' '}
-            <button
-              onClick={() => {
-                setIsLogin(!isLogin);
-                setError(null);
-                setSuccessMessage(null);
-                setPendingConfirmationEmail(null);
-                setLocalFallbackMessage(null);
-              }}
-              className="font-bold transition-colors" style={{ color: 'var(--accent)' }}
-            >
-              {isLogin ? 'Sign up' : 'Sign in'}
-            </button>
-          </div>
+            <div className="tt-entry-account-switch">
+              <span>{isLogin ? "Don't have an account?" : 'Already have an account?'}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsLogin(!isLogin);
+                  setError(null);
+                  setSuccessMessage(null);
+                  setPendingConfirmationEmail(null);
+                  setLocalFallbackMessage(null);
+                }}
+                className="tt-entry-text-button"
+              >
+                {isLogin ? 'Sign up' : 'Sign in'}
+              </button>
+            </div>
           )}
         </div>
-      </motion.div>
-    </div>
+      </motion.section>
+    </main>
   );
 };

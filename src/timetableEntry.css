@@ -1,0 +1,229 @@
+/* Front door: the welcome page and the account screen. */
+
+.tt-entry {
+  min-height: 100dvh;
+  background: var(--tt-paper);
+  color: var(--tt-ink);
+  font-family: var(--tt-font);
+}
+
+.tt-entry-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: calc(var(--tt-topbar-h) + var(--app-safe-top));
+  padding: 0 max(24px, var(--app-safe-right)) 0 max(24px, var(--app-safe-left));
+  border-top: var(--app-safe-top) solid var(--tt-paper);
+  border-bottom: 1px solid var(--tt-board-hair);
+  background: var(--tt-board);
+  color: var(--tt-board-ink);
+}
+
+/* ---------- Departure board ---------- */
+
+.tt-board {
+  --board-cols: 64px 36px minmax(0, 1fr) 128px 76px;
+  align-self: start;
+  overflow: hidden;
+  border: 1px solid var(--tt-display-hair);
+  border-radius: 12px;
+  background: var(--tt-display);
+  color: var(--tt-display-ink);
+  font-family: var(--tt-mono);
+}
+
+.tt-board-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 12px;
+  border-bottom: 1px solid var(--tt-display-hair);
+  color: var(--tt-display-muted);
+  font-size: 12px;
+}
+.tt-board-head strong { color: var(--tt-display-time); font-family: var(--tt-font); font-size: 18px; font-weight: 700; letter-spacing: -0.02em; text-transform: none; }
+
+.tt-board ol { margin: 0; padding: 0; list-style: none; }
+
+.tt-board-row {
+  display: grid;
+  grid-template-columns: var(--board-cols);
+  align-items: center;
+  gap: 12px;
+  min-height: 46px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--tt-display-hair);
+  font-size: 13px;
+}
+.tt-board ol .tt-board-row:last-child { border-bottom: 0; }
+.tt-board-cols { min-height: 30px; color: var(--tt-display-muted); font-size: 12px; }
+
+.tt-board-time { color: var(--tt-display-time); font-size: 16px; font-weight: 600; }
+.tt-board-day { color: var(--tt-display-muted); }
+.tt-board-plan { overflow: hidden; color: var(--tt-display-ink); font-family: var(--tt-font); font-size: 15px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.tt-board-line { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--tt-display-muted); font-size: 12px; }
+.tt-board-line .tt-roundel { width: 20px; height: 20px; font-size: 11px; }
+.tt-board-line .tt-roundel + .tt-roundel { margin-left: -10px; box-shadow: 0 0 0 2px var(--tt-display); }
+.tt-board-status { justify-self: start; padding: 2px 8px; border: 1px solid var(--tt-display-hair); border-radius: 999px; color: var(--tt-display-muted); font-size: 11px; }
+.tt-board-status.is-booked { border-color: var(--tt-display-time); background: var(--tt-display-time); color: var(--tt-display); }
+.tt-board-status.is-open { border-style: dashed; border-color: var(--tt-display-time); color: var(--tt-display-time); }
+
+/* ---------- Welcome ---------- */
+
+.tt-welcome-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 560px);
+  align-items: center;
+  gap: 56px;
+  width: min(1240px, 100% - 64px);
+  margin: 0 auto;
+  padding: clamp(40px, 8vh, 96px) 0 56px;
+}
+
+.tt-welcome-copy h1 {
+  margin: 14px 0 22px;
+  color: var(--tt-ink);
+  font-family: var(--tt-font);
+  font-size: clamp(36px, 4.4vw, 56px);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 0.92;
+  text-wrap: balance;
+}
+.tt-welcome-copy p { max-width: 50ch; color: var(--tt-muted); font-size: 17px; line-height: 1.6; }
+
+.tt-welcome-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; margin-top: 30px; }
+.tt-welcome-cta > span { color: var(--tt-muted); font-size: 13px; }
+.tt-welcome-start { min-height: 48px; padding: 0 20px; font-size: 15px; }
+.tt-welcome-start svg { width: 20px; height: 20px; }
+
+.tt-welcome-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(1240px, 100% - 64px);
+  margin: 0 auto 48px;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--tt-rule);
+}
+.tt-welcome-steps li { display: grid; gap: 6px; padding: 18px 20px 0 0; }
+.tt-welcome-steps li + li { padding-left: 20px; border-left: 1px solid var(--tt-hair); }
+.tt-welcome-steps span { color: var(--tt-muted); font-family: var(--tt-mono); font-size: 13px; }
+.tt-welcome-steps strong { font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
+.tt-welcome-steps p { color: var(--tt-muted); font-size: 14px; line-height: 1.45; }
+
+/* ---------- Account ---------- */
+
+.tt-auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); }
+
+.tt-auth-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 40px;
+  min-height: 100dvh;
+  padding: max(28px, var(--app-safe-top)) 48px 40px;
+  background: var(--tt-display);
+  color: var(--tt-display-ink);
+}
+.tt-auth-aside-content { display: grid; gap: 18px; width: min(600px, 100%); margin: auto 0; }
+.tt-auth-aside-content h2 { color: var(--tt-display-ink); font-size: clamp(30px, 3.4vw, 44px); font-weight: 700; letter-spacing: -0.02em; line-height: 0.92; }
+.tt-auth-aside-content p { max-width: 44ch; color: var(--tt-display-muted); font-size: 16px; line-height: 1.5; }
+.tt-auth-aside .tt-board { margin-top: 14px; border-color: var(--tt-display-hair); }
+
+.tt-entry-account {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 100dvh;
+  padding: max(32px, var(--app-safe-top)) 48px 32px;
+  border-left: 1px solid var(--tt-rule);
+  background: var(--tt-paper);
+}
+.tt-auth-mobile-brand { display: none; }
+.tt-entry-account-inner { width: 100%; max-width: 400px; margin: 0 auto; }
+.tt-entry-account-header { margin-bottom: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--tt-hair); }
+.tt-entry-kicker { color: var(--tt-muted); font-size: 12px; }
+.tt-entry-account-header h1 { margin: 8px 0; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1; }
+.tt-entry-account-header p { color: var(--tt-muted); font-size: 15px; }
+
+.tt-entry-form { display: grid; gap: 16px; }
+.tt-entry-field { display: grid; gap: 6px; }
+.tt-entry-field label { color: var(--tt-ink); font-size: 12px; }
+.tt-entry-input-wrap { position: relative; display: flex; align-items: center; }
+.tt-entry-input-wrap > svg { position: absolute; left: 13px; width: 17px; height: 17px; color: var(--tt-muted); pointer-events: none; }
+.tt-entry-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px 0 40px;
+  border: 1px solid var(--tt-rule);
+  border-radius: var(--tt-radius-sm);
+  background: var(--tt-sheet);
+  color: var(--tt-ink);
+  font-family: var(--tt-font);
+  font-size: 16px;
+}
+.tt-entry-input::placeholder { color: var(--tt-muted); }
+.tt-entry-input:focus { outline: 2px solid var(--tt-accent); outline-offset: 1px; }
+.tt-entry-password-input { padding-right: 46px; }
+.tt-entry-mfa-input { font-family: var(--tt-mono); font-size: 22px; letter-spacing: 0.4em; }
+.tt-entry-password-toggle { position: absolute; right: 4px; display: grid; place-items: center; width: 40px; height: 40px; color: var(--tt-muted); }
+.tt-entry-password-toggle:hover { color: var(--tt-ink); }
+.tt-entry-field-hint { color: var(--tt-muted); font-size: 12px; }
+.tt-entry-field-warning { color: var(--tt-alert); }
+
+.tt-entry-form-options { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; }
+.tt-entry-checkbox-label { display: inline-flex; align-items: center; gap: 8px; }
+.tt-entry-checkbox-label input { width: 17px; height: 17px; accent-color: var(--tt-accent); }
+.tt-entry-text-button { color: var(--tt-accent); font-size: 14px; font-weight: 600; }
+.tt-entry-text-button:hover { color: var(--tt-accent); }
+.tt-entry-text-button:disabled { opacity: 0.5; }
+
+.tt-entry-submit,
+.tt-entry-secondary { width: 100%; min-height: 50px; font-size: 15px; }
+
+.tt-entry-demo { display: grid; gap: 10px; margin-top: 6px; }
+.tt-entry-demo-divider { display: flex; align-items: center; gap: 12px; color: var(--tt-muted); font-size: 12px; }
+.tt-entry-demo-divider::before,
+.tt-entry-demo-divider::after { content: ''; flex: 1; height: 1px; background: var(--tt-hair); }
+.tt-entry-demo p { color: var(--tt-muted); font-size: 13px; text-align: center; }
+
+.tt-entry-notice { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border: 1px solid var(--tt-rule); border-radius: var(--tt-radius-sm); background: var(--tt-sheet); font-size: 14px; line-height: 1.45; }
+.tt-entry-notice > svg { flex-shrink: 0; width: 18px; height: 18px; margin-top: 1px; }
+.tt-entry-notice-warning { border-color: var(--tt-warn-line); background: var(--tt-warn-bg); color: var(--tt-warn-ink); }
+.tt-entry-notice-error { border-color: var(--tt-alert); color: var(--tt-alert); }
+.tt-entry-notice-success { border-left: 3px solid var(--tt-line-3); }
+.tt-entry-resend { display: block; margin-top: 6px; }
+
+.tt-entry-account-switch { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--tt-hair); color: var(--tt-muted); font-size: 14px; }
+
+/* ---------- Responsive ---------- */
+
+@media (max-width: 1000px) {
+  .tt-welcome-hero { grid-template-columns: minmax(0, 1fr); gap: 40px; width: calc(100% - 40px); }
+  .tt-welcome-steps { width: calc(100% - 40px); }
+  .tt-auth { grid-template-columns: minmax(0, 1fr); }
+  .tt-auth-aside { display: none; }
+  .tt-entry-account { min-height: 100dvh; padding: max(20px, var(--app-safe-top)) 20px 32px; border-left: 0; justify-content: flex-start; }
+  .tt-auth-mobile-brand { display: block; margin: 0 -20px 32px; padding: 14px 20px; border-bottom: 1px solid var(--tt-hair); }
+}
+
+@media (max-width: 640px) {
+  .tt-entry-bar { padding-inline: 16px; }
+  .tt-welcome-hero { padding-top: 32px; }
+  .tt-welcome-copy p { font-size: 16px; }
+  .tt-board { --board-cols: 50px minmax(0, 1fr) 62px; }
+  .tt-board-day, .tt-board-line { display: none; }
+  .tt-board-row { gap: 10px; padding: 0 12px; }
+  .tt-board-time { font-size: 14px; }
+  .tt-board-plan { font-size: 14px; }
+  .tt-welcome-steps { grid-template-columns: minmax(0, 1fr); }
+  .tt-welcome-steps li { padding: 16px 0; }
+  .tt-welcome-steps li + li { padding-left: 0; border-left: 0; border-top: 1px solid var(--tt-hair); }
+  .tt-entry-account-header h1 { font-size: 36px; }
+}
+
+/* The welcome page fills the screen; the hero sits in the middle of it. */
+.tt-welcome { display: flex; flex-direction: column; }
+.tt-welcome-hero { flex: 1; align-content: center; }

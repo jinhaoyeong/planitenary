@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useSwipe } from '../hooks/useSwipe';
 import { X, ChevronLeft, ChevronRight, Trash2, Plus, ImagePlus, Edit3, Check, Camera } from 'lucide-react';
+import { PageHeader } from './PageHeader';
 import type { Itinerary, DayPhoto } from '../data';
 import { getAllPhotosForItinerary, savePhoto, deletePhoto, updatePhotoCaption, subscribeToPhotoChanges } from '../lib/photoStorage';
 import { clsx } from 'clsx';
@@ -196,28 +197,18 @@ export function PhotoWall({ itinerary }: Props) {
   });
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h2
-            className="font-display text-3xl sm:text-4xl md:text-5xl tracking-tight"
-            style={{ color: 'var(--ink)' }}
-          >
-            Photo wall.
-          </h2>
-          <p className="mt-2 text-sm" style={{ color: 'var(--ink-muted)' }}>
-            {totalPhotos} {totalPhotos === 1 ? 'photo' : 'photos'} across {sortedDayNumbers.length} {sortedDayNumbers.length === 1 ? 'day' : 'days'}
-          </p>
-        </div>
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="pill-btn pill-primary shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Add photo
-        </button>
-      </div>
+    <div className="tt-page tt-photos">
+      <PageHeader
+        label="Photo wall"
+        title="The trip in pictures"
+        description={`${totalPhotos} ${totalPhotos === 1 ? 'photo' : 'photos'} across ${sortedDayNumbers.length} ${sortedDayNumbers.length === 1 ? 'day' : 'days'}, filed under the day they were taken.`}
+        actions={(
+          <button type="button" onClick={() => setShowAddModal(true)} className="tt-button is-signal">
+            <Plus aria-hidden="true" />
+            Add photo
+          </button>
+        )}
+      />
 
       {/* Loading */}
       {isLoading && (
@@ -230,13 +221,10 @@ export function PhotoWall({ itinerary }: Props) {
 
       {/* Empty state */}
       {!isLoading && totalPhotos === 0 && (
-        <div
-          className="text-center py-20 px-4 rounded-3xl border"
-          style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}
-        >
-          <Camera className="w-12 h-12 mx-auto mb-4 opacity-30" />
-          <p className="text-base font-semibold" style={{ color: 'var(--ink)' }}>No photos yet</p>
-          <p className="text-sm mt-1">Add your first trip photo to start building the wall.</p>
+        <div className="tt-empty">
+          <Camera aria-hidden="true" />
+          <strong>No photos yet</strong>
+          Add your first trip photo and it is filed under its day.
         </div>
       )}
 

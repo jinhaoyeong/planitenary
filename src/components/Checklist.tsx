@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { Plus, CheckSquare, Square, Trash2, RefreshCw, Package, ClipboardList, CalendarDays, Layers, Edit2, Save, X } from 'lucide-react';
 import { clsx } from 'clsx';
+import { PageHeader } from './PageHeader';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
@@ -263,53 +264,34 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
   const progress = Math.round((items.filter(i => i.completed).length / items.length) * 100) || 0;
 
   return (
-    <div className="space-y-8">
-      <div className="text-center space-y-4 mb-6 md:mb-10">
-        <span className="eyebrow">The checklist · small things to remember</span>
-        <h2
-          className="font-display text-5xl md:text-7xl leading-[0.95] tracking-tight"
-          style={{ color: 'var(--ink)' }}
-        >
-          Bits to <span className="font-display-italic" style={{ color: 'var(--accent)' }}>pack.</span>
-        </h2>
-        <p className="max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-          Pre-trip chores, daily reminders, and everything that needs to fit in the suitcase.
-        </p>
-      </div>
+    <div className="tt-page tt-checklist">
+      <PageHeader
+        label="Checklist"
+        title="Before you go, and every day"
+        description="Pre-trip errands, the packing list and daily reminders. Tick them off as you go."
+        stats={[
+          { label: 'Done', value: `${items.filter(i => i.completed).length}/${items.length}` },
+          { label: 'Ready', value: `${progress}%`, attention: progress === 100 },
+        ]}
+      />
 
-      {/* Progress Bar */}
-      <div className="editorial-card p-5 md:p-7 transition-colors duration-300">
-        <div className="flex justify-between items-baseline gap-2 mb-4">
-          <span className="eyebrow">Progress</span>
-          <span className="font-display text-4xl md:text-5xl leading-none" style={{ color: 'var(--accent)' }}>
-            {progress}<span className="text-2xl md:text-3xl" style={{ color: 'var(--ink-muted)' }}>%</span>
-          </span>
-        </div>
-        <div className="h-[3px] rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border)' }}>
-          <div
-            className="h-full transition-all duration-500 ease-out"
-            style={{ width: `${progress}%`, backgroundColor: 'var(--accent)' }}
-          ></div>
-        </div>
+      <div className="tt-progress" role="progressbar" aria-label="Checklist progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+        <span style={{ width: `${progress}%` }} />
       </div>
 
       {/* Controls */}
-      <div className="bg-white dark:bg-slate-900 p-5 md:p-6 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-6 transition-colors duration-300">
-        <div className="flex flex-col md:flex-row justify-between gap-6">
+      <div className="tt-panel tt-checklist-controls">
+        <div className="tt-checklist-controls-row">
           {/* Filters */}
-          <div className="space-y-3">
-            <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Filter by Category</label>
+          <div className="space-y-2">
+            <span className="tt-label">Category</span>
             <div className="flex flex-wrap gap-2">
               {categories.map(cat => (
                 <button
                   key={cat}
                   onClick={() => setActiveCategory(cat)}
-                  className={clsx(
-                    "px-3 py-2 md:px-4 md:py-2.5 rounded-3xl text-xs md:text-sm font-medium transition-all flex items-center gap-1.5 md:gap-2",
-                    activeCategory === cat
-                      ? "bg-emerald-500 dark:bg-emerald-600 text-white shadow-md"
-                      : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-                  )}
+                  className={clsx('tt-chip', activeCategory === cat && 'is-active')}
+                  aria-pressed={activeCategory === cat}
                 >
                   <CategoryIcon category={cat} className="w-3.5 h-3.5 md:w-4 md:h-4" />
                   {cat}
@@ -319,8 +301,8 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
           </div>
 
           {/* Add Item */}
-          <div className="space-y-3 flex-1">
-             <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Add Custom Item</label>
+          <div className="space-y-2 flex-1">
+             <span className="tt-label">Add an item</span>
              <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                <input 
                  type="text" 
@@ -340,37 +322,23 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
                    <option value="Pre-trip">Pre-trip</option>
                    <option value="Daily">Daily</option>
                  </select>
-                 <button 
-                   onClick={addItem}
-                   className="p-2.5 bg-emerald-500 dark:bg-emerald-600 text-white rounded-3xl hover:bg-emerald-600 dark:hover:bg-emerald-500 transition-colors"
-                 >
-                   <Plus className="w-5 h-5" />
+                 <button type="button" onClick={addItem} className="tt-button is-primary" aria-label="Add item">
+                   <Plus aria-hidden="true" /> Add
                  </button>
                </div>
              </div>
           </div>
         </div>
         
-        <div className="flex justify-end pt-2 border-t border-slate-50 dark:border-slate-800">
-           <button 
-             onClick={resetProgress}
-             className="text-xs md:text-sm text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 flex items-center gap-1 transition-colors px-2 py-1"
-           >
-             <RefreshCw className="w-3.5 h-3.5" /> Reset to defaults
+        <div className="tt-checklist-reset">
+           <button type="button" onClick={resetProgress} className="tt-button is-quiet is-small">
+             <RefreshCw aria-hidden="true" /> Reset to defaults
            </button>
         </div>
       </div>
 
       {/* Checklist Grid */}
-      <motion.div 
-        initial="hidden"
-        animate="visible"
-        variants={{
-          hidden: { opacity: 0 },
-          visible: { opacity: 1, transition: { staggerChildren: 0.05 } }
-        }}
-        className="grid grid-cols-1 md:grid-cols-2 gap-4"
-      >
+      <motion.div className="tt-checklist-grid">
         <AnimatePresence mode="popLayout">
           {filteredItems.map(item => (
             <motion.div
@@ -383,23 +351,15 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
               initial="hidden"
               animate="visible"
               exit={{ opacity: 0, scale: 0.95 }}
-              className={clsx(
-                "p-3 md:p-4 rounded-3xl border transition-all flex items-start gap-3 md:gap-4 group cursor-pointer select-none relative",
-                item.completed 
-                  ? "bg-emerald-50/50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-900/50" 
-                  : "bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 hover:border-emerald-200 dark:hover:border-emerald-800 hover:shadow-sm"
-              )}
+              className={clsx('tt-check-item group', item.completed && 'is-done')}
               onClick={() => {
                 if (editingItemId === item.id) return;
                 toggleItem(item.id);
               }}
             >
-              <div className={clsx(
-                "w-5 h-5 md:w-6 md:h-6 rounded-xl flex items-center justify-center transition-colors flex-shrink-0 mt-0.5",
-                item.completed ? "bg-emerald-500 dark:bg-emerald-600 text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-300 dark:text-slate-600"
-              )}>
-                {item.completed ? <CheckSquare className="w-3.5 h-3.5 md:w-4 md:h-4" /> : <Square className="w-3.5 h-3.5 md:w-4 md:h-4" />}
-              </div>
+              <span className="tt-check-box" aria-hidden="true">
+                {item.completed ? <CheckSquare /> : <Square />}
+              </span>
               
               <div className="flex-1 min-w-0">
                 {editingItemId === item.id ? (
@@ -421,14 +381,14 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
                     <div className="flex gap-2">
                       <button
                         onClick={() => saveEditItem(item.id)}
-                        className="px-2.5 py-1.5 text-xs rounded-xl bg-emerald-500 text-white inline-flex items-center gap-1"
+                        className="tt-button is-primary is-small"
                       >
                         <Save className="w-3.5 h-3.5" />
                         Save
                       </button>
                       <button
                         onClick={cancelEditItem}
-                        className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                        className="tt-button is-small"
                       >
                         <X className="w-3.5 h-3.5" />
                         Cancel
@@ -437,18 +397,10 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
                   </div>
                 ) : (
                   <>
-                    <p className={clsx(
-                      "font-medium transition-all text-sm md:text-base mb-1.5",
-                      item.completed ? "text-slate-400 dark:text-slate-500 line-through" : "text-slate-700 dark:text-slate-300"
-                    )}>
+                    <p className="tt-check-text">
                       {item.text}
                     </p>
-                    <span className={clsx(
-                      "text-[10px] md:text-xs px-2 py-0.5 rounded-xl border inline-flex items-center gap-1 md:gap-1.5",
-                      item.category === 'Packing' && "bg-blue-50 dark:bg-blue-900/30 text-blue-500 dark:text-blue-400 border-blue-100 dark:border-blue-900/50",
-                      item.category === 'Pre-trip' && "bg-purple-50 dark:bg-purple-900/30 text-purple-500 dark:text-purple-400 border-purple-100 dark:border-purple-900/50",
-                      item.category === 'Daily' && "bg-amber-50 dark:bg-amber-900/30 text-amber-500 dark:text-amber-400 border-amber-100 dark:border-amber-900/50"
-                    )}>
+                    <span className="tt-check-tag">
                       <CategoryIcon category={item.category} className="w-3 h-3" />
                       {item.category}
                     </span>
@@ -456,21 +408,22 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
                 )}
               </div>
 
-              <div className="md:opacity-0 md:group-hover:opacity-100 flex items-center gap-1 transition-all absolute top-2 right-2 md:static">
+              <div className="tt-check-actions">
                 {editingItemId !== item.id && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       startEditItem(item);
                     }}
-                    className="p-1.5 md:p-2 text-slate-300 dark:text-slate-600 hover:text-blue-500 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-xl transition-all"
+                    aria-label={`Edit ${item.text}`}
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                 )}
                 <button
                   onClick={(e) => { e.stopPropagation(); deleteItem(item.id); }}
-                  className="p-1.5 md:p-2 text-slate-300 dark:text-slate-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-xl transition-all"
+                  className="is-danger"
+                  aria-label={`Delete ${item.text}`}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -481,8 +434,9 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
       </motion.div>
       
       {filteredItems.length === 0 && (
-         <div className="text-center py-12">
-           <p className="text-slate-400 dark:text-slate-500">No items in this category.</p>
+         <div className="tt-empty">
+           <strong>Nothing in this category</strong>
+           Add an item above, or pick another category.
          </div>
       )}
     </div>

@@ -16,14 +16,14 @@ beforeEach(() => {
 });
 
 describe('choosing a journey palette', () => {
-  it('starts on the shipped editorial identity', () => {
+  it('starts on the airmail blue accent', () => {
     expect(loadJourneyPalette()).toBe(DEFAULT_JOURNEY_PALETTE);
-    expect(DEFAULT_JOURNEY_PALETTE).toBe('journey-green');
+    expect(DEFAULT_JOURNEY_PALETTE).toBe('airmail');
   });
 
   it('remembers the chosen palette across loads', () => {
-    saveJourneyPalette('ink-navy');
-    expect(loadJourneyPalette()).toBe('ink-navy');
+    saveJourneyPalette('passport');
+    expect(loadJourneyPalette()).toBe('passport');
   });
 
   it('falls back to the default when the stored value is not a palette', () => {
@@ -38,8 +38,8 @@ describe('choosing a journey palette', () => {
 
 describe('applying a palette to the document', () => {
   it('writes the palette as an attribute so it composes with the theme', () => {
-    applyJourneyPalette('vermilion');
-    expect(document.documentElement.getAttribute('data-journey-palette')).toBe('vermilion');
+    applyJourneyPalette('sunset');
+    expect(document.documentElement.getAttribute('data-journey-palette')).toBe('sunset');
   });
 
   it('never writes an unknown palette onto the document', () => {
@@ -49,7 +49,7 @@ describe('applying a palette to the document', () => {
 
   it('leaves the theme attribute untouched', () => {
     document.documentElement.dataset.theme = 'dark';
-    applyJourneyPalette('warm-sand');
+    applyJourneyPalette('lagoon');
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
 });

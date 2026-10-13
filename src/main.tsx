@@ -4,12 +4,15 @@
 import './bootstrap'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource/instrument-sans/400.css';
-import '@fontsource/instrument-sans/500.css';
-import '@fontsource/instrument-sans/600.css';
-import '@fontsource/instrument-sans/700.css';
-import '@fontsource/instrument-serif/400.css';
-import '@fontsource/instrument-serif/400-italic.css';
+// Overpass descends from Highway Gothic, the lettering on road signs; its mono
+// cut sets every time, date and code the way a printed timetable does.
+import '@fontsource/overpass/400.css';
+import '@fontsource/overpass/600.css';
+import '@fontsource/overpass/700.css';
+import '@fontsource/overpass/800.css';
+import '@fontsource/overpass/900.css';
+import '@fontsource/overpass-mono/400.css';
+import '@fontsource/overpass-mono/600.css';
 import 'leaflet/dist/leaflet.css';
 import './index.css'
 import './editorialJourney.css'
@@ -17,7 +20,7 @@ import App from './App.tsx'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { CurrencyProvider } from './contexts/CurrencyContext'
 import { AuthProvider } from './contexts/AuthContext'
-import { SmoothScroll } from './components/motion/SmoothScroll'
+import './timetable.css'
 import { applyJourneyPalette, loadJourneyPalette } from './lib/journeyPalette'
 
 applyJourneyPalette(loadJourneyPalette())
@@ -26,9 +29,7 @@ createRoot(document.getElementById('root')!).render(
     <AuthProvider>
       <CurrencyProvider>
         <ThemeProvider>
-          <SmoothScroll>
-            <App />
-          </SmoothScroll>
+          <App />
         </ThemeProvider>
       </CurrencyProvider>
     </AuthProvider>

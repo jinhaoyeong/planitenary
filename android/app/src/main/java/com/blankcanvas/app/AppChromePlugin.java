@@ -18,8 +18,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "AppChrome")
 public class AppChromePlugin extends Plugin {
 
-    private static final int LIGHT_CHROME = Color.parseColor("#FAF7F2");
-    private static final int DARK_CHROME = Color.parseColor("#14110F");
+    private static final int LIGHT_CHROME = Color.parseColor("#FFFFFF");
+    private static final int DARK_CHROME = Color.parseColor("#0F0F0E");
 
     @Override
     public void load() {

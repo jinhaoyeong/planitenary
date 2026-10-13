@@ -1,61 +1,61 @@
 import { safeGetItem, safeSetItem } from './safeLocalStorage';
 
 /**
- * Colour palettes for the editorial journey redesign.
+ * Colourways for the timetable.
  *
- * The redesign shipped with a single ink-green identity. The palette chosen
- * here only swaps the character-defining tokens — paper, ink, line, accent —
- * so the signal colours (route warnings, verified badges) keep one consistent
- * meaning across every palette. Light and dark are handled by the existing
- * theme switch; a palette is a separate axis on top of it.
+ * The layout, paper and ink are the same in every colourway; a colourway
+ * chooses only the accent used for selection and primary actions. Route line
+ * colours keep one meaning across all of them. Light and dark are handled by the theme switch;
+ * a colourway is a separate axis on top of it. A saved id that is no longer
+ * offered falls back to the default.
  */
 
 export const JOURNEY_PALETTE_STORAGE_KEY = 'journey-palette';
 
-export type JourneyPaletteId = 'journey-green' | 'warm-sand' | 'ink-navy' | 'vermilion' | 'rose-pink';
+export type JourneyPaletteId = 'passport' | 'airmail' | 'sunset' | 'lagoon' | 'signal-yellow';
 
 export interface JourneyPaletteOption {
   id: JourneyPaletteId;
   label: string;
   description: string;
-  /** Representative swatches for the picker: paper, accent, ink. */
+  /** Representative swatches for the picker: accent, selection tint, paper. */
   swatches: [string, string, string];
 }
 
 export const JOURNEY_PALETTES: JourneyPaletteOption[] = [
   {
-    id: 'journey-green',
-    label: 'Journey green',
-    description: 'Warm paper with ink-green type. The original editorial identity.',
-    swatches: ['#f6f1e8', '#174b38', '#102f26'],
+    id: 'airmail',
+    label: 'Airmail blue',
+    description: 'A calm blue ink, like the address on an airmail envelope.',
+    swatches: ['#2b5c93', '#e9f0f8', '#ffffff'],
   },
   {
-    id: 'warm-sand',
-    label: 'Warm sand',
-    description: 'Sun-bleached paper and a soft leather accent, with no green.',
-    swatches: ['#f7f2e9', '#9a6b3f', '#3b2d1d'],
+    id: 'passport',
+    label: 'Passport red',
+    description: 'The deep red of a passport cover.',
+    swatches: ['#8a2b3c', '#f6e9ec', '#ffffff'],
   },
   {
-    id: 'ink-navy',
-    label: 'Ink navy',
-    description: 'Cool paper and deep navy ink, closer to a printed atlas.',
-    swatches: ['#f4f6f8', '#1f4e79', '#14263c'],
+    id: 'lagoon',
+    label: 'Lagoon teal',
+    description: 'A sea-water teal.',
+    swatches: ['#1f6e77', '#e4f1f2', '#ffffff'],
   },
   {
-    id: 'vermilion',
-    label: 'Vermilion',
-    description: 'Warm cream with a red lacquer accent for a bolder feel.',
-    swatches: ['#fbf5ef', '#b8442c', '#3a2320'],
+    id: 'sunset',
+    label: 'Sunset clay',
+    description: 'A warm terracotta, like evening light on old walls.',
+    swatches: ['#b0532b', '#f8ece4', '#ffffff'],
   },
   {
-    id: 'rose-pink',
-    label: 'Planitenary pink',
-    description: 'Soft blush paper with a confident berry-pink accent.',
-    swatches: ['#fff7fa', '#d63f78', '#351d2a'],
+    id: 'signal-yellow',
+    label: 'Graphite',
+    description: 'Ink only, no colour.',
+    swatches: ['#1c2026', '#eceef1', '#ffffff'],
   },
 ];
 
-export const DEFAULT_JOURNEY_PALETTE: JourneyPaletteId = 'journey-green';
+export const DEFAULT_JOURNEY_PALETTE: JourneyPaletteId = 'airmail';
 
 const VALID_IDS = new Set<string>(JOURNEY_PALETTES.map((palette) => palette.id));
 

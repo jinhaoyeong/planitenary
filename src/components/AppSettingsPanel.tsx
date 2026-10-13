@@ -21,6 +21,7 @@ import {
 } from '../lib/journeyPalette';
 import { CurrencyPairSettings } from './CurrencySelector';
 import { TripIdentityPanel } from './TripIdentityPanel';
+import { PageHeader } from './PageHeader';
 import type { Itinerary } from '../data';
 
 interface AppSettingsPanelProps {
@@ -44,7 +45,7 @@ function SettingsCategoryHeading({
   return (
     <div className="flex items-start gap-3 px-1 pt-2">
       <div
-        className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+        className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center tt-icon-tile"
         style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
       >
         <Icon className="h-4 w-4" aria-hidden="true" />
@@ -264,15 +265,11 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
         </aside>
 
         <div className="min-w-0 space-y-6">
-          <div className="editorial-card p-4 sm:p-5 md:p-8">
-            <div className="eyebrow">Settings</div>
-            <h2 className="font-display text-3xl sm:text-4xl md:text-5xl mt-4 leading-[0.95]" style={{ color: 'var(--ink)' }}>
-              App preferences.
-            </h2>
-            <p className="mt-3 max-w-2xl text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
-              Keep trip planning, handbook design, money, and optional extras in their own place. Pet packs stay on this device and can be exported anytime.
-            </p>
-          </div>
+          <PageHeader
+            label="Settings"
+            title="Trip and app settings"
+            description="Dates and stays, the look of the app, money, and optional extras, each in its own section. Pet packs stay on this device."
+          />
 
       {itinerary && onItineraryChange && (
         <section id="settings-trip" className="space-y-3 scroll-mt-24" style={sectionTargetStyle('settings-trip')}>
@@ -285,7 +282,7 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
           <div className="editorial-card p-4 sm:p-5 md:p-8 space-y-5">
             <div className="flex items-start gap-3">
               <div
-                className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+                className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center tt-icon-tile"
                 style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
               >
                 <Compass className="w-5 h-5" />
@@ -317,7 +314,7 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
         <div className="editorial-card p-4 sm:p-5 md:p-8 space-y-5">
           <div className="flex items-start gap-3">
             <div
-              className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+              className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center tt-icon-tile"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
             >
               <Coins className="w-5 h-5" />
@@ -348,7 +345,7 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
         >
           <div className="min-w-0 flex items-start gap-3">
             <div
-              className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+              className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center tt-icon-tile"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
             >
               <Palette className="w-5 h-5" />
@@ -356,7 +353,7 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
             <div>
               <p className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>Colour palette</p>
               <p className="text-xs mt-1 leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-                Choose the paper and ink the handbook is printed in. Light and dark still follow the theme switch.
+                Pick a colourway for the top bar, the trip cover, the paper and the highlighter. Light and dark still follow the theme switch.
               </p>
             </div>
           </div>
@@ -381,8 +378,8 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
                     {option.swatches.map((swatch) => (
                       <span
                         key={swatch}
-                        className="h-5 w-5 rounded-full"
-                        style={{ backgroundColor: swatch, border: '1px solid rgba(0,0,0,.12)' }}
+                        className="h-5 w-5"
+                        style={{ backgroundColor: swatch, border: '1px solid rgba(0,0,0,.18)' }}
                       />
                     ))}
                   </span>
@@ -424,7 +421,7 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
         >
           <div className="min-w-0 flex items-start gap-3">
             <div
-              className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full"
+              className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center tt-icon-tile"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
             >
               <PawPrint className="w-5 h-5" />

@@ -1,7 +1,8 @@
 import { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { Itinerary, Activity, ActivityType } from '../data';
-import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, Calendar, Clock, Tag, X, Save, ExternalLink } from 'lucide-react';
+import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, Calendar, Clock, Tag, X, Save, ExternalLink, RefreshCw } from 'lucide-react';
+import { PageHeader } from './PageHeader';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapContainer, TileLayer, Marker, Polyline, Popup, useMap } from 'react-leaflet';
@@ -488,37 +489,32 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
   }, []);
 
   return (
-    <div className="space-y-6 md:space-y-8 pb-20">
-      <div className="text-center space-y-4 mb-6 md:mb-10">
-        <span className="eyebrow">The map · where we'll wander</span>
-        <h2
-          className="font-display text-5xl md:text-7xl leading-[0.95] tracking-tight"
-          style={{ color: 'var(--ink)' }}
-        >
-          Every pin, <span className="font-display-italic" style={{ color: 'var(--accent)' }}>plotted.</span>
-        </h2>
-        <p className="max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-          Drop new places onto the map, peek at the ones already saved, or filter by city. It's all here.
-        </p>
-      </div>
+    <div className="tt-page tt-maps">
+      <PageHeader
+        label="Map"
+        title="Every place on the route"
+        description="Search for a place to add, or narrow what is already saved by city and kind of stop."
+        stats={[
+          { label: 'On the map', value: filteredLocations.length },
+          { label: 'Cities', value: Math.max(0, cities.length - 1) },
+        ]}
+      />
 
       {/* Search Section */}
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl shadow-sm border border-slate-100 dark:border-slate-800 transition-colors duration-300 relative z-20">
-        <form onSubmit={handleSearch} className="relative">
+      <div className="tt-panel tt-map-search relative z-20">
+        <form onSubmit={handleSearch} className="tt-map-search-form">
+          <Search className="tt-map-search-icon" aria-hidden="true" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search for places to add (e.g. 'City museum')..."
-            className="editorial-input" style={{ paddingLeft: '3rem', paddingRight: '1rem' }}
+            className="editorial-input"
+            aria-label="Search for places to add"
           />
-          <Search className="absolute left-4 top-3.5 w-5 h-5 text-slate-400" />
-          <button 
-            type="submit"
-            className="absolute right-2 top-2 bg-emerald-500 text-white p-1.5 rounded-xl hover:bg-emerald-600 transition-colors"
-            disabled={isSearching}
-          >
-            {isSearching ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <Search className="w-5 h-5" />}
+          <button type="submit" className="tt-button is-primary" disabled={isSearching}>
+            {isSearching ? <RefreshCw className="animate-spin" aria-hidden="true" /> : <Search aria-hidden="true" />}
+            <span>Search</span>
           </button>
         </form>
 
@@ -528,13 +524,13 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
-              className="mt-4 grid grid-cols-1 gap-3 max-h-[400px] overflow-y-auto pr-2"
+              className="tt-map-results"
             >
               {searchResults.map((place, i) => (
-                <div key={i} className="flex gap-4 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-700/50 hover:border-emerald-200 dark:hover:border-emerald-500/30 transition-all group">
+                <div key={i} className="tt-map-result">
                   <div className="flex-1 flex flex-col justify-between">
                     <div onClick={() => openAddModal(place)} className="cursor-pointer">
-                      <h4 className="font-bold text-slate-900 dark:text-white line-clamp-1 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors">
+                      <h4 className="tt-map-result-name">
                         {place.display_name.split(',')[0]}
                       </h4>
                       <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 mt-1">{place.display_name}</p>
@@ -545,13 +541,13 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
                         href={`https://www.google.com/search?q=${encodeURIComponent(place.display_name)}&tbm=isch`}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 py-2 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-600 flex items-center justify-center gap-2 transition-colors"
+                        className="tt-button is-small flex-1"
                       >
                         <Camera className="w-3.5 h-3.5" /> View Photos
                       </a>
                       <button 
                         onClick={() => openAddModal(place)}
-                        className="flex-1 py-2 bg-emerald-500 text-white text-xs font-bold rounded-xl hover:bg-emerald-600 flex items-center justify-center gap-2 transition-colors shadow-sm shadow-emerald-500/20"
+                        className="tt-button is-primary is-small flex-1"
                       >
                         <Plus className="w-3.5 h-3.5" /> Add
                       </button>
@@ -565,21 +561,17 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
       </div>
 
       {/* Filter Section */}
-      <div className="bg-white dark:bg-slate-900 p-4 md:p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-5 md:space-y-6 transition-colors duration-300">
+      <div className="tt-panel tt-map-filters">
         {/* City Filter */}
         <div className="space-y-3">
-          <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Filter by City</label>
+          <span className="tt-label">Line / city</span>
           <div className="flex flex-wrap gap-2">
             {cities.map(city => (
               <button
                 key={city}
                 onClick={() => setSelectedCity(city)}
-                className={clsx(
-                  "px-2.5 md:px-4 py-1 md:py-1.5 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all",
-                  selectedCity === city
-                    ? "bg-slate-900 dark:bg-emerald-600 text-white shadow-md"
-                    : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-                )}
+                className={clsx('tt-chip', selectedCity === city && 'is-active')}
+                aria-pressed={selectedCity === city}
               >
                 {city}
               </button>
@@ -589,16 +581,12 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
 
         {/* Type Filter */}
         <div className="space-y-3">
-          <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Filter by Activity Type</label>
+          <span className="tt-label">Kind of stop</span>
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setSelectedType('All Locations')}
-              className={clsx(
-                "px-2.5 md:px-4 py-1 md:py-1.5 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all flex items-center gap-1 md:gap-1.5",
-                selectedType === 'All Locations'
-                  ? "bg-slate-900 dark:bg-emerald-600 text-white shadow-md"
-                  : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-              )}
+              className={clsx('tt-chip', selectedType === 'All Locations' && 'is-active')}
+              aria-pressed={selectedType === 'All Locations'}
             >
               <MapPin className="w-3.5 h-3.5 md:w-4 md:h-4" /> All Locations
             </button>
@@ -606,12 +594,8 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
               <button
                 key={type}
                 onClick={() => setSelectedType(activityTypeLabels[type])}
-                className={clsx(
-                  "px-2.5 md:px-4 py-1 md:py-1.5 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all flex items-center gap-1 md:gap-1.5",
-                  selectedType === activityTypeLabels[type]
-                    ? "bg-white dark:bg-slate-800 text-slate-800 dark:text-white border-2 border-slate-800 dark:border-emerald-500"
-                    : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border-2 border-transparent"
-                )}
+                className={clsx('tt-chip', selectedType === activityTypeLabels[type] && 'is-active')}
+                aria-pressed={selectedType === activityTypeLabels[type]}
               >
                 <ActivityIcon type={type} />
                 {activityTypeLabels[type]}
@@ -623,8 +607,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
 
       {/* Actual Map Area */}
       <div
-        className="rounded-3xl overflow-hidden relative h-[350px] md:h-[540px] z-0"
-        style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lift)' }}
+        className="tt-map-frame relative z-0"
       >
         <MapContainer 
           center={mapCenter} 

@@ -24,11 +24,12 @@ import { WelcomeScreen } from './components/WelcomeScreen';
 import { Auth } from './components/Auth';
 import { PasswordResetScreen } from './components/PasswordResetScreen';
 import { ReloadPrompt } from './components/ReloadPrompt';
-import { Map, BookOpen, Calendar, Wallet, Menu, X, CheckSquare, Moon, Sun, RefreshCw, FileText, Image as ImageIcon, LayoutDashboard, UserRound, Settings, Save } from 'lucide-react';
-import { motion, AnimatePresence, useScroll, useSpring } from 'framer-motion';
+import { Map, BookOpen, Calendar, Wallet, Menu, X, CheckSquare, Moon, Sun, RefreshCw, FileText, Image as ImageIcon, LayoutDashboard, UserRound, Settings, Save, PencilLine } from 'lucide-react';
+import { Wordmark } from './components/RouteMark';
+import { motion, AnimatePresence } from 'framer-motion';
 import { clsx } from 'clsx';
-import { CustomCursor } from './components/motion/CustomCursor';
-import { GrainOverlay } from './components/motion/GrainOverlay';
+
+
 import { useTheme } from './contexts/ThemeContext';
 import { useCurrency } from './contexts/CurrencyContext';
 import { hasAuthCallbackUrl, useAuth } from './contexts/AuthContext';
@@ -38,11 +39,11 @@ import { saveTripBudget } from './lib/tripBudget';
 import { sanitizeBudgetDocument } from '../supabase/functions/_shared/budgetDocument';
 import type { RestoreDatasetId, RestoreDatasetPreview } from './lib/storageResilience';
 import { getAllPhotosForItinerary, restorePhotosForItinerary } from './lib/photoStorage';
-import { Marquee } from './components/ui/Marquee';
+
 import { Pets } from './components/Pets';
 import { hapticMedium } from './lib/haptics';
 import { sanitizeTripProfile } from './lib/tripProfile';
-import { resolveVisualIdentity } from './lib/visualIdentity';
+
 
 /** Capture/QA boards are local/preview only — never free in production. */
 const qaEnabled =
@@ -75,34 +76,13 @@ import {
   logItinerarySync,
   sanitizeItinerary,
 } from './lib/itinerarySanitize';
-import { resolveDisplayedDayBadge } from './lib/trips';
+
 import { createTripScopedItineraryStore } from './lib/tripScopedItinerary';
-import { resolveTripCover, tripCoverSurface } from './lib/verifiedImage';
+import { resolveTripCover } from './lib/verifiedImage';
+
 import { useTripIdentityTheme } from './hooks/useTripIdentityTheme';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
 import { safeGetItem, safeSetItem } from './lib/safeLocalStorage';
-
-/**
- * Short decorative travel marks for the immersive hero. These are visual
- * signatures only; the editable trip name remains the accessible headline.
- */
-const immersiveTravelMarks: Record<string, string> = {
-  JP: '旅',
-  KR: '여행',
-  CN: '旅',
-  TW: '旅',
-  TH: 'เที่ยว',
-  VN: 'hành trình',
-  IN: 'यात्रा',
-  AE: 'رحلة',
-  FR: 'voyage',
-  ES: 'viaje',
-  IT: 'viaggio',
-  PT: 'viagem',
-  DE: 'reise',
-  GR: 'ταξίδι',
-  TR: 'yolculuk',
-};
 
 interface CloudBackupSnapshot {
   kind: 'trip-backup-v1';
@@ -187,10 +167,7 @@ function App() {
     () => sanitizeTripProfile(customItinerary?.tripProfile),
     [customItinerary?.tripProfile],
   );
-  const visualIdentity = useMemo(
-    () => (activeTripProfile ? resolveVisualIdentity(activeTripProfile, { theme }) : null),
-    [activeTripProfile, theme],
-  );
+
 
   // Currency edits are written back into the profile, which is the only place
   // the pair is stored. Opening a trip reads it; it never rewrites it.
@@ -265,15 +242,6 @@ function App() {
     [isDemoUser, demoItinerary, activeItineraryId],
   );
   const displayItinerary = customItinerary || activeItinerary;
-  const displayCover = resolveTripCover(displayItinerary);
-  const dayBadge = resolveDisplayedDayBadge(displayItinerary);
-  const dayBadgeValue = dayBadge.value;
-  const showDayBadge = dayBadge.visible || isHomeHeroEditing;
-  const isImmersiveHero = visualIdentity?.intensity === 'immersive';
-  const immersiveTravelMark = visualIdentity
-    ? immersiveTravelMarks[visualIdentity.country.code] || visualIdentity.country.name
-    : '';
-  const immersiveMotif = visualIdentity?.country.motifs[0] || displayItinerary.cities[0] || 'new streets';
   const itineraryStorageKey = isDemoUser
     ? `itinerary-demo-${activeItineraryId}`
     : `itinerary-${user?.id ?? 'account'}-${activeItineraryId}`;
@@ -317,17 +285,9 @@ function App() {
     });
   };
 
-  const commitHeroText = (field: keyof Itinerary, value: string) => {
-    if (!isHomeHeroEditing) return;
-    const draftField = field === 'name' ? 'headline' : field === 'heroEyebrow' ? 'eyebrow' : field === 'coverHeadline' ? 'coverHeadline' : field === 'coverLabel' ? 'coverLabel' : field === 'coverYear' ? 'coverYear' : field === 'heroDayBadge' ? 'dayBadge' : field === 'description' ? 'description' : field === 'primaryButtonLabel' ? 'primaryLabel' : field === 'secondaryButtonLabel' ? 'secondaryLabel' : null;
-    if (draftField) setHeroDraft((draft) => ({ ...draft, [draftField]: value }));
-  };
-
-  const commitMarqueeItem = (index: number, value: string) => {
-    if (!isHomeHeroEditing) return;
-    const items = [...heroDraft.marqueeItems];
-    items[index] = value.trim() || items[index];
-    setHeroDraft((draft) => ({ ...draft, marqueeItems: items }));
+  const leaveTrip = () => {
+    setSelectedTripId(null);
+    setCustomItinerary(null);
   };
 
   const beginHomeHeroEditing = () => {
@@ -381,10 +341,6 @@ function App() {
     setSelectedTripId(trip.id);
     setCustomItinerary(trip);
   };
-
-  // Scroll-driven motion
-  const { scrollYProgress: pageProgress } = useScroll();
-  const scaleProgress = useSpring(pageProgress, { stiffness: 140, damping: 32, mass: 0.4 });
 
   // Pull-to-refresh — re-fetch itinerary from Supabase on mobile
   const { pulling, pullDistance, refreshing, progress: pullProgress } = usePullToRefresh({
@@ -647,7 +603,7 @@ function App() {
     // the snap/glitch that appeared when moving between long and empty tabs.
     window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
       const mainContent = document.getElementById('main-content');
-      const header = document.querySelector('.editorial-journey-header');
+      const header = document.querySelector('[data-app-header]');
       const headerHeight = header ? header.getBoundingClientRect().height : 0;
       
       const targetElement = targetId ? document.getElementById(targetId) : null;
@@ -1070,16 +1026,10 @@ function App() {
   return (
     <TripIntelligenceUiProvider key={activeItineraryId} tripId={activeItineraryId} surface={surfaceFromAppTab(activeTab)} selectedCurrency={currency}>
     <div
-      className="adaptive-handbook-root editorial-journey-shell min-h-screen font-sans pb-24 md:pb-0 overflow-x-clip"
+      className="adaptive-handbook-root tt-shell"
       data-adaptive-handbook="true"
       style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}
     >
-
-      {/* Scroll progress bar */}
-      <motion.div
-        className="fixed top-0 left-0 right-0 h-[2px] origin-left z-[70]"
-        style={{ backgroundColor: 'var(--accent)', scaleX: scaleProgress }}
-      />
 
       {/* Pull-to-refresh indicator (mobile) */}
       {(pulling || refreshing) && (
@@ -1112,417 +1062,70 @@ function App() {
         </div>
       )}
 
-      {/* Grain + Custom cursor — desktop only, self-gated */}
-      <GrainOverlay />
-      <CustomCursor />
-
       {/* Global Overlays */}
       <InstallPrompt />
       <ReloadPrompt />
       {showPets && <Pets />}
-      {/* Top Nav — editorial minimal */}
-      <header
-        className="editorial-journey-header sticky top-0 z-40 backdrop-blur-md"
-        style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg) 85%, transparent)',
-          borderBottom: '1px solid var(--border)',
-          paddingTop: 'var(--app-safe-top)',
-          willChange: 'transform',
-        }}
-      >
-        {/*
-          Wider than the page content at 2xl only, which is where the action
-          buttons reveal their labels. The header is a utility bar rather than
-          reading content, and the extra 96px is what lets all seven tabs stay
-          visible instead of scrolling once those labels appear.
-        */}
-        <div className="app-header-inner max-w-7xl 2xl:max-w-[92rem] mx-auto px-4 sm:px-6 md:px-10 py-3 md:py-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 shrink min-w-0">
+      <a className="tt-skip-link" href="#main-content">Skip to trip content</a>
+      <header className="tt-header" data-app-header>
+        <div className="tt-topbar">
+          {isDemoUser ? (
+            <span className="tt-brand"><Wordmark /></span>
+          ) : (
+            <button type="button" className="tt-brand" onClick={leaveTrip} aria-label="All trips" title="All trips"><Wordmark /></button>
+          )}
+          <div className="tt-topbar-trip">
+            <span>Now planning</span>
+            <strong>{displayItinerary.name || 'Your trip'}</strong>
+          </div>
+          <div className="tt-topbar-actions">
+            {(isDemoUser || isLocalTestUser) && <span className="tt-mode-label">{isDemoUser ? 'Demo trip' : 'Local account'}</span>}
             {!isDemoUser && (
-              <button
-                onClick={() => { setSelectedTripId(null); setCustomItinerary(null); }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold shrink-0"
-                style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
-                aria-label="Back to trips"
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">All trips</span>
+              <button type="button" className="tt-topbar-button tt-desktop-only" onClick={leaveTrip}>
+                <LayoutDashboard aria-hidden="true" /><span>All trips</span>
               </button>
             )}
-            <span className="app-brand font-display text-xl sm:text-2xl md:text-3xl leading-none tracking-tight" style={{ color: 'var(--ink)' }}>
-              Planitenary
-            </span>
-          </div>
-
-          <motion.nav 
-            initial="hidden"
-            animate="visible"
-            variants={{
-              hidden: { opacity: 0 },
-              visible: {
-                opacity: 1,
-                transition: { staggerChildren: 0.05, delayChildren: 0.1 }
-              }
-            }}
-            className="app-primary-nav hidden xl:flex items-center gap-1"
-          >
-            {desktopTabs.map(tab => (
-              <motion.button
-                key={tab.id}
-                variants={{
-                  hidden: { opacity: 0, y: -10 },
-                  visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } }
-                }}
-                onClick={() => handleTabChange(tab.id)}
-                className="relative shrink-0 whitespace-nowrap px-3 py-2 text-sm font-semibold tracking-tight transition-colors"
-                style={{ color: activeTab === tab.id ? 'var(--ink)' : 'var(--ink-muted)' }}
-              >
-                {tab.label}
-                {activeTab === tab.id && (
-                  <motion.span
-                    layoutId="nav-underline"
-                    className="absolute left-3 right-3 -bottom-1 h-[3px] rounded-full"
-                    style={{ backgroundColor: 'var(--accent)' }}
-                  />
-                )}
-              </motion.button>
-            ))}
-          </motion.nav>
-
-          {/*
-            `relative z-10` keeps the actions above the tab strip. The tabs are
-            positioned for their active underline, so without this they paint
-            over these controls the moment the header is tight — which is how a
-            click on "Plan my trip" ended up hitting a tab instead.
-          */}
-          <div className="relative z-10 flex items-center gap-2 shrink-0">
-            {/*
-              One segmented control rather than a row of identical pills, so the
-              two things a traveller actually came for — plan, and ask — read as
-              the actions and everything else reads as settings.
-
-              Restore, app settings and profile only appear from `xl`, which is
-              exactly where the menu button disappears. Below that they are all
-              reachable from Quick Menu, and duplicating them in the bar was what
-              squeezed the trip name into three wrapped lines on a phone.
-            */}
-            <div className="app-utility-cluster">
-              <motion.button
-                onClick={toggleTheme}
-                className="hidden sm:inline-flex"
-                style={{ color: 'var(--ink)' }}
-                aria-label="Toggle theme"
-                whileTap={{ scale: 0.9, rotate: -12 }}
-              >
-                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              </motion.button>
-              <motion.button
-                onClick={openRestoreModal}
-                className="hidden xl:inline-flex"
-                style={{ color: 'var(--ink)' }}
-                whileTap={{ scale: 0.95 }}
-                aria-label="Restore backup"
-                title="Restore backup"
-              >
-                <RefreshCw className="w-4 h-4" />
-              </motion.button>
-              <motion.button
-                onClick={() => handleTabChange('settings')}
-                className="hidden xl:inline-flex"
-                style={{ color: activeTab === 'settings' ? 'var(--accent)' : 'var(--ink)' }}
-                whileTap={{ scale: 0.9 }}
-                aria-label="Open app settings"
-                title="App settings"
-              >
-                <Settings className="w-4 h-4" />
-              </motion.button>
-              <motion.button
-                onClick={() => handleTabChange('profile')}
-                className="hidden xl:inline-flex"
-                style={{ color: activeTab === 'profile' ? 'var(--accent)' : 'var(--ink)' }}
-                whileTap={{ scale: 0.9 }}
-                aria-label="Open profile settings"
-                title="Profile settings"
-              >
-                <UserRound className="w-4 h-4" />
-              </motion.button>
-              <motion.button
-                className="inline-flex xl:hidden"
-                style={{ color: 'var(--ink)' }}
-                onClick={() => setIsMenuOpen(!isMenuOpen)}
-                whileTap={{ scale: 0.9 }}
-                aria-label="Menu"
-                aria-expanded={isMenuOpen}
-              >
-                {/*
-                  Stays the menu icon while open. The panel carries its own
-                  close button a few pixels below this one, and swapping this to
-                  an X put two identical X's in the same corner. Tapping here
-                  still closes the menu; `aria-expanded` carries the state.
-                */}
-                <Menu className="w-4 h-4" />
-              </motion.button>
-            </div>
+            <button type="button" className="tt-icon-button tt-desktop-only" onClick={beginHomeHeroEditing} aria-label="Edit trip details" title="Edit trip details"><PencilLine aria-hidden="true" /></button>
+            <button type="button" className="tt-icon-button" onClick={toggleTheme} aria-label="Toggle theme" title="Toggle theme">{theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</button>
+            <button type="button" className="tt-icon-button tt-desktop-only" onClick={openRestoreModal} aria-label="Restore backup" title="Restore backup"><RefreshCw aria-hidden="true" /></button>
+            <button type="button" className="tt-icon-button tt-desktop-only" onClick={() => handleTabChange('profile')} aria-label="My account" title="My account"><UserRound aria-hidden="true" /></button>
+            <button type="button" className="tt-icon-button tt-menu-trigger" onClick={() => setIsMenuOpen(!isMenuOpen)} aria-label="Menu" aria-expanded={isMenuOpen}>{isMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}</button>
           </div>
         </div>
+        <nav className="tt-tabs" aria-label="Trip navigation">
+          {desktopTabs.map((tab, index) => (
+            <button key={tab.id} type="button" className={clsx('tt-tab', activeTab === tab.id && 'is-active')} aria-current={activeTab === tab.id ? 'page' : undefined} onClick={() => handleTabChange(tab.id)}>
+              <small>{String(index + 1).padStart(2, '0')}</small>{tab.label}
+            </button>
+          ))}
+          <div className="tt-tabs-end">
+            {!isDemoUser && !isLocalTestUser && user && !isMenuOpen && (
+              <div className="tt-assist">
+                <PlanTripProposalPanel tripId={activeItineraryId} tripName={displayItinerary.name} itinerary={customItinerary || activeItinerary} onApplied={adoptWrittenItinerary} onNavigate={(tab) => handleTabChange(tab)} />
+                <AskPlanitenaryPanel tripId={activeItineraryId} tripName={displayItinerary.name} itinerary={displayItinerary} />
+              </div>
+            )}
+            <button type="button" className={clsx('tt-tab', activeTab === 'settings' && 'is-active')} aria-current={activeTab === 'settings' ? 'page' : undefined} onClick={() => handleTabChange('settings')}>
+              <Settings className="w-4 h-4" aria-hidden="true" />Settings
+            </button>
+          </div>
+        </nav>
       </header>
 
-      {/*
-        The dock is fixed at z-60 and the Quick Menu overlay sits at z-40, so
-        the two action buttons painted straight over the open menu. The menu is
-        the layer that should cover them — and the mobile nav pill below already
-        steps aside the same way while it is open.
-      */}
-      {!isDemoUser && !isLocalTestUser && user && !isMenuOpen && (
-        <div className="journey-action-dock">
-          <PlanTripProposalPanel
-            tripId={activeItineraryId}
-            tripName={displayItinerary.name}
-            itinerary={customItinerary || activeItinerary}
-            onApplied={adoptWrittenItinerary}
-            onNavigate={(tab) => handleTabChange(tab)}
-          />
-          <AskPlanitenaryPanel tripId={activeItineraryId} tripName={displayItinerary.name} itinerary={displayItinerary} />
-        </div>
+      {activeTab === 'itinerary' && <JourneyContextBar itinerary={displayItinerary} />}
+      {isHomeHeroEditing && (
+        <form className="tt-trip-editor" onSubmit={(event) => { event.preventDefault(); saveHomeHero(); }} aria-label="Edit trip details">
+          <div><h2>Trip details</h2><p>The name on the front of the timetable, and a line of notes.</p></div>
+          <label>Trip name<input autoFocus required value={heroDraft.headline} onChange={(event) => setHeroDraft(draft => ({ ...draft, headline: event.target.value }))} /></label>
+          <label>Trip notes<textarea rows={3} value={heroDraft.description} onChange={(event) => setHeroDraft(draft => ({ ...draft, description: event.target.value }))} /></label>
+          <div className="tt-editor-actions"><button type="button" className="tt-button" onClick={() => setIsHomeHeroEditing(false)}>Cancel</button><button type="submit" className="tt-button is-primary"><Save aria-hidden="true" /> Save details</button></div>
+        </form>
       )}
 
-      {/* Hero — split editorial layout */}
-      {activeTab === 'itinerary' && <JourneyContextBar itinerary={displayItinerary} />}
-
-      <section
-        className="handbook-home-hero max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-10 md:pt-20 pb-8 md:pb-16"
-        data-immersive={isImmersiveHero ? 'true' : undefined}
-      >
-        {isHomeHeroEditing && (
-          <div className="flex justify-end gap-2 mb-5">
-            <button type="button" onClick={() => setIsHomeHeroEditing(false)} className="pill-btn pill-ghost">Cancel</button>
-            <button type="button" onClick={saveHomeHero} className="pill-btn pill-primary"><Save className="w-4 h-4" /> Save banner</button>
-          </div>
-        )}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-12 items-center">
-          {/* Left copy */}
-          <div className="md:col-span-7 relative">
-            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}>
-              <span
-                className="eyebrow cursor-text rounded px-1 outline-none focus:bg-white/10"
-                contentEditable={isHomeHeroEditing}
-                suppressContentEditableWarning
-                onBlur={(event) => commitHeroText('heroEyebrow', event.currentTarget.textContent || '')}
-                title="Click to edit"
-              >{displayItinerary.heroEyebrow || 'A personalized travel starter'}</span>
-            </motion.div>
-            {isImmersiveHero && visualIdentity && (
-              <motion.div
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ delay: 0.08, duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
-                className="handbook-hero-immersive-signature"
-                aria-hidden="true"
-              >
-                <span className="handbook-hero-immersive-index">01</span>
-                <span className="handbook-hero-immersive-rule" />
-                <span className="handbook-hero-immersive-mark">{immersiveTravelMark}</span>
-                <span className="handbook-hero-immersive-meta">
-                  {visualIdentity.country.name}
-                  <span aria-hidden="true"> / </span>
-                  {immersiveMotif}
-                </span>
-              </motion.div>
-            )}
-            <motion.h1
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="handbook-home-hero-title handbook-hero-title mt-6 font-display handbook-display text-5xl sm:text-6xl md:text-[5.5rem] lg:text-[6.5rem] leading-[0.95] tracking-tight"
-              data-immersive={isImmersiveHero ? 'true' : undefined}
-              data-recipe={isImmersiveHero ? visualIdentity?.recipe.id : undefined}
-              data-mark-length={isImmersiveHero ? (immersiveTravelMark.length > 2 ? 'long' : 'short') : undefined}
-              style={{ color: 'var(--ink)' }}
-            >
-              {isImmersiveHero && (
-                <span className="handbook-hero-title-mark" aria-hidden="true">{immersiveTravelMark}</span>
-              )}
-              <span
-                contentEditable={isHomeHeroEditing}
-                suppressContentEditableWarning
-                className="relative z-[1] cursor-text rounded px-1 outline-none focus:bg-white/10"
-                onBlur={(event) => commitHeroText('name', event.currentTarget.textContent || '')}
-                title="Click to edit"
-              >{displayItinerary.name || 'Your next trip'}</span>
-            </motion.h1>
-            <motion.p
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-6 max-w-xl text-base md:text-lg leading-relaxed"
-              style={{ color: 'var(--ink-muted)' }}
-            >
-              <span
-                contentEditable={isHomeHeroEditing}
-                suppressContentEditableWarning
-                className="cursor-text rounded px-1 outline-none focus:bg-white/10"
-                onBlur={(event) => commitHeroText('description', event.currentTarget.textContent || '')}
-                title="Click to edit"
-              >{displayItinerary.description}</span>
-            </motion.p>
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-8 flex flex-wrap items-center gap-3"
-            >
-              <button
-                onClick={() => handleTabChange(displayItinerary.primaryButtonTab || 'itinerary', 'itinerary-first-day')}
-                className="pill-btn pill-primary accent-button"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-              >
-                <span
-                  contentEditable={isHomeHeroEditing}
-                  suppressContentEditableWarning
-                  className="cursor-text rounded px-1 outline-none focus:bg-black/10"
-                  onClick={(event) => {
-                    if (isHomeHeroEditing) event.stopPropagation();
-                  }}
-                  onBlur={(event) => commitHeroText('primaryButtonLabel', event.currentTarget.textContent || '')}
-                  title="Click text to edit"
-                >{displayItinerary.primaryButtonLabel || 'Open the itinerary'}</span>
-              </button>
-              <button onClick={() => handleTabChange(displayItinerary.secondaryButtonTab || 'maps')} className="pill-btn pill-ghost">
-                <span
-                  contentEditable={isHomeHeroEditing}
-                  suppressContentEditableWarning
-                  className="cursor-text rounded px-1 outline-none focus:bg-white/10"
-                  onClick={(event) => {
-                    if (isHomeHeroEditing) event.stopPropagation();
-                  }}
-                  onBlur={(event) => commitHeroText('secondaryButtonLabel', event.currentTarget.textContent || '')}
-                  title="Click text to edit"
-                >{displayItinerary.secondaryButtonLabel || 'See the map'}</span>
-              </button>
-            </motion.div>
-          </div>
-
-          {/* Right photo card */}
-          <motion.div
-            initial={{ opacity: 0, y: 24, rotate: -2 }}
-            animate={{ opacity: 1, y: 0, rotate: -2 }}
-            transition={{ delay: 0.1, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            className="md:col-span-5 relative"
-          >
-            <div
-              className="editorial-card p-3 md:p-4 rotate-[-2deg] relative overflow-hidden"
-              style={{ backgroundColor: 'var(--bg-elevated)' }}
-              data-cover-layout={visualIdentity?.coverLayout || 'journal'}
-            >
-              <div
-                className="handbook-motif"
-                data-motif={visualIdentity?.motifSet && visualIdentity.motifSet !== 'none' ? visualIdentity.motifSet : undefined}
-                aria-hidden="true"
-              />
-              <div
-                className="relative overflow-hidden handbook-cover-frame z-[1]"
-                data-cover-layout={visualIdentity?.coverLayout || 'journal'}
-              >
-                {displayItinerary.cities.length > 0 && displayCover.asset ? (
-                  <div className="relative h-[280px] md:h-[420px]">
-                    <img
-                      src={displayCover.asset.url}
-                      alt={`${displayCover.city || displayItinerary.cities[0]} trip cover`}
-                      className="h-full w-full object-cover"
-                    />
-                    <a
-                      href={displayCover.asset.sourcePageUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="absolute inset-x-0 bottom-0 bg-slate-950/75 px-3 py-2 text-[10px] leading-tight text-white underline-offset-2 hover:underline"
-                    >
-                      {displayCover.asset.attribution} · {displayCover.asset.license}
-                    </a>
-                  </div>
-                ) : displayItinerary.cities.length > 0 ? (
-                  <div
-                    className="flex h-[280px] items-end px-7 py-8 md:h-[420px] md:px-10 md:py-11"
-                    style={tripCoverSurface(displayItinerary.id, displayCover.city || displayItinerary.cities[0])}
-                  >
-                    <span className="font-display text-5xl leading-none md:text-7xl">
-                      {displayCover.city || displayItinerary.cities[0]}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="w-full h-[280px] md:h-[420px] flex items-center justify-center text-center px-8" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink-muted)' }}>
-                    <span
-                      className="font-display-italic text-3xl cursor-text rounded px-1 outline-none focus:bg-white/10"
-                      contentEditable={isHomeHeroEditing}
-                      suppressContentEditableWarning
-                      onBlur={(event) => commitHeroText('coverHeadline', event.currentTarget.textContent || '')}
-                      title="Click to edit"
-                    >{displayItinerary.coverHeadline || 'Add a cover when your story takes shape.'}</span>
-                  </div>
-                )}
-              </div>
-              <div className="relative z-[2] flex items-center justify-between px-2 pt-3 pb-1">
-                <span className="font-display-italic text-lg" style={{ color: 'var(--ink)' }}>
-                  <span
-                    contentEditable={isHomeHeroEditing}
-                    suppressContentEditableWarning
-                    className="cursor-text rounded px-1 outline-none focus:bg-white/10"
-                    onBlur={(event) => commitHeroText('coverLabel', event.currentTarget.textContent || '')}
-                    title="Click to edit"
-                  >{displayItinerary.coverLabel || displayItinerary.cities.join(' · ')}</span>
-                </span>
-                <span className="text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--ink-muted)' }}>
-                  <span
-                    contentEditable={isHomeHeroEditing}
-                    suppressContentEditableWarning
-                    className="cursor-text rounded px-1 outline-none focus:bg-white/10"
-                    onBlur={(event) => commitHeroText('coverYear', event.currentTarget.textContent || '')}
-                    title="Click to edit"
-                  >{displayItinerary.coverYear || new Date().getFullYear()}</span>
-                </span>
-              </div>
-            </div>
-            {/* Sticker badge — hidden until the trip has a duration */}
-            {showDayBadge && (
-              <motion.div
-                initial={{ scale: 0, rotate: -10 }}
-                animate={{ scale: 1, rotate: 8 }}
-                transition={{ delay: 0.5, type: 'spring', stiffness: 180, damping: 12 }}
-                className="absolute -top-6 -right-4 md:-top-8 md:-right-6 w-24 h-24 md:w-32 md:h-32 rounded-full flex flex-col items-center justify-center text-center shadow-xl"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-              >
-                <span
-                  className="font-display text-3xl md:text-4xl leading-none cursor-text rounded px-1 outline-none focus:bg-black/10"
-                  contentEditable={isHomeHeroEditing}
-                  suppressContentEditableWarning
-                  onBlur={(event) => commitHeroText('heroDayBadge', event.currentTarget.textContent || '')}
-                  title={isHomeHeroEditing ? 'Click to edit' : undefined}
-                >{dayBadgeValue || '—'}</span>
-                <span className="text-[10px] font-bold uppercase tracking-widest mt-1">{dayBadge.unit || displayItinerary.heroDayBadgeUnit || 'days'}</span>
-              </motion.div>
-            )}
-          </motion.div>
-        </div>
-      </section>
-
-      {/* Marquee strip */}
-      <Marquee
-        items={displayItinerary.marqueeItems?.length ? displayItinerary.marqueeItems : DEFAULT_MARQUEE_ITEMS}
-        onItemChange={isHomeHeroEditing ? (index, value) => commitMarqueeItem(index, value) : undefined}
-      />
-
-      {/* Main Content Area */}
-      <main id="main-content" data-adaptive-handbook-content="true" className="max-w-7xl mx-auto px-4 md:px-10 pt-8 md:pt-14 pb-24 md:pb-20 relative z-10">
-        
-        {/* Tab Content Wrapper with Glass Effect for overlapping sections */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            transition={{ duration: 0.25, ease: 'easeInOut' }}
-            className="w-full"
-          >
+      <main id="main-content" data-adaptive-handbook-content="true" className="tt-main">
+        {/* Switching sections is instant: the new section fades in without
+            waiting for the old one to animate out. */}
+          <div key={activeTab} className="tt-tab-panel">
             {activeTab === 'itinerary' && (
               <ItineraryView 
                 itinerary={customItinerary || activeItinerary} 
@@ -1556,8 +1159,7 @@ function App() {
               />
             )}
             {activeTab === 'profile' && <ProfilePanel onEditHomeHero={beginHomeHeroEditing} />}
-          </motion.div>
-        </AnimatePresence>
+          </div>
       </main>
 
       <AnimatePresence>
@@ -1697,116 +1299,61 @@ function App() {
         )}
       </AnimatePresence>
 
-      {/* Mobile Bottom Nav — cream pill with pink active circle */}
       {!isMenuOpen && (
-      <div className="md:hidden fixed bottom-[calc(1rem+var(--app-safe-bottom))] left-4 right-4 z-50">
-        <nav
-          className="flex justify-between items-center p-2 rounded-full"
-          style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lift)' }}
-        >
+        <nav className="tt-mobile-nav" aria-label="Mobile trip navigation">
           {tabsMobileBottom.map(tab => {
             const active = activeTab === tab.id;
             return (
-              <motion.button
+              <button
                 key={tab.id}
+                type="button"
                 onClick={() => handleTabChange(tab.id)}
-                className="relative flex-1 flex flex-col items-center justify-center py-1.5 rounded-full min-w-0"
-                whileTap={{ scale: 0.9 }}
+                className={clsx('tt-mobile-nav-item', active && 'is-active')}
                 aria-label={tab.label}
+                aria-current={active ? 'page' : undefined}
               >
-                <div
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-colors shrink-0"
-                  style={{
-                    backgroundColor: active ? 'var(--accent)' : 'transparent',
-                    color: active ? 'var(--accent-ink)' : 'var(--ink-muted)',
-                  }}
-                >
-                  <tab.icon className="w-5 h-5" strokeWidth={active ? 2.5 : 2} />
-                </div>
-              </motion.button>
+                <tab.icon aria-hidden="true" strokeWidth={active ? 2.5 : 2} />
+                <span>{tab.label}</span>
+              </button>
             );
           })}
         </nav>
-      </div>
       )}
-      
-      {/* Mobile Menu Overlay */}
-      <AnimatePresence>
-        {isMenuOpen && (
-          <motion.div 
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 xl:hidden flex items-start justify-center px-4 pt-[calc(5rem+var(--app-safe-top))]"
-            onClick={() => setIsMenuOpen(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: -10, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.98 }}
-              className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl shadow-2xl p-4 space-y-3"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">Quick Menu</h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Navigation shortcuts</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsMenuOpen(false)}
-                  className="inline-flex items-center justify-center rounded-full p-2 transition-colors hover:bg-slate-100 dark:hover:bg-white/10"
-                  style={{
-                    color: 'var(--ink)',
-                    border: '1px solid var(--border)',
-                    backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 70%, transparent)',
-                  }}
-                  aria-label="Close menu"
-                >
-                  <X className="w-4 h-4" strokeWidth={2.5} color="currentColor" />
-                </button>
-              </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                {tabs.map(tab => (
-                  <button
-                    key={tab.id}
-                    onClick={() => {
-                      handleTabChange(tab.id);
-                      setIsMenuOpen(false);
-                    }}
-                    className="bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 p-3 rounded-xl flex flex-col items-center gap-2 transition-colors border border-slate-200 dark:border-slate-700"
-                  >
-                    <tab.icon className="w-5 h-5 text-rose-500" />
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{tab.label}</span>
-                  </button>
-                ))}
-              </div>
-
-              {/* The header hides the theme toggle on phones, so it lives here. */}
+      {isMenuOpen && (
+        <div className="tt-mobile-menu" onClick={() => setIsMenuOpen(false)}>
+          <div className="tt-mobile-menu-panel" onClick={(e) => e.stopPropagation()}>
+            <h2>All sections</h2>
+            {tabs.map((tab, index) => (
               <button
-                onClick={toggleTheme}
-                className="w-full px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 border transition-colors"
-                style={{ color: 'var(--ink)', borderColor: 'var(--border)' }}
-              >
-                {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                {theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
-              </button>
-
-              <button
+                key={tab.id}
+                type="button"
+                className={clsx('tt-mobile-menu-row', activeTab === tab.id && 'is-active')}
+                aria-current={activeTab === tab.id ? 'page' : undefined}
                 onClick={() => {
-                  openRestoreModal();
+                  handleTabChange(tab.id);
                   setIsMenuOpen(false);
                 }}
-                className="w-full px-4 py-2.5 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 rounded-xl text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors flex items-center justify-center gap-2"
               >
-                <RefreshCw className="w-4 h-4" />
-                Restore Backup Data
+                <small>{String(index + 1).padStart(2, '0')}</small>
+                <tab.icon aria-hidden="true" />
+                <span>{tab.label}</span>
               </button>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            ))}
+            {!isDemoUser && (
+              <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); leaveTrip(); }}>
+                <small>—</small><LayoutDashboard aria-hidden="true" /><span>All trips</span>
+              </button>
+            )}
+            <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); beginHomeHeroEditing(); }}>
+              <small>—</small><PencilLine aria-hidden="true" /><span>Edit trip details</span>
+            </button>
+            <button type="button" className="tt-mobile-menu-row" onClick={() => { openRestoreModal(); setIsMenuOpen(false); }}>
+              <small>—</small><RefreshCw aria-hidden="true" /><span>Restore backup data</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
     </TripIntelligenceUiProvider>
   );

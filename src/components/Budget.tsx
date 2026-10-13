@@ -1,12 +1,13 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, DollarSign, Calendar, Edit2, Save, Plus, X, Wallet, Receipt } from 'lucide-react';
+import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, DollarSign, Edit2, Save, Plus, X, Wallet, Receipt } from 'lucide-react';
 import type { Itinerary } from '../data';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { clsx } from 'clsx';
 import { useCurrency } from '../contexts/CurrencyContext';
 import { useAuth } from '../contexts/AuthContext';
 import { BudgetCurrencyToggle } from './CurrencySelector';
+import { PageHeader, Segmented } from './PageHeader';
 import { convertCurrency } from '../lib/currency';
 import { currencyMeta } from '../lib/currencyCatalog';
 import { sanitizeTripProfile } from '../lib/tripProfile';
@@ -156,23 +157,16 @@ const BudgetCard = ({
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 p-4 md:p-6 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 hover:shadow-lg hover:-translate-y-1 transition-all relative overflow-hidden group h-full flex flex-col">
-      <div className="flex justify-between items-start mb-4">
-        <div className="p-2.5 md:p-3 rounded-3xl bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 group-hover:bg-rose-50 dark:group-hover:bg-rose-900/30 group-hover:text-rose-500 dark:group-hover:text-rose-400 transition-colors shrink-0">
-          <Icon className="w-5 h-5 md:w-6 md:h-6" />
-        </div>
-        {percentage && (
-          <span className="px-2 py-1 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] md:text-xs font-bold rounded-xl border border-slate-100 dark:border-slate-700 group-hover:border-rose-100 dark:group-hover:border-rose-900/50 group-hover:text-rose-500 dark:group-hover:text-rose-400 transition-colors shrink-0">
-            {percentage}%
-          </span>
-        )}
-      </div>
-
-      <h3 className="text-base md:text-lg font-bold text-slate-800 dark:text-white mb-1 group-hover:text-slate-900 dark:group-hover:text-slate-100 transition-colors leading-tight">{title}</h3>
+    <article className="tt-budget-card">
+      <header className="tt-budget-card-head">
+        <span className="tt-budget-card-icon"><Icon aria-hidden="true" /></span>
+        <h3>{title}</h3>
+        {percentage && <span className="tt-budget-share">{percentage}%</span>}
+      </header>
 
       {isEditing ? (
-        <div className="grid grid-cols-2 gap-2 mb-2 w-full">
-          <span className="col-span-2 text-xs text-slate-500 dark:text-slate-400">Range ({currencySymbol})</span>
+        <div className="tt-budget-range-edit">
+          <span>Range ({currencySymbol})</span>
           <input
             type="text"
             inputMode="numeric"
@@ -180,8 +174,9 @@ const BudgetCard = ({
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => handleRangeChange('min', e.target.value)}
             onBlur={() => handleRangeBlur('min')}
-            className="editorial-input is-compact" style={{ textAlign: 'center', fontWeight: 700 }}
+            className="editorial-input is-compact"
             placeholder="Min"
+            aria-label={`${title} minimum`}
           />
           <input
             type="text"
@@ -190,69 +185,59 @@ const BudgetCard = ({
             onFocus={(e) => e.currentTarget.select()}
             onChange={(e) => handleRangeChange('max', e.target.value)}
             onBlur={() => handleRangeBlur('max')}
-            className="editorial-input is-compact" style={{ textAlign: 'center', fontWeight: 700 }}
+            className="editorial-input is-compact"
             placeholder="Max"
+            aria-label={`${title} maximum`}
           />
         </div>
       ) : (
-        <div className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-200 mb-2 leading-tight break-words">{range}</div>
+        <div className="tt-budget-range">{range}</div>
       )}
-      
-      <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 mb-4 min-h-[40px]">{description}</p>
 
-      <div className="mt-auto pt-4 border-t border-slate-50 dark:border-slate-800 space-y-2">
-        <h4 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 group-hover:text-rose-400 transition-colors">Estimated Costs</h4>
+      {!isEditing && percentage && (
+        <div className="tt-budget-bar" aria-hidden="true"><span style={{ width: `${percentage}%` }} /></div>
+      )}
 
+      <p className="tt-budget-note">{description}</p>
+
+      <div className="tt-budget-items">
+        <h4>Estimated costs</h4>
         {details && details.map((detail, idx) => (
           isEditing && detail.id ? (
-            <div key={detail.id} className="flex flex-col sm:flex-row gap-1.5 sm:gap-1 sm:items-center">
+            <div key={detail.id} className="tt-budget-item-edit">
               <input
                 value={detail.label}
                 onChange={(e) => onUpdateItem(detail.id!, 'label', e.target.value)}
-                className="editorial-input is-compact flex-1 min-w-0"
+                className="editorial-input is-compact"
                 placeholder="Item"
               />
-              <div className="flex gap-1.5 sm:gap-1 items-center">
-                <input
-                  type="number"
-                  value={parseCost?.(detail.cost) || 0}
-                  onChange={(e) => onUpdateItem(detail.id!, 'cost', `${currencySymbol} ${e.target.value}`)}
-                  className="editorial-input is-compact w-full sm:w-20" style={{ textAlign: 'right' }}
-                  placeholder={currencySymbol}
-                />
-                <button onClick={() => onDeleteItem(detail.id!)} className="text-red-400 hover:text-red-600 p-1.5 flex-shrink-0">
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+              <input
+                type="number"
+                value={parseCost?.(detail.cost) || 0}
+                onChange={(e) => onUpdateItem(detail.id!, 'cost', `${currencySymbol} ${e.target.value}`)}
+                className="editorial-input is-compact"
+                style={{ textAlign: 'right' }}
+                placeholder={currencySymbol}
+              />
+              <button type="button" onClick={() => onDeleteItem(detail.id!)} aria-label={`Remove ${detail.label}`}>
+                <X aria-hidden="true" />
+              </button>
             </div>
           ) : (
-            <div key={idx} className="flex justify-between gap-2 text-xs md:text-sm">
-              <span className="text-slate-600 dark:text-slate-300 break-words">{detail.label}</span>
-              <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap shrink-0">{getDisplayItemCost(detail)}</span>
+            <div key={idx} className="tt-budget-item">
+              <span>{detail.label}</span>
+              <span>{getDisplayItemCost(detail)}</span>
             </div>
           )
         ))}
 
         {isEditing && (
-          <button 
-            onClick={() => onAddItem(categoryKey)}
-            className="w-full py-1.5 text-xs bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl flex items-center justify-center gap-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-medium mt-2"
-          >
-            <Plus className="w-3 h-3" /> Add Item
+          <button type="button" onClick={() => onAddItem(categoryKey)} className="tt-button is-quiet is-small tt-budget-add">
+            <Plus aria-hidden="true" /> Add item
           </button>
         )}
       </div>
-      
-      {/* Progress Bar Visual */}
-      {!isEditing && percentage && (
-        <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-xl mt-4 overflow-hidden">
-          <div 
-            className="h-full bg-slate-800 dark:bg-rose-500 group-hover:bg-rose-500 transition-colors duration-500"
-            style={{ width: `${percentage}%` }}
-          ></div>
-        </div>
-      )}
-    </div>
+    </article>
   );
 };
 
@@ -618,223 +603,119 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     : 'Mid-range comfort';
 
   return (
-    <div className="space-y-6 md:space-y-8 pb-20">
-
-      {/* Header Section */}
-      <div className="text-center max-w-4xl mx-auto mb-6 md:mb-10 px-4">
-        <div className="py-4">
-          <span className="eyebrow">The wallet · what it'll cost</span>
-          <h2
-            className="mt-4 font-display text-5xl md:text-7xl leading-[0.95] tracking-tight"
-            style={{ color: 'var(--ink)' }}
-          >
-            Where the <span className="font-display-italic" style={{ color: 'var(--accent)' }}>money</span> goes.
-          </h2>
-          <p className="mt-5 max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-            {activeView === 'budget'
-              ? (itinerary.cities.length > 0
-                ? `A gentle estimate for ${itinerary.cities.join(' & ')}.`
-                : 'Add destinations to shape your first estimate.')
-              : "Real-time expense tracking while we're on the road."}
-          </p>
-
-          {/* Segmented Control for Views */}
-          <div className="flex justify-center mb-5">
-            <div className="bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl flex items-center shadow-inner inline-flex">
-              <button
-                onClick={() => setActiveView('budget')}
-                className={clsx(
-                  "px-4 md:px-6 py-2.5 rounded-xl text-sm font-bold transition-all duration-200 flex items-center gap-2",
-                  activeView === 'budget'
-                    ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                )}
-              >
-                <DollarSign className="w-4 h-4" />
-                Budget Plan
-              </button>
-              <button
-                onClick={() => setActiveView('expenses')}
-                className={clsx(
-                  "px-4 md:px-6 py-2.5 rounded-xl text-sm font-bold transition-all duration-200 flex items-center gap-2",
-                  activeView === 'expenses'
-                    ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                )}
-              >
-                <Receipt className="w-4 h-4" />
-                Actual Expenses
-              </button>
-            </div>
-          </div>
-
-          <div className="flex flex-col items-center gap-3">
-            <BudgetCurrencyToggle />
-            {activeView === 'budget' && (
-              <button
-                onClick={() => setIsEditing(!isEditing)}
-                disabled={budgetLoading}
-                className={clsx(
-                  "inline-flex items-center justify-center gap-2 px-4 py-2 rounded-full text-xs font-bold transition-all border",
-                  isEditing
-                    ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30 border-rose-600"
-                    : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-200 dark:hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400",
-                  budgetLoading && "opacity-60 pointer-events-none"
-                )}
-              >
-                {isEditing ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
-                {isEditing ? 'Done' : 'Edit'}
-              </button>
-            )}
-          </div>
-          {(budgetLoading || budgetNotice || budgetSaveError) && (
-            <div className="mt-4 text-sm" style={{ color: budgetSaveError ? 'var(--accent)' : 'var(--ink-muted)' }}>
-              {budgetLoading ? 'Loading budget…' : budgetSaveError || budgetNotice}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Total Budget Banner */}
-      {activeView === 'budget' && (
-        <div className="editorial-card p-6 md:p-12 text-center relative overflow-hidden">
-          <div className="relative z-10">
-            <div className="eyebrow justify-center mb-4">
-              {budgetSource === 'saved' ? 'Saved spending budget' : 'Estimated trip cost'}
-            </div>
-            <div
-              className="font-display text-5xl sm:text-6xl md:text-[7rem] leading-[0.92] break-words tracking-tight"
-              style={{ color: 'var(--ink)' }}
-            >
-              {currencySymbol}{convert(totalMin, 'MYR').toLocaleString()}
-              <span className="font-display-italic mx-2 md:mx-4" style={{ color: 'var(--accent)' }}>—</span>
-              {currencySymbol}{convert(totalMax, 'MYR').toLocaleString()}
-            </div>
-            <div className="text-base md:text-lg mt-6 mb-8" style={{ color: 'var(--ink-muted)' }}>
-              {budgetSource === 'saved'
-                ? 'Your saved spending range for this trip.'
-                : 'A planning estimate that adapts as you add destinations and plans. It is not a spending limit until you save a budget.'}
-            </div>
-
-            <div className="flex flex-col sm:flex-row justify-center gap-3 md:gap-4 text-xs md:text-sm font-medium">
-              <span className="bg-slate-50 dark:bg-slate-800 px-3 md:px-4 py-1.5 rounded-xl flex items-center justify-center gap-2 border-2 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300">
-                <Calendar className="w-4 h-4 text-slate-400 dark:text-slate-500" /> {plannedDays} {plannedDays === 1 ? 'Day' : 'Days'}
-              </span>
-              <span className="bg-slate-50 dark:bg-slate-800 px-3 md:px-4 py-1.5 rounded-xl flex items-center justify-center gap-2 border-2 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300">
-                <CreditCard className="w-4 h-4 text-slate-400 dark:text-slate-500" /> {budgetTierLabel}
-              </span>
-            </div>
-
-            <div className="mt-8 grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
-              <div className="rounded-2xl px-4 py-3" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}>
-                <div className="eyebrow m-0">Daily average</div>
-                <div className="mt-1 text-lg font-bold" style={{ color: 'var(--ink)' }}>
-                  {plannedDays > 0
-                    ? `${currencySymbol}${dailyAverage.toLocaleString()}`
-                    : 'Add dates'}
-                </div>
-              </div>
-              <div className="rounded-2xl px-4 py-3" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}>
-                <div className="eyebrow m-0">Spent so far</div>
-                <div className="mt-1 text-lg font-bold" style={{ color: 'var(--ink)' }}>
-                  {currencySymbol}{Math.round(spentTotal).toLocaleString()}
-                </div>
-              </div>
-              <div className="rounded-2xl px-4 py-3" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}>
-                <div className="eyebrow m-0">Remaining</div>
-                <div
-                  className="mt-1 text-lg font-bold"
-                  style={{ color: remainingBudget < 0 ? 'var(--accent)' : 'var(--ink)' }}
+    <div className="tt-page tt-budget">
+      <PageHeader
+        label="Budget"
+        title={activeView === 'budget' ? 'What the trip costs' : 'What you have spent'}
+        description={activeView === 'budget'
+          ? (itinerary.cities.length > 0
+            ? `A planning estimate for ${itinerary.cities.join(' & ')}, by category.`
+            : 'Add destinations to shape your first estimate.')
+          : 'Log spending as you travel; it counts against the plan.'}
+        toolbar={(
+          <>
+            <Segmented
+              label="Budget view"
+              value={activeView}
+              onChange={setActiveView}
+              options={[
+                { id: 'budget', label: 'Budget plan', icon: <DollarSign aria-hidden="true" /> },
+                { id: 'expenses', label: 'Actual expenses', icon: <Receipt aria-hidden="true" /> },
+              ]}
+            />
+            <div className="tt-budget-tools">
+              <BudgetCurrencyToggle />
+              {activeView === 'budget' && (
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(!isEditing)}
+                  disabled={budgetLoading}
+                  className={clsx('tt-button', isEditing && 'is-primary')}
                 >
-                  {currencySymbol}{Math.round(remainingBudget).toLocaleString()}
-                </div>
-              </div>
+                  {isEditing ? <Save aria-hidden="true" /> : <Edit2 aria-hidden="true" />}
+                  {isEditing ? 'Done' : 'Edit'}
+                </button>
+              )}
             </div>
-          </div>
+          </>
+        )}
+      />
+
+      {(budgetLoading || budgetNotice || budgetSaveError) && (
+        <div className="tt-notice" style={budgetSaveError ? { borderLeftColor: 'var(--tt-alert)' } : undefined}>
+          {budgetLoading ? 'Loading budget…' : budgetSaveError || budgetNotice}
         </div>
       )}
 
-      {/* Actual Expenses Tracker */}
-      {activeView === 'expenses' && (
-        <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 md:p-6 border border-slate-100 dark:border-slate-800 shadow-sm">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2.5 md:p-3 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-3xl">
-                <Wallet className="w-5 h-5 md:w-6 md:h-6" />
-              </div>
-              <div>
-                <h3 className="text-lg md:text-xl font-bold text-slate-900 dark:text-white">Actual Expenses</h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400">Track your total spending during the trip</p>
-              </div>
+      {activeView === 'budget' && (
+        <section aria-label="Trip total">
+          <dl className="tt-figures">
+            <div className="is-lead">
+              <dt>{budgetSource === 'saved' ? 'Saved spending budget' : 'Estimated trip cost'}</dt>
+              <dd>
+                {currencySymbol}{convert(totalMin, 'MYR').toLocaleString()} – {currencySymbol}{convert(totalMax, 'MYR').toLocaleString()}
+                <small>{plannedDays} {plannedDays === 1 ? 'day' : 'days'} · {budgetTierLabel}</small>
+              </dd>
             </div>
-            <button
-              onClick={() => setShowAddExpenseModal(true)}
-              className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-2xl text-sm font-bold transition-colors w-full sm:w-auto justify-center"
-            >
-              <Plus className="w-4 h-4" /> Add Expense
+            <div>
+              <dt>Daily average</dt>
+              <dd>
+                {plannedDays > 0
+                  ? `${currencySymbol}${dailyAverage.toLocaleString()}`
+                  : 'Add dates'}
+              </dd>
+            </div>
+            <div>
+              <dt>Spent so far</dt>
+              <dd>{currencySymbol}{Math.round(spentTotal).toLocaleString()}</dd>
+            </div>
+            <div className={remainingBudget < 0 ? 'needs-attention' : undefined}>
+              <dt>Remaining</dt>
+              <dd>{currencySymbol}{Math.round(remainingBudget).toLocaleString()}</dd>
+            </div>
+          </dl>
+          <p className="tt-budget-caption">
+            {budgetSource === 'saved'
+              ? 'Your saved spending range for this trip.'
+              : 'A planning estimate that adapts as you add destinations and plans. It is not a spending limit until you save a budget.'}
+          </p>
+        </section>
+      )}
+
+      {activeView === 'expenses' && (
+        <section className="tt-panel tt-expenses" aria-label="Actual expenses">
+          <div className="tt-panel-head">
+            <h3>Expense log</h3>
+            <button type="button" onClick={() => setShowAddExpenseModal(true)} className="tt-button is-signal is-small">
+              <Plus aria-hidden="true" /> Add expense
             </button>
           </div>
-
-          {/* Settlement Summary */}
-          <div className="grid grid-cols-1 gap-3 mb-4">
-            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50 text-center">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Total Spent</div>
-              <div className="text-xl font-bold text-slate-900 dark:text-white">
-                {currencySymbol} {getExpensesTotal().toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-              </div>
-            </div>
-          </div>
-
-          {/* Expenses List */}
-          <div className="space-y-2.5">
-            {(customBudget.expenses || []).length === 0 ? (
-              <div className="text-center py-4 text-slate-400 dark:text-slate-500 text-sm">
-                No expenses recorded yet. Start tracking your spending!
-              </div>
-            ) : (
-              [...(customBudget.expenses || [])].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map(expense => (
-                <div key={expense.id} className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-700/50 group">
-                  <div className="flex-1 min-w-0 pr-3">
-                    <div className="font-bold text-slate-900 dark:text-white text-sm truncate">
-                      {expense.description}
-                    </div>
-                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-                      <span>{new Date(expense.date).toLocaleDateString()}</span>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3 sm:gap-4 shrink-0">
-                    <div className="text-right">
-                      <div className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
-                        {currencySymbol} {convert(expense.amountMYR, 'MYR').toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </div>
-                    </div>
-                    <button 
-                      onClick={() => deleteExpense(expense.id)}
-                      className="p-2 text-slate-300 hover:text-red-500 dark:text-slate-600 dark:hover:text-red-400 transition-colors"
-                      title="Delete expense"
-                    >
-                      <X className="w-4 h-4 sm:w-5 sm:h-5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
+          <dl className="tt-expenses-total">
+            <dt>Total spent</dt>
+            <dd>{currencySymbol} {getExpensesTotal().toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</dd>
+          </dl>
+          {(customBudget.expenses || []).length === 0 ? (
+            <div className="tt-expenses-empty"><Wallet aria-hidden="true" /> No expenses recorded yet. Add the first one when you spend.</div>
+          ) : (
+            <ol className="tt-expenses-list">
+              {[...(customBudget.expenses || [])].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map(expense => (
+                <li key={expense.id}>
+                  <time>{new Date(expense.date).toLocaleDateString()}</time>
+                  <span>{expense.description}</span>
+                  <strong>{currencySymbol} {convert(expense.amountMYR, 'MYR').toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                  <button type="button" onClick={() => deleteExpense(expense.id)} title="Delete expense" aria-label={`Delete ${expense.description}`}>
+                    <X aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
       )}
 
       {/* Breakdown Cards Grid */}
       {activeView === 'budget' && (
-        <motion.div 
-          initial="hidden"
-          animate="visible"
-          variants={{
-            hidden: { opacity: 0 },
-            visible: { opacity: 1, transition: { staggerChildren: 0.1 } }
-          }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 mt-8"
-        >
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
+        <div className="tt-budget-grid">
           <BudgetCard
             title="Flights"
             range={`${currencySymbol} ${convert(flightsRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(flightsRange.max, 'MYR').toLocaleString()}`}
@@ -855,9 +736,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             max={Math.round(convert(customBudget.flights.max, 'MYR'))}
             parseCost={parseBudgetItemCost}
           />
-        </motion.div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Accommodation"
             range={`${currencySymbol} ${convert(accommodationRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(accommodationRange.max, 'MYR').toLocaleString()}`}
@@ -878,9 +757,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             max={Math.round(convert(customBudget.accommodation.max, 'MYR'))}
             parseCost={parseBudgetItemCost}
           />
-        </motion.div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Transportation"
             range={`${currencySymbol} ${convert(transportationRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(transportationRange.max, 'MYR').toLocaleString()}`}
@@ -901,9 +778,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             max={Math.round(convert(customBudget.transportation.max, 'MYR'))}
             parseCost={parseBudgetItemCost}
           />
-        </motion.div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Food & Dining"
             range={`${currencySymbol} ${convert(foodRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(foodRange.max, 'MYR').toLocaleString()}`}
@@ -924,9 +799,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             max={Math.round(convert(customBudget.food.max, 'MYR'))}
             parseCost={parseBudgetItemCost}
           />
-        </motion.div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Activities"
             range={`${currencySymbol} ${convert(activitiesRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(activitiesRange.max, 'MYR').toLocaleString()}`}
@@ -947,9 +820,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             max={Math.round(convert(customBudget.activities.max, 'MYR'))}
             parseCost={parseBudgetItemCost}
           />
-        </motion.div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Misc & Shopping"
             range={`${currencySymbol} ${convert(miscRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(miscRange.max, 'MYR').toLocaleString()}`}
@@ -970,8 +841,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             max={Math.round(convert(customBudget.misc.max, 'MYR'))}
             parseCost={parseBudgetItemCost}
           />
-        </motion.div>
-      </motion.div>
+        </div>
       )}
 
       <AnimatePresence>
@@ -1024,7 +894,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
 
                 <button
                   onClick={confirmAddCategoryItem}
-                  className="w-full bg-slate-900 dark:bg-emerald-600 text-white font-bold py-3.5 rounded-3xl hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg shadow-slate-900/20 flex items-center justify-center gap-2 mt-4"
+                  className="tt-button is-primary w-full mt-4"
                 >
                   <Save className="w-5 h-5" />
                   Save Item
@@ -1092,7 +962,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
                 <button
                   onClick={handleAddExpense}
                   disabled={!expenseDraft.description || !expenseDraft.amountMYR}
-                  className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 disabled:hover:bg-emerald-500 text-white font-bold py-3.5 rounded-3xl transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 mt-4"
+                  className="tt-button is-primary w-full mt-4"
                 >
                   <Save className="w-5 h-5" />
                   Save Expense

@@ -2,8 +2,8 @@ import { AppChrome } from './appChromePlugin';
 
 type AppTheme = 'light' | 'dark';
 
-const LIGHT_CHROME = '#FAF7F2';
-const DARK_CHROME = '#14110F';
+const LIGHT_CHROME = '#ffffff';
+const DARK_CHROME = '#0f0f0e';
 
 function upsertMeta(selector: string, attributes: Record<string, string>) {
   const head = document.head;

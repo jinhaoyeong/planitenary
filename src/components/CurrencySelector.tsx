@@ -115,13 +115,8 @@ export function BudgetCurrencyToggle() {
         ];
 
   return (
-    <div className="flex flex-col items-center gap-2">
-      <div
-        className="inline-flex rounded-full p-1 gap-1"
-        style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}
-        role="group"
-        aria-label="Show wallet in"
-      >
+    <div className="tt-currency">
+      <div className="tt-segmented" role="group" aria-label="Show wallet in">
         {options.map((option) => {
           const selected = currency === option.code;
           return (
@@ -129,30 +124,21 @@ export function BudgetCurrencyToggle() {
               key={`${option.role}-${option.code}`}
               type="button"
               onClick={() => setCurrency(option.code)}
-              className={clsx(
-                'min-h-9 px-3.5 rounded-full text-xs font-semibold transition-colors inline-flex items-center gap-1.5',
-              )}
-              style={{
-                backgroundColor: selected ? 'var(--accent)' : 'transparent',
-                color: selected ? 'var(--accent-ink)' : 'var(--ink-muted)',
-              }}
+              className={clsx(selected && 'is-active')}
               aria-pressed={selected}
             >
-              <span>{option.code}</span>
-              <span className="opacity-70 font-medium normal-case tracking-normal">{option.role}</span>
+              <span className="tt-mono">{option.code}</span>
+              <small>{option.role}</small>
             </button>
           );
         })}
       </div>
-      <p className="text-[11px]" style={{ color: 'var(--ink-muted)' }}>
-        {rates.isLoading ? 'Updating rate…' : rateLabel}
-      </p>
-      <p
-        className="text-[11px] inline-flex items-center gap-1"
-        style={{ color: rateFreshness.tone === 'offline' ? 'var(--accent)' : 'var(--ink-muted)' }}
-      >
-        {rateFreshness.tone === 'offline' && <CloudOff className="w-3 h-3" />}
-        {rateFreshness.label}
+      <p className="tt-currency-rate">
+        <span>{rates.isLoading ? 'Updating rate…' : rateLabel}</span>
+        <span className={clsx(rateFreshness.tone === 'offline' && 'is-offline')}>
+          {rateFreshness.tone === 'offline' && <CloudOff className="w-3 h-3" aria-hidden="true" />}
+          {rateFreshness.label}
+        </span>
       </p>
     </div>
   );
