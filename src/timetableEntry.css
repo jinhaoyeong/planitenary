@@ -116,30 +116,33 @@
 
 /* ---------- Account ---------- */
 
-.tt-auth { display: grid; grid-template-columns: minmax(0, 1fr) minmax(400px, 520px); }
-
-.tt-auth-aside {
-  display: flex;
-  flex-direction: column;
-  gap: 40px;
+/* One centred composition at any width: the welcome and example board on the
+   left, the form in a card on the right. Nothing stretches across a wide
+   monitor. */
+.tt-auth {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 440px);
+  align-items: center;
+  gap: 64px;
+  width: min(1120px, 100% - 64px);
   min-height: 100dvh;
-  padding: max(28px, var(--app-safe-top)) 48px 40px;
-  background: var(--tt-display);
-  color: var(--tt-display-ink);
+  margin: 0 auto;
+  padding: max(40px, var(--app-safe-top)) 0 40px;
 }
-.tt-auth-aside-content { display: grid; gap: 18px; width: min(600px, 100%); margin: auto 0; }
-.tt-auth-aside-content h2 { color: var(--tt-display-ink); font-size: clamp(30px, 3.4vw, 44px); font-weight: 700; letter-spacing: -0.02em; line-height: 0.92; }
-.tt-auth-aside-content p { max-width: 44ch; color: var(--tt-display-muted); font-size: 16px; line-height: 1.5; }
-.tt-auth-aside .tt-board { margin-top: 14px; border-color: var(--tt-display-hair); }
+
+.tt-auth-aside { display: grid; align-content: center; gap: 28px; min-width: 0; }
+.tt-auth-aside-content { display: grid; gap: 14px; }
+.tt-auth-aside-content h2 { color: var(--tt-ink); font-size: clamp(30px, 3.2vw, 42px); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.tt-auth-aside-content p { max-width: 44ch; color: var(--tt-muted); font-size: 16px; line-height: 1.55; }
+.tt-auth-aside .tt-board { margin-top: 10px; }
 
 .tt-entry-account {
   display: flex;
   flex-direction: column;
-  justify-content: center;
-  min-height: 100dvh;
-  padding: max(32px, var(--app-safe-top)) 48px 32px;
-  border-left: 1px solid var(--tt-rule);
-  background: var(--tt-paper);
+  padding: 32px;
+  border: 1px solid var(--tt-rule);
+  border-radius: 12px;
+  background: var(--tt-sheet);
 }
 .tt-auth-mobile-brand { display: none; }
 .tt-entry-account-inner { width: 100%; max-width: 400px; margin: 0 auto; }
@@ -203,9 +206,9 @@
 @media (max-width: 1000px) {
   .tt-welcome-hero { grid-template-columns: minmax(0, 1fr); gap: 40px; width: calc(100% - 40px); }
   .tt-welcome-steps { width: calc(100% - 40px); }
-  .tt-auth { grid-template-columns: minmax(0, 1fr); }
+  .tt-auth { display: block; width: 100%; min-height: 100dvh; padding: 0; }
   .tt-auth-aside { display: none; }
-  .tt-entry-account { min-height: 100dvh; padding: max(20px, var(--app-safe-top)) 20px 32px; border-left: 0; justify-content: flex-start; }
+  .tt-entry-account { min-height: 100dvh; padding: max(20px, var(--app-safe-top)) 20px 32px; border: 0; border-radius: 0; background: var(--tt-paper); }
   .tt-auth-mobile-brand { display: block; margin: 0 -20px 32px; padding: 14px 20px; border-bottom: 1px solid var(--tt-hair); }
 }
 
@@ -221,7 +224,7 @@
   .tt-welcome-steps { grid-template-columns: minmax(0, 1fr); }
   .tt-welcome-steps li { padding: 16px 0; }
   .tt-welcome-steps li + li { padding-left: 0; border-left: 0; border-top: 1px solid var(--tt-hair); }
-  .tt-entry-account-header h1 { font-size: 36px; }
+  .tt-entry-account-header h1 { font-size: 28px; }
 }
 
 /* The welcome page fills the screen; the hero sits in the middle of it. */

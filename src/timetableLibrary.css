@@ -10,7 +10,10 @@
 
 .tt-library-alert { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; border: 1px solid var(--tt-alert); border-radius: var(--tt-radius-sm); color: var(--tt-alert); font-size: 14px; font-weight: 600; }
 
-/* The current trip, set as the top line of a departure board. */
+/* The current trip, set as the top line of a departure board. It sizes to its
+   content; the class it shares with the old cover layout no longer sets a
+   minimum height. */
+.tt-next.journey-current-trip { min-height: 0; overflow: visible; border: 0; box-shadow: none; }
 .tt-next {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
