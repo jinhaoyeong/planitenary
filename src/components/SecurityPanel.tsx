@@ -110,12 +110,11 @@ export function SecurityPanel() {
     busy === null;
 
   return (
-    <section className="editorial-card p-4 sm:p-5 md:p-8">
-      <div className="eyebrow">Account security</div>
-      <h2 className="font-display text-3xl sm:text-4xl mt-4">Protect your account.</h2>
-      <p className="mt-2 text-sm" style={{ color: 'var(--ink-muted)' }}>
-        Manage 2FA, password, email, and phone.
-      </p>
+    <section className="tt-panel tt-security">
+      <header className="tt-security-head">
+        <h3>Account security</h3>
+        <p>Two-step sign-in, password, email and phone.</p>
+      </header>
 
       {!cloudAccount && (
         <div className="mt-4 rounded-2xl px-3 py-2 text-sm" style={{ background: 'var(--accent-soft)', color: 'var(--ink)', border: '1px solid var(--border)' }}>

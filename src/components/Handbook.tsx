@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { clsx } from 'clsx';
 import type { ActivityType, Itinerary } from '../data';
 import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus } from 'lucide-react';
 import { PageHeader } from './PageHeader';
@@ -164,6 +165,9 @@ export const Draft = ({
 }) => {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
   const [name, setName] = useState('');
+  // On a phone the form opens at its one required field; the rest unfold once
+  // the traveller starts on an idea.
+  const [isComposing, setIsComposing] = useState(false);
   const [link, setLink] = useState('');
   const [note, setNote] = useState('');
   const [time, setTime] = useState('');
@@ -570,9 +574,10 @@ export const Draft = ({
     setTime('');
     setScreenshots([]);
     setType('other');
+    setIsComposing(false);
   };
 
-  const removeDraft = (id: string, options?: { skipConfirm?: boolean }) => {
+  const removeDraft =(id: string, options?: { skipConfirm?: boolean }) => {
     const targetDraft = drafts.find((item) => item.id === id);
     if (!options?.skipConfirm) {
       const confirmed = window.confirm(`Delete draft "${targetDraft?.name || 'this item'}"?`);
@@ -689,26 +694,28 @@ export const Draft = ({
         description="Save a place the moment you hear about it, give it a day, and move it onto the timetable when you decide."
         stats={[{ label: 'Saved ideas', value: drafts.length }]}
       />
-      <div className="tt-panel tt-draft-form">
+      <div className={clsx('tt-panel tt-draft-form', (isComposing || name.trim() !== '' || screenshots.length > 0) && 'is-composing')}>
         <div className="tt-panel-head"><h3>Add an idea</h3><span>Only the name is required</span></div>
         <div className="tt-panel-body space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <input
             value={name}
             onChange={(e) => setName(e.target.value)}
+            onFocus={() => setIsComposing(true)}
             placeholder="Place or idea name"
+            aria-label="Place or idea name"
             className="editorial-input"
           />
           <input
             value={link}
             onChange={(e) => setLink(e.target.value)}
             placeholder="Link (Google Maps, website, social post, etc.)"
-            className="editorial-input"
+            className="editorial-input tt-draft-extra"
           />
           <select
             value={day}
             onChange={(e) => setDay(Number(e.target.value))}
-            className="editorial-input"
+            className="editorial-input tt-draft-extra"
           >
             {itinerary.days.map((plan) => (
               <option key={plan.day} value={plan.day}>
@@ -716,7 +723,7 @@ export const Draft = ({
               </option>
             ))}
           </select>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 tt-draft-extra">
             <input
               value={time}
               onChange={(e) => setTime(e.target.value)}
@@ -741,9 +748,9 @@ export const Draft = ({
           onChange={(e) => setNote(e.target.value)}
           rows={3}
           placeholder="Add quick notes, must-try items, budget, reminders..."
-          className="editorial-input"
+          className="editorial-input tt-draft-extra"
         />
-        <div className="space-y-2">
+        <div className="space-y-2 tt-draft-extra">
           <label className="tt-label inline-flex items-center gap-2">
             <ImagePlus className="w-4 h-4" aria-hidden="true" />
             Screenshots
@@ -776,7 +783,7 @@ export const Draft = ({
         </div>
         <button
           onClick={addDraft}
-          className="tt-button is-primary"
+          className="tt-button is-primary tt-draft-extra"
           disabled={!name.trim()}
         >
           <Plus aria-hidden="true" />

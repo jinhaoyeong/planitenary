@@ -61,7 +61,7 @@ export const WelcomeScreen = ({ onStart }: { onStart: () => void }) => {
     >
       <header className="tt-entry-bar">
         <span className="tt-brand"><Wordmark /></span>
-        <button type="button" className="tt-topbar-button" onClick={start}>Sign in</button>
+        <button type="button" className="tt-topbar-button is-text" onClick={start}>Sign in</button>
       </header>
 
       <section className="tt-welcome-hero" aria-labelledby="welcome-title">

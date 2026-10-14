@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { ChevronRight, PencilLine, TicketCheck, TrainFront } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { Activity, DayPhoto, DayPlan, Itinerary } from '../data';
 import { sanitizeTripProfile } from '../lib/tripProfile';
 import { staySegments } from '../lib/staySegments';
@@ -11,6 +11,8 @@ import { routeLineStyle } from '../lib/routeLines';
 interface JourneyTimelineOverviewProps {
   itinerary: Itinerary;
   onSelectDay: (day: number) => void;
+  /** The day number that is today, while the trip is under way. */
+  todayDay?: number;
   dayPhotos?: Record<number, DayPhoto[]>;
   /** What the traveller has arranged, placed on the days it actually falls on. */
   bookings?: TravelBooking[];
@@ -99,6 +101,7 @@ function placeBookings(itinerary: Itinerary, bookings: TravelBooking[]) {
 export function JourneyTimelineOverview({
   itinerary,
   onSelectDay,
+  todayDay,
   dayPhotos = {},
   onEditRoute,
   actions,
@@ -122,7 +125,6 @@ export function JourneyTimelineOverview({
   const [activeSegment, setActiveSegment] = useState(0);
   const segmentRefs = useRef<Array<HTMLElement | null>>([]);
   const activityCount = itinerary.days.reduce((total, day) => total + day.activities.length, 0);
-  const openDays = itinerary.days.filter((day) => day.activities.length === 0).length;
 
   const focusSegment = (index: number) => {
     setActiveSegment(index);
@@ -131,15 +133,11 @@ export function JourneyTimelineOverview({
 
   return (
     <div className="journey-itinerary-overview tt-timetable">
+      {/* Open days and readiness live on the status card above; the heading
+          keeps only what is the timetable's own, its count of plans. */}
       <header className="tt-timetable-head">
-        <div>
-          <h2>Timetable</h2>
-          <p>Every day of the trip as a stop on the line. Open a day to set its times, places and transfers.</p>
-        </div>
-        <dl className="tt-page-stats" aria-label="Itinerary totals">
-          <div><dt>Plans</dt><dd>{activityCount}</dd></div>
-          <div className={openDays ? 'needs-attention' : undefined}><dt>Open days</dt><dd>{openDays}</dd></div>
-        </dl>
+        <h2>Timetable</h2>
+        <span className="tt-timetable-count">{activityCount} {activityCount === 1 ? 'plan' : 'plans'}</span>
       </header>
 
       <div className="journey-route-row tt-timetable-toolbar">
@@ -202,9 +200,15 @@ export function JourneyTimelineOverview({
                 const dayBookings = placed.byDay.get(day.day) || [];
                 const stops = day.activities.slice(0, 3).map((activity) => activity.name).join(' · ');
                 const planned = day.activities.length > 0;
+                const isToday = day.day === todayDay;
                 return (
-                  <div className={`journey-day-block${planned ? '' : ' is-open'}`} key={day.day}>
-                    <button type="button" className="journey-day-row tt-stop" onClick={() => onSelectDay(day.day)}>
+                  <div
+                    className={`journey-day-block${planned ? '' : ' is-open'}${isToday ? ' is-today' : ''}`}
+                    key={day.day}
+                    // Staggers the rows' arrival (timetableMotion.css), capped so a long trip does not wait.
+                    style={{ '--i': Math.min(day.day - 1, 14) } as CSSProperties}
+                  >
+                    <button type="button" className="journey-day-row tt-stop" onClick={() => onSelectDay(day.day)} aria-current={isToday ? 'date' : undefined}>
                       <span className="tt-stop-date">
                         <strong>{day.date}</strong>
                         <small>Day {day.day}</small>
@@ -213,7 +217,7 @@ export function JourneyTimelineOverview({
                       <span className="tt-stop-plan">
                         {preview.image && <img className="tt-stop-photo" src={preview.image} alt="" loading="lazy" />}
                         <span className="tt-stop-text">
-                          <strong>{day.title || `${segment.city} day`}</strong>
+                          <strong>{isToday && <span className="tt-today-pill">Today</span>}{day.title || `${segment.city} day`}</strong>
                           <small>{stops || <><span>Going to</span> {preview.label} · nothing planned yet</>}</small>
                         </span>
                       </span>

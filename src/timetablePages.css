@@ -118,6 +118,14 @@
 
 /* ---------- Draft ---------- */
 
+/* The add form opens at its one required field; the rest unfold once the
+   traveller starts on an idea (see Handbook.tsx, `isComposing`). */
+.tt-draft-form:not(.is-composing) .tt-draft-extra,
+.tt-draft-form:not(.is-composing) .tt-panel-head > span { display: none; }
+.tt-draft-form:not(.is-composing) .tt-panel-body > :first-child { grid-template-columns: minmax(0, 1fr); margin-block-end: 0; }
+.tt-draft-form:not(.is-composing) .tt-panel-body > .tt-notice { margin-top: 12px; }
+.tt-draft-form.is-composing .tt-draft-extra { animation: tt-rise 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
 .tt-draft-list { display: grid; gap: 0; border-top: 1px solid var(--tt-rule); }
 .tt-draft-list > .tt-empty { margin-top: 16px; }
 .tt-draft-item { padding: 16px 0; border-bottom: 1px solid var(--tt-hair); }
@@ -173,7 +181,60 @@
 
 .tt-documents h3.font-display { font-size: 22px !important; }
 
+/* ---------- Account ---------- */
+
+.tt-field { display: grid; gap: 6px; min-width: 0; }
+.tt-field > span { color: var(--tt-muted); font-size: 12px; font-weight: 500; }
+.tt-field .editorial-input,
+.tt-field .editorial-textarea { width: 100%; }
+.tt-field input:disabled { opacity: 0.7; }
+
+.tt-profile-card { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 28px; padding: 20px; }
+.tt-profile-photo { display: grid; justify-items: center; align-content: start; gap: 14px; }
+.tt-profile-avatar {
+  display: grid;
+  place-items: center;
+  width: 112px;
+  height: 112px;
+  overflow: hidden;
+  border: 1px solid var(--tt-rule);
+  border-radius: 50%;
+  background: var(--tt-tint);
+  color: var(--tt-muted);
+}
+.tt-profile-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.tt-profile-avatar svg { width: 40px; height: 40px; }
+.tt-profile-photo-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.tt-profile-photo-actions label { cursor: pointer; }
+.tt-profile-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px; align-content: start; }
+.tt-profile-fields .is-wide { grid-column: 1 / -1; }
+
+.tt-security { padding: 20px; }
+.tt-security-head { margin-bottom: 4px; }
+.tt-security-head h3 { color: var(--tt-ink); font-size: 17px; font-weight: 600; }
+.tt-security-head p { margin-top: 2px; color: var(--tt-muted); font-size: 13px; }
+.tt-security h3.font-display { font-size: 16px !important; font-weight: 600 !important; letter-spacing: -0.01em !important; }
+
+.tt-profile-signout { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px 20px; }
+.tt-profile-signout h3 { color: var(--tt-ink); font-size: 16px; font-weight: 600; }
+.tt-profile-signout p { margin-top: 2px; color: var(--tt-muted); font-size: 13px; }
+
+@media (max-width: 640px) {
+  .tt-profile-card { grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 16px; }
+  .tt-profile-photo { grid-template-columns: auto minmax(0, 1fr); justify-items: start; align-items: center; }
+  .tt-profile-avatar { width: 72px; height: 72px; }
+  .tt-profile-avatar svg { width: 28px; height: 28px; }
+  .tt-profile-photo-actions { justify-content: flex-start; }
+  .tt-profile-fields { grid-template-columns: minmax(0, 1fr); }
+  .tt-security { padding: 16px; }
+  .tt-profile-signout { padding: 14px 16px; }
+  .tt-profile-signout .tt-button { width: 100%; }
+}
+
 /* ---------- Settings ---------- */
+
+/* Each section names itself once: the card inside restated its heading. */
+.settings-layout .settings-card-heading { display: none; }
 
 .settings-rail-link { border-radius: var(--tt-radius-sm) !important; font-weight: 600; }
 .settings-rail-link.is-active { background: var(--tt-signal) !important; color: var(--tt-on-signal) !important; }

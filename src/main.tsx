@@ -21,6 +21,8 @@ import { ThemeProvider } from './contexts/ThemeContext'
 import { CurrencyProvider } from './contexts/CurrencyContext'
 import { AuthProvider } from './contexts/AuthContext'
 import './timetable.css'
+import './timetableMotion.css'
+import './timetablePhone.css'
 import { applyJourneyPalette, loadJourneyPalette } from './lib/journeyPalette'
 
 applyJourneyPalette(loadJourneyPalette())

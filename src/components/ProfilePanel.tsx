@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { ImagePlus, LogOut, Save, Trash2, UserRound, Edit3 } from 'lucide-react';
+import { ImagePlus, LogOut, Save, Trash2, UserRound } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { SecurityPanel } from './SecurityPanel';
+import { PageHeader } from './PageHeader';
 import { safeGetItem, safeSetItem } from '../lib/safeLocalStorage';
 
 interface UserProfileData {
@@ -30,7 +31,8 @@ const readFileAsDataUrl = (file: File) =>
     reader.readAsDataURL(file);
   });
 
-export function ProfilePanel({ onEditHomeHero }: { onEditHomeHero?: () => void }) {
+/** Trip details are edited from the top bar (or the menu on a phone), so the account page keeps to the account. */
+export function ProfilePanel() {
   const { user, isDemoUser, isLocalTestUser, signOut } = useAuth();
   const [profile, setProfile] = useState<UserProfileData>(DEFAULT_PROFILE);
   const [isSaving, setIsSaving] = useState(false);
@@ -136,169 +138,88 @@ export function ProfilePanel({ onEditHomeHero }: { onEditHomeHero?: () => void }
   };
 
   return (
-    <section className="w-full space-y-6">
-      <div className="editorial-card p-4 sm:p-5 md:p-8">
-        {onEditHomeHero && (
-          <div className="mb-6 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}>
-            <div>
-              <p className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>Trip details</p>
-              <p className="text-xs mt-1" style={{ color: 'var(--ink-muted)' }}>The name on the route card and a line of notes for this trip.</p>
-            </div>
-            <button type="button" onClick={onEditHomeHero} className="pill-btn pill-primary shrink-0 justify-center"><Edit3 className="w-4 h-4" /> Edit trip details</button>
-          </div>
-        )}
-        <div className="flex flex-col sm:flex-row items-start sm:items-start justify-between gap-4">
-          <div>
-            <div className="eyebrow">Account</div>
-            <h2 className="font-display text-3xl sm:text-4xl md:text-5xl mt-3 leading-[0.95]" style={{ color: 'var(--ink)' }}>
-              Your details
-            </h2>
-            <p className="mt-3 max-w-2xl text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
-              Update the information attached to your account. Your email stays read-only here, but your profile details can be changed anytime.
-            </p>
-          </div>
-
-          <button onClick={handleSave} className="pill-btn pill-primary w-full sm:w-auto justify-center" disabled={isSaving}>
-            <Save className="w-4 h-4" />
-            {isSaving ? 'Saving...' : 'Save profile'}
+    <div className="tt-page tt-profile">
+      <PageHeader
+        label="Account"
+        title="Your details"
+        description="Your email stays as it is here; everything else can change whenever you like."
+        actions={(
+          <button type="button" onClick={handleSave} className="tt-button is-primary" disabled={isSaving}>
+            <Save aria-hidden="true" />
+            {isSaving ? 'Saving…' : 'Save profile'}
           </button>
-        </div>
-
-        {status && (
-          <div className="mt-5 rounded-2xl px-4 py-3 text-sm" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '1px solid var(--border)' }}>
-            {status}
-          </div>
         )}
+      />
 
-        <div className="flex flex-col xl:flex-row gap-6 md:gap-10 mt-6 md:mt-8">
-          <div className="xl:w-[280px] shrink-0">
-            <div className="editorial-card p-4 md:p-5">
-              <div className="eyebrow">Photo</div>
-              <h3 className="font-display text-2xl sm:text-3xl mt-3">Profile image</h3>
+      {status && <p className="tt-notice" role="status">{status}</p>}
 
-              <div
-                className="mt-5 mx-auto xl:mx-0 w-full max-w-[240px] rounded-[1.5rem] overflow-hidden aspect-[4/3] min-h-40 flex items-center justify-center text-center"
-                style={{ backgroundColor: 'var(--bg)', border: '1px dashed var(--border)' }}
-              >
-                {profile.avatarImage ? (
-                  <img src={profile.avatarImage} alt="Profile preview" className="w-full h-full object-cover" />
-                ) : (
-                  <div className="px-6">
-                    <UserRound className="w-10 h-10 mx-auto" style={{ color: 'var(--accent)' }} />
-                    <p className="mt-4 text-sm" style={{ color: 'var(--ink-muted)' }}>
-                      Upload a photo for your profile card.
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-3 mt-5">
-                <label className="pill-btn pill-primary cursor-pointer w-full justify-center">
-                  <ImagePlus className="w-4 h-4" />
-                  Upload image
-                  <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
-                </label>
-                <button type="button" className="pill-btn pill-soft w-full justify-center" onClick={() => updateField('avatarImage', null)}>
-                  <Trash2 className="w-4 h-4" />
-                  Remove image
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex-1 min-w-0 space-y-5">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-                  Display Name
-                </label>
-                <input
-                  value={profile.displayName}
-                  onChange={(event) => updateField('displayName', event.target.value)}
-                  className="editorial-input w-full"
-                  placeholder="Alex"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-                  Full Name
-                </label>
-                <input
-                  value={profile.fullName}
-                  onChange={(event) => updateField('fullName', event.target.value)}
-                  className="editorial-input w-full"
-                  placeholder="Alex Morgan"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-                Email Address
-              </label>
-              <input
-                value={user.email || ''}
-                disabled
-                className="editorial-input w-full opacity-75"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-                Location
-              </label>
-              <input
-                value={profile.location}
-                onChange={(event) => updateField('location', event.target.value)}
-                className="editorial-input w-full"
-                placeholder="London, UK"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-                Bio
-              </label>
-              <textarea
-                value={profile.bio}
-                onChange={(event) => updateField('bio', event.target.value)}
-                className="editorial-textarea w-full"
-                style={{ minHeight: '9rem' }}
-                placeholder="Tell us a little about your travel style, interests, or planning habits."
-              />
-            </div>
+      <section className="tt-panel tt-profile-card" aria-label="Profile">
+        <div className="tt-profile-photo">
+          <span className="tt-profile-avatar">
+            {profile.avatarImage
+              ? <img src={profile.avatarImage} alt="Profile preview" />
+              : <UserRound aria-hidden="true" />}
+          </span>
+          <div className="tt-profile-photo-actions">
+            <label className="tt-button is-small">
+              <ImagePlus aria-hidden="true" />
+              {profile.avatarImage ? 'Change photo' : 'Add photo'}
+              <input type="file" accept="image/*" className="hidden" onChange={handleAvatarUpload} />
+            </label>
+            {profile.avatarImage && (
+              <button type="button" className="tt-button is-small is-quiet" onClick={() => updateField('avatarImage', null)}>
+                <Trash2 aria-hidden="true" /> Remove
+              </button>
+            )}
           </div>
         </div>
-      </div>
+
+        <div className="tt-profile-fields">
+          <label className="tt-field">
+            <span>Display name</span>
+            <input value={profile.displayName} onChange={(event) => updateField('displayName', event.target.value)} className="editorial-input" placeholder="Alex" />
+          </label>
+          <label className="tt-field">
+            <span>Full name</span>
+            <input value={profile.fullName} onChange={(event) => updateField('fullName', event.target.value)} className="editorial-input" placeholder="Alex Morgan" />
+          </label>
+          <label className="tt-field">
+            <span>Email</span>
+            <input value={user.email || ''} disabled className="editorial-input" />
+          </label>
+          <label className="tt-field">
+            <span>Home city</span>
+            <input value={profile.location} onChange={(event) => updateField('location', event.target.value)} className="editorial-input" placeholder="London, UK" />
+          </label>
+          <label className="tt-field is-wide">
+            <span>About you</span>
+            <textarea
+              value={profile.bio}
+              onChange={(event) => updateField('bio', event.target.value)}
+              className="editorial-textarea"
+              rows={4}
+              placeholder="Your travel style, interests, or how you like to plan."
+            />
+          </label>
+        </div>
+      </section>
 
       <SecurityPanel />
 
-      <div className="editorial-card p-4 sm:p-5 md:p-8">
-        <div className="eyebrow">Account</div>
-        <h2 className="font-display text-3xl sm:text-4xl mt-3 leading-[0.95]" style={{ color: 'var(--ink)' }}>
-          {isDemoUser ? 'Leave the demo' : 'Sign out'}
-        </h2>
-        <p className="mt-3 max-w-2xl text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
-          {isDemoUser
-            ? 'Leave demo mode and return to the welcome screen. Demo trip data stays on this device.'
-            : 'Sign out of this device. Your trip data stays saved to your account.'}
-        </p>
-        <button
-          type="button"
-          onClick={() => void handleSignOut()}
-          disabled={isSigningOut}
-          className="pill-btn mt-6 w-full sm:w-auto justify-center"
-          style={{
-            color: 'var(--accent)',
-            backgroundColor: 'var(--accent-soft)',
-            border: '1px solid color-mix(in srgb, var(--accent) 35%, transparent)',
-          }}
-        >
-          <LogOut className="w-4 h-4" />
-          {isSigningOut ? 'Signing out...' : isDemoUser ? 'Exit demo' : 'Sign out'}
+      <section className="tt-panel tt-profile-signout" aria-label={isDemoUser ? 'Leave the demo' : 'Sign out'}>
+        <div>
+          <h3>{isDemoUser ? 'Leave the demo' : 'Sign out'}</h3>
+          <p>
+            {isDemoUser
+              ? 'Back to the welcome screen. The demo trip stays on this device.'
+              : 'Sign out of this device. Your trips stay saved to your account.'}
+          </p>
+        </div>
+        <button type="button" onClick={() => void handleSignOut()} disabled={isSigningOut} className="tt-button">
+          <LogOut aria-hidden="true" />
+          {isSigningOut ? 'Signing out…' : isDemoUser ? 'Exit demo' : 'Sign out'}
         </button>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

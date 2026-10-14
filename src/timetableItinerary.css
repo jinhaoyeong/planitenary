@@ -118,11 +118,10 @@
 
 .tt-timetable-head {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 14px 32px;
+  align-items: baseline;
+  gap: 12px;
 }
+.tt-timetable-count { color: var(--tt-muted); font-family: var(--tt-mono); font-size: 13px; }
 .tt-timetable-head h2 {
   color: var(--tt-ink);
   font-family: var(--tt-font);
@@ -131,7 +130,6 @@
   letter-spacing: -0.02em;
   line-height: 1.2;
 }
-.tt-timetable-head p { max-width: 58ch; margin-top: 6px; color: var(--tt-muted); font-size: 14px; line-height: 1.45; }
 
 .journey-route-row.tt-timetable-toolbar {
   display: flex;
@@ -628,9 +626,23 @@
 .tt-day-city svg { width: 16px; height: 16px; color: var(--line); }
 .tt-day-heading .day-semantics { margin-top: 10px; }
 
-.tt-day-detail .tt-transfer-checks { padding: 14px !important; border: 1px solid var(--tt-rule) !important; border-radius: var(--tt-radius) !important; background: var(--tt-sheet) !important; }
-.tt-transfer-checks h3 { color: var(--tt-ink); font-size: 14px; font-weight: 600; }
-.tt-transfer-checks > div + div > div { border-radius: 8px !important; border-color: var(--tt-hair) !important; }
+/* Route reality check: measured transfers only, as a short ruled list. */
+.tt-transfer-checks { border: 1px solid var(--tt-rule); border-radius: var(--tt-radius); background: var(--tt-sheet); }
+.tt-transfer-checks.has-warning { border-color: var(--tt-warn-line); }
+.tt-transfer-checks-head { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--tt-hair); }
+.tt-transfer-checks-head svg { width: 16px; height: 16px; color: var(--tt-muted); }
+.tt-transfer-checks-head h3 { color: var(--tt-ink); font-size: 14px; font-weight: 600; }
+.tt-transfer-checks-head span { margin-left: auto; color: var(--tt-muted); font-size: 12px; }
+.tt-transfer-checks.has-warning .tt-transfer-checks-head span { color: var(--tt-warn-ink); font-weight: 600; }
+.tt-transfer-checks ul { margin: 0; padding: 0; list-style: none; }
+.tt-transfer-checks li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 9px 14px; }
+.tt-transfer-checks li + li { border-top: 1px solid var(--tt-hair); }
+.tt-transfer-checks li.is-warning { background: var(--tt-warn-bg); }
+.tt-transfer-pair { color: var(--tt-ink); font-size: 13px; font-weight: 600; }
+.tt-transfer-figures { color: var(--tt-muted); font-family: var(--tt-mono); font-size: 12px; }
+.tt-transfer-warn { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; color: var(--tt-warn-ink); font-size: 12px; font-weight: 600; }
+.tt-transfer-warn svg { width: 13px; height: 13px; }
+.tt-transfer-foot { padding: 8px 14px 10px; border-top: 1px solid var(--tt-hair); color: var(--tt-muted); font-size: 12px; }
 
 /* Departures within the day. */
 .tt-day-detail .tt-activity-list { display: block; border-top: 1px solid var(--tt-rule); }
@@ -781,8 +793,6 @@
   .tt-masthead .journey-route-leg.tt-line-leg { min-width: 200px; }
 
   .tt-timetable-head h2 { font-size: 20px; }
-  .tt-timetable-head .tt-page-stats { width: 100%; }
-  .tt-timetable-head .tt-page-stats > div { flex: 1; min-width: 0; }
   .tt-timetable .journey-city-tabs.tt-line-jumps { max-width: 100%; }
   .tt-timetable .journey-city-tabs.tt-line-jumps small { display: none; }
   .tt-timetable .journey-route-actions { width: 100%; }
@@ -895,6 +905,60 @@
 .tt-day-detail .tt-activity-list > * { margin-block: 0 !important; }
 
 
+
+/* ---------- Today ---------- */
+
+.tt-today-pill {
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--tt-accent);
+  color: var(--tt-on-accent);
+  font-family: var(--tt-mono);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  vertical-align: 2px;
+}
+.tt-day-heading-meta .tt-today-pill { margin-right: 0; vertical-align: 0; }
+.tt-timetable .journey-day-block.is-today .journey-day-row.tt-stop { background: var(--tt-signal-soft); }
+.tt-timetable .journey-day-block.is-today .tt-stop-node { background: var(--line); }
+.tt-day-rail-item.is-today .journey-day-selector-date { color: var(--tt-accent) !important; font-weight: 600 !important; }
+
+/* On today's page: what is behind recedes, what is under way and next stand out. */
+.tt-day-detail .journey-activity-item.tt-activity-row.is-past .tt-activity-body,
+.tt-day-detail .journey-activity-item.tt-activity-row.is-past .tt-activity-time { opacity: 0.55; transition: opacity 0.2s; }
+.tt-day-detail .journey-activity-item.tt-activity-row.is-past:hover .tt-activity-body,
+.tt-day-detail .journey-activity-item.tt-activity-row.is-past:hover .tt-activity-time { opacity: 1; }
+.tt-day-detail .journey-activity-item.tt-activity-row.is-past .tt-activity-node { background: var(--line); }
+.tt-day-detail .journey-activity-item.tt-activity-row.is-now { background: var(--tt-signal-soft) !important; }
+.tt-day-detail .journey-activity-item.tt-activity-row.is-now .tt-activity-node { background: var(--line); box-shadow: 0 0 0 4px color-mix(in srgb, var(--line) 25%, transparent); }
+.tt-activity-moment {
+  justify-self: start;
+  margin-top: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-family: var(--tt-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.tt-activity-moment.is-now { background: var(--tt-accent); color: var(--tt-on-accent); }
+.tt-activity-moment.is-next { border: 1px solid var(--tt-accent); color: var(--tt-accent); }
+
+/* ---------- A plan's actions ---------- */
+
+.tt-day-detail .tt-activity-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.tt-day-detail .tt-act.is-map { border-color: var(--tt-rule) !important; color: var(--tt-accent) !important; }
+.tt-day-detail .tt-act.is-more svg { transition: transform 0.18s ease-out; }
+.tt-day-detail .tt-act.is-more.is-open { border-color: var(--tt-muted) !important; background: var(--tt-tint) !important; }
+.tt-day-detail .tt-act.is-more.is-open svg { transform: rotate(90deg); }
+.tt-day-detail .tt-act.is-recording { border-color: var(--tt-alert) !important; color: var(--tt-alert) !important; }
+.tt-day-detail .tt-act.is-recording svg { animation: tt-pulse-soft 1.2s ease-in-out infinite; }
+@keyframes tt-pulse-soft { 50% { opacity: 0.35; } }
+.tt-activity-more { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 8px; }
 
 /* A day's first real place photo, when the trip has one, sits beside its title. */
 .tt-stop-plan { display: flex; align-items: center; gap: 12px; }

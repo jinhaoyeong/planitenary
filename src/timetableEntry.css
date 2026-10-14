@@ -218,6 +218,8 @@
   .tt-welcome-copy p { font-size: 16px; }
   .tt-board { --board-cols: 50px minmax(0, 1fr) 62px; }
   .tt-board-day, .tt-board-line { display: none; }
+  /* Five column heads cannot sit over three columns; the rows read without them. */
+  .tt-board-cols { display: none; }
   .tt-board-row { gap: 10px; padding: 0 12px; }
   .tt-board-time { font-size: 14px; }
   .tt-board-plan { font-size: 14px; }

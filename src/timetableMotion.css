@@ -1,0 +1,68 @@
+/*
+ * Motion. Short and quiet: things arrive by rising a few pixels as they fade
+ * in, the open section's marker draws itself, and a pressed control gives a
+ * little. Nothing loops except the "live" dot on today's card.
+ *
+ * Everything here stands down under prefers-reduced-motion (bottom of file).
+ */
+
+@keyframes tt-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes tt-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tt-drop { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes tt-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@keyframes tt-pop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@keyframes tt-pulse { from { transform: scale(1); opacity: 0.55; } to { transform: scale(2.6); opacity: 0; } }
+@keyframes tt-ring-in { from { stroke-dashoffset: 56.55; } }
+
+/* A section arrives by rising slightly rather than appearing. */
+.tt-main > .tt-tab-panel { animation: tt-rise 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* The open section's underline, and the bottom bar's marker, draw in. */
+.tt-tab.is-active::after { animation: tt-draw 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tt-tab { transition: color 0.15s; }
+.tt-mobile-nav-item { transition: color 0.15s; }
+.tt-mobile-nav-item.is-active::before { animation: tt-draw 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tt-mobile-nav-item svg { transition: transform 0.15s cubic-bezier(0.3, 1.4, 0.5, 1); }
+.tt-mobile-nav-item.is-active svg { transform: translateY(-1px); }
+.tt-mobile-nav-item:active svg { transform: scale(0.88); }
+
+/* The menu drops from the top bar over a fading backdrop; its rows follow. */
+.tt-mobile-menu { animation: tt-fade 0.18s ease-out both; }
+.tt-mobile-menu-panel { animation: tt-drop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tt-mobile-menu-row { transition: background-color 0.12s; }
+.tt-mobile-menu-row:active { background: var(--tt-tint); }
+
+/* Pressed controls give a little. */
+.tt-button,
+.tt-chip,
+.tt-segmented button,
+.tt-icon-button,
+.tt-topbar-button { transition: background-color 0.12s, border-color 0.12s, color 0.12s, transform 0.1s; }
+.tt-button:active:not(:disabled),
+.tt-chip:active,
+.tt-icon-button:active,
+.tt-topbar-button:active { transform: scale(0.97); }
+
+/* The timetable's stations settle in one after another on first view. */
+.tt-timetable .journey-day-block { animation: tt-rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 22ms); }
+.tt-timetable .journey-day-row.tt-stop .tt-stop-go { transition: transform 0.15s ease-out; }
+.tt-timetable .journey-day-row.tt-stop:hover .tt-stop-go { transform: translateX(3px); }
+
+/* The day strip's selection slides its colour rather than snapping. */
+.tt-day-workspace .journey-day-selector-item.tt-day-rail-item { transition: background-color 0.18s, color 0.18s; }
+.tt-rail-node { transition: background-color 0.18s, width 0.18s, height 0.18s; }
+
+/* Sheets and dialogs that opt in. */
+.tt-dialog-backdrop { animation: tt-fade 0.18s ease-out both; }
+.tt-dialog { animation: tt-rise 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

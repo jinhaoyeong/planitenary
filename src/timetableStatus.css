@@ -1,0 +1,170 @@
+/*
+ * Trip status: the top of the itinerary, read against today.
+ *
+ * The left cell is a departure board — the one dark surface the timetable
+ * uses — with the countdown or today's day on it. The right cell lists what
+ * to do about it, each row opening the screen that does it.
+ */
+
+.tt-status {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  overflow: hidden;
+  border: 1px solid var(--tt-rule);
+  border-radius: var(--tt-radius);
+  background: var(--tt-sheet);
+  animation: tt-rise 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.tt-status-board {
+  display: grid;
+  align-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 18px 20px;
+  background: var(--tt-display);
+  color: var(--tt-display-ink);
+}
+
+.tt-status-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--tt-display-muted);
+  font-family: var(--tt-mono);
+  font-size: 12px;
+}
+
+.tt-status-headline {
+  overflow-wrap: anywhere;
+  color: var(--tt-display-ink);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+}
+.tt-status-headline.is-count {
+  color: var(--tt-display-time);
+  font-family: var(--tt-mono);
+  font-size: 40px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+.tt-status-headline.is-count small {
+  color: var(--tt-display-ink);
+  font-family: var(--tt-font);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.tt-status-sub { color: var(--tt-display-muted); font-size: 14px; }
+
+.tt-status-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  color: var(--tt-display-time);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: left;
+}
+.tt-status-link svg { width: 15px; height: 15px; flex-shrink: 0; transition: transform 0.15s ease-out; }
+.tt-status-link:hover svg { transform: translateX(3px); }
+
+/* A slow pulse on "Today", so the card reads as live. */
+.tt-status-live {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tt-display-time);
+}
+.tt-status-live::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--tt-display-time);
+  animation: tt-pulse 2.2s ease-out infinite;
+}
+
+.tt-status-body {
+  display: grid;
+  align-content: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 8px 8px 8px 0;
+}
+
+.tt-status-rows { margin: 0; padding: 0; list-style: none; }
+.tt-status-rows > li { animation: tt-rise 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 50ms + 80ms); }
+.tt-status-rows > li + li { border-top: 1px solid var(--tt-hair); }
+
+.tt-status-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 12px 6px 16px;
+  border-radius: var(--tt-radius-sm);
+  color: var(--tt-ink);
+  text-align: left;
+  transition: background-color 0.12s;
+}
+button.tt-status-row:hover { background: var(--tt-tint); }
+button.tt-status-row:hover .tt-status-row-go { transform: translateX(2px); color: var(--tt-ink); }
+
+.tt-status-row-label { overflow: hidden; font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.tt-status-row-detail { color: var(--tt-muted); font-family: var(--tt-mono); font-size: 13px; white-space: nowrap; }
+.tt-status-row-go { width: 16px; height: 16px; color: var(--tt-muted); transition: transform 0.15s ease-out, color 0.15s; }
+
+.tt-status-mark { display: grid; place-items: center; width: 24px; height: 24px; justify-self: center; color: var(--tt-muted); }
+.tt-status-mark svg { width: 24px; height: 24px; transform: rotate(-90deg); }
+.tt-status-mark.is-icon svg { width: 18px; height: 18px; transform: none; }
+.tt-status-ring-track,
+.tt-status-ring { fill: none; stroke-width: 3; }
+.tt-status-ring-track { stroke: var(--tt-hair); }
+.tt-status-ring { stroke: var(--tt-accent); stroke-linecap: round; transition: stroke-dashoffset 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); animation: tt-ring-in 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.tt-status-mark.is-done { border-radius: 50%; background: var(--tt-accent); color: var(--tt-on-accent); animation: tt-pop 0.35s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+.tt-status-mark.is-done svg { width: 14px; height: 14px; transform: none; stroke-width: 3; }
+
+/* Today: "Now" and "Next" set like the two top lines of a board. */
+.tt-status-rows.is-timeline .tt-status-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
+.tt-status-tag {
+  justify-self: start;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--tt-tint);
+  color: var(--tt-muted);
+  font-family: var(--tt-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+.tt-status-row.is-now .tt-status-tag { background: var(--tt-accent); color: var(--tt-on-accent); }
+
+.tt-status-note { padding: 6px 16px; color: var(--tt-muted); font-size: 14px; }
+.tt-status-cta { justify-self: start; margin-left: 16px; }
+.tt-status-cta svg { transition: transform 0.15s ease-out; }
+.tt-status-cta:hover svg { transform: translateX(3px); }
+
+@media (max-width: 640px) {
+  .tt-status { grid-template-columns: minmax(0, 1fr); }
+  .tt-status-board { padding: 14px 16px; gap: 4px; }
+  .tt-status-headline { font-size: 21px; }
+  .tt-status-headline.is-count { font-size: 32px; }
+  .tt-status-body { padding: 4px 4px 10px; gap: 8px; }
+  .tt-status-row { min-height: 46px; padding: 6px 10px 6px 12px; gap: 10px; }
+  .tt-status-row-label { font-size: 14px; }
+  .tt-status-cta { margin-left: 12px; }
+  /* Now and Next keep the place's whole name; the time goes beneath it. */
+  .tt-status-rows.is-timeline .tt-status-row { grid-template-columns: 48px minmax(0, 1fr); row-gap: 1px; padding-block: 8px; }
+  .tt-status-rows.is-timeline .tt-status-row-label { white-space: normal; }
+  .tt-status-rows.is-timeline .tt-status-row-detail { grid-column: 2; font-size: 12px; }
+  .tt-status-rows.is-timeline .tt-status-tag { grid-row: 1 / span 2; align-self: center; }
+}

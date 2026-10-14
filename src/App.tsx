@@ -82,6 +82,7 @@ import { resolveTripCover } from './lib/verifiedImage';
 
 import { useTripIdentityTheme } from './hooks/useTripIdentityTheme';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
+import { useMediaQuery } from './hooks/useMediaQuery';
 import { safeGetItem, safeSetItem } from './lib/safeLocalStorage';
 
 interface CloudBackupSnapshot {
@@ -126,6 +127,11 @@ function App() {
   const [activeTab, setActiveTab] = useState<'itinerary' | 'draft' | 'budget' | 'maps' | 'checklist' | 'documents' | 'photos' | 'profile' | 'settings'>('itinerary');
   const [showAccountSettings, setShowAccountSettings] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  // Below this width the tab bar is hidden, so anything it carries must be
+  // mounted in the top bar instead (matches the 1023px rule in timetable.css).
+  const isCompactNav = useMediaQuery('(max-width: 1023px)');
+  // With one day open on a phone, the day leads and the route card steps aside.
+  const [isDayOpen, setIsDayOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState(() => !safeGetItem('hasVisited'));
   const [showPets, setShowPets] = useState(() => {
     const stored = safeGetItem('showPets');
@@ -646,6 +652,8 @@ function App() {
 
   /** Documents/settings/profile appear in the hamburger Quick Menu on small screens, not the bottom pill. */
   const tabsMobileBottom = tabs.filter((tab) => tab.id !== 'documents' && tab.id !== 'photos' && tab.id !== 'profile' && tab.id !== 'settings');
+  /** The menu holds only what the bottom bar cannot; it never repeats a section the bar already shows. */
+  const tabsMobileMenu = tabs.filter((tab) => !tabsMobileBottom.some((bottom) => bottom.id === tab.id));
   const desktopTabs = tabs.filter((tab) => tab.id !== 'settings' && tab.id !== 'profile');
 
   const buildCloudSnapshot = async (): Promise<CloudBackupSnapshot> => {
@@ -739,6 +747,18 @@ function App() {
       setIsCloudBackupsLoading(false);
     }
   };
+
+  // Escape closes the restore dialog and the phone menu, as any sheet should.
+  useEffect(() => {
+    if (!showRestoreModal && !isMenuOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setShowRestoreModal(false);
+      setIsMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showRestoreModal, isMenuOpen]);
 
   const openRestoreModal = async () => {
     const preview = await getRestorePreview(activeItineraryId);
@@ -982,36 +1002,19 @@ function App() {
        * only — no layout of its own.
        */
       return (
-        <div className="journey-trips-page min-h-screen" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}>
-          <header
-            className="sticky top-0 z-40 backdrop-blur-md"
-            style={{
-              backgroundColor: 'color-mix(in srgb, var(--bg) 85%, transparent)',
-              borderBottom: '1px solid var(--border)',
-              paddingTop: 'var(--app-safe-top)',
-            }}
-          >
-            <div className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 py-3 md:py-4 flex items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={() => setShowAccountSettings(false)}
-                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold"
-                style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
-                aria-label="Back to trips"
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                <span>All trips</span>
-              </button>
-              <span className="font-display text-xl sm:text-2xl leading-none tracking-tight" style={{ color: 'var(--ink)' }}>
-                Profile <span className="font-display-italic" style={{ color: 'var(--accent)' }}>settings</span>
-              </span>
-              <span className="w-10" aria-hidden="true" />
-            </div>
+        <main className="journey-trips-page tt-entry tt-library">
+          <header className="tt-entry-bar">
+            <button type="button" className="tt-brand" onClick={() => setShowAccountSettings(false)} aria-label="All trips">
+              <Wordmark />
+            </button>
+            <button type="button" className="tt-topbar-button" onClick={() => setShowAccountSettings(false)} aria-label="Back to trips">
+              <LayoutDashboard aria-hidden="true" /><span>All trips</span>
+            </button>
           </header>
-          <div className="max-w-6xl mx-auto px-4 sm:px-6 md:px-10 py-8 md:py-12">
+          <div className="tt-library-body">
             <ProfilePanel />
           </div>
-        </div>
+        </main>
       );
     }
 
@@ -1023,10 +1026,20 @@ function App() {
     );
   }
 
+  // The planning assistants, mounted once: in the tab bar on wide screens, in
+  // the top bar where the tab bar is hidden. Each keeps its own panel state, so
+  // two copies would hold two conversations.
+  const assistants = !isDemoUser && !isLocalTestUser && user ? (
+    <div className="tt-assist">
+      <PlanTripProposalPanel tripId={activeItineraryId} tripName={displayItinerary.name} itinerary={customItinerary || activeItinerary} onApplied={adoptWrittenItinerary} onNavigate={(tab) => handleTabChange(tab)} />
+      <AskPlanitenaryPanel tripId={activeItineraryId} tripName={displayItinerary.name} itinerary={displayItinerary} />
+    </div>
+  ) : null;
+
   return (
     <TripIntelligenceUiProvider key={activeItineraryId} tripId={activeItineraryId} surface={surfaceFromAppTab(activeTab)} selectedCurrency={currency}>
     <div
-      className="adaptive-handbook-root tt-shell"
+      className={clsx('adaptive-handbook-root tt-shell', activeTab === 'itinerary' && isDayOpen && 'is-day-open')}
       data-adaptive-handbook="true"
       style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}
     >
@@ -1086,6 +1099,7 @@ function App() {
               </button>
             )}
             <button type="button" className="tt-icon-button tt-desktop-only" onClick={beginHomeHeroEditing} aria-label="Edit trip details" title="Edit trip details"><PencilLine aria-hidden="true" /></button>
+            {isCompactNav && assistants}
             <button type="button" className="tt-icon-button" onClick={toggleTheme} aria-label="Toggle theme" title="Toggle theme">{theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</button>
             <button type="button" className="tt-icon-button tt-desktop-only" onClick={openRestoreModal} aria-label="Restore backup" title="Restore backup"><RefreshCw aria-hidden="true" /></button>
             <button type="button" className="tt-icon-button tt-desktop-only" onClick={() => handleTabChange('profile')} aria-label="My account" title="My account"><UserRound aria-hidden="true" /></button>
@@ -1099,12 +1113,7 @@ function App() {
             </button>
           ))}
           <div className="tt-tabs-end">
-            {!isDemoUser && !isLocalTestUser && user && !isMenuOpen && (
-              <div className="tt-assist">
-                <PlanTripProposalPanel tripId={activeItineraryId} tripName={displayItinerary.name} itinerary={customItinerary || activeItinerary} onApplied={adoptWrittenItinerary} onNavigate={(tab) => handleTabChange(tab)} />
-                <AskPlanitenaryPanel tripId={activeItineraryId} tripName={displayItinerary.name} itinerary={displayItinerary} />
-              </div>
-            )}
+            {!isCompactNav && assistants}
             <button type="button" className={clsx('tt-tab', activeTab === 'settings' && 'is-active')} aria-current={activeTab === 'settings' ? 'page' : undefined} onClick={() => handleTabChange('settings')}>
               <Settings className="w-4 h-4" aria-hidden="true" />Settings
             </button>
@@ -1134,6 +1143,9 @@ function App() {
                 // day header hands that decision to the settings screen that
                 // already owns it rather than answering it in a dropdown.
                 onOpenTripSettings={() => setActiveTab('settings')}
+                onDayOpenChange={setIsDayOpen}
+                onNavigate={(destination) => handleTabChange(destination)}
+                rememberOpenDay
                 planChanges={!isDemoUser && !isLocalTestUser && user
                   ? { tripId: activeItineraryId, tripName: displayItinerary.name }
                   : undefined}
@@ -1158,7 +1170,7 @@ function App() {
                 onItineraryChange={handleItineraryChange}
               />
             )}
-            {activeTab === 'profile' && <ProfilePanel onEditHomeHero={beginHomeHeroEditing} />}
+            {activeTab === 'profile' && <ProfilePanel />}
           </div>
       </main>
 
@@ -1168,81 +1180,76 @@ function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+            transition={{ duration: 0.18 }}
+            className="tt-restore"
+            data-lenis-prevent
           >
-            <button className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm" onClick={() => setShowRestoreModal(false)} />
+            <button type="button" className="tt-restore-backdrop" aria-label="Close restore" onClick={() => setShowRestoreModal(false)} />
             <motion.div
-              initial={{ opacity: 0, y: 16, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.98 }}
-              className="relative w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3 sm:p-4 md:p-6 will-change-transform"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="tt-restore-title"
+              initial={{ opacity: 0, y: 16 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 12 }}
+              transition={{ duration: 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+              className="tt-restore-dialog"
             >
-              <div className="flex items-start justify-between gap-3 mb-3 sm:mb-4">
+              <header className="tt-restore-head">
                 <div>
-                  <h3 className="text-base sm:text-lg md:text-xl font-bold text-slate-900 dark:text-white">Restore Backup Preview</h3>
-                  <p className="text-[11px] sm:text-xs md:text-sm text-slate-500 dark:text-slate-400 mt-1 leading-tight">Select only what you want to restore.</p>
+                  <h3 id="tt-restore-title">Restore a backup</h3>
+                  <p>Pick what to bring back. Nothing changes until you confirm.</p>
                 </div>
-                <button onClick={() => setShowRestoreModal(false)} className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
-                  <X className="w-4 h-4" />
+                <button type="button" className="tt-icon-button" aria-label="Close" onClick={() => setShowRestoreModal(false)}>
+                  <X aria-hidden="true" />
                 </button>
-              </div>
+              </header>
 
-              <div className="space-y-2 max-h-[40dvh] sm:max-h-[45vh] overflow-auto pr-1">
-                {restorePreview.map((item) => (
-                  <label
-                    key={item.id}
-                    className={clsx(
-                      "flex items-start gap-2.5 rounded-xl border p-2.5 sm:p-3 transition-colors",
-                      item.hasBackup
-                        ? "border-slate-200 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-600"
-                        : "border-slate-100 dark:border-slate-800 opacity-60"
-                    )}
-                  >
+              <div className="tt-restore-body">
+                <section className="tt-restore-section" aria-labelledby="tt-restore-device">
+                  <h4 id="tt-restore-device">On this device</h4>
+                  <ul className="tt-restore-list">
+                    {restorePreview.map((item) => (
+                      <li key={item.id}>
+                        <label className={clsx('tt-restore-item', !item.hasBackup && 'is-unavailable')}>
+                          <input
+                            type="checkbox"
+                            checked={selectedRestoreIds.includes(item.id)}
+                            disabled={!item.hasBackup}
+                            onChange={() => toggleRestoreItem(item.id)}
+                          />
+                          <span className="tt-restore-item-text">
+                            <strong>{item.label}</strong>
+                            <small>
+                              Now: {item.primarySummary} · Backup: {item.backupSummary}
+                              {item.historyCount > 0 ? ` · ${item.historyCount} earlier` : ''}
+                            </small>
+                          </span>
+                          <span className={clsx('tt-restore-state', item.hasBackup && item.changed && 'is-changed')}>
+                            {!item.hasBackup ? 'No backup' : item.changed ? 'Differs' : 'Same'}
+                          </span>
+                        </label>
+                      </li>
+                    ))}
+                  </ul>
+                  <label className="tt-restore-option">
                     <input
                       type="checkbox"
-                      checked={selectedRestoreIds.includes(item.id)}
-                      disabled={!item.hasBackup}
-                      onChange={() => toggleRestoreItem(item.id)}
-                      className="mt-1 w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                      checked={restorePushCloud}
+                      onChange={(e) => setRestorePushCloud(e.target.checked)}
                     />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-sm sm:text-base text-slate-800 dark:text-slate-200">{item.label}</span>
-                        <span className={clsx("text-[10px] px-2 py-0.5 rounded-xl", item.changed ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}>
-                          {item.changed ? 'Restore available' : 'Same as current'}
-                        </span>
-                      </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 break-words">
-                        Current: {item.primarySummary} · Restore: {item.backupSummary}
-                        {item.historyCount > 0 ? ` · History: ${item.historyCount}` : ''}
-                      </div>
-                    </div>
+                    <span>Also send what is restored to the cloud, so your other devices get it too</span>
                   </label>
-                ))}
-              </div>
+                </section>
 
-              <div className="mt-3 sm:mt-4 space-y-2.5 sm:space-y-3">
-                <label className="flex items-start gap-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-tight">
-                  <input
-                    type="checkbox"
-                    checked={restorePushCloud}
-                    onChange={(e) => setRestorePushCloud(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span>Restore + push selected data to cloud (all devices will sync this restored version)</span>
-                </label>
-                <motion.div
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 sm:p-3 space-y-2"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25 }}
-                >
-                  <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">Cloud Backup Versions</div>
+                <section className="tt-restore-section" aria-labelledby="tt-restore-cloud">
+                  <h4 id="tt-restore-cloud">Cloud versions</h4>
                   <select
                     value={selectedCloudBackupId}
                     onChange={(e) => setSelectedCloudBackupId(e.target.value)}
                     disabled={isCloudBackupsLoading || cloudBackups.length === 0}
                     className="editorial-input is-compact"
+                    aria-label="Cloud backup version"
                   >
                     {cloudBackups.length === 0 ? (
                       <option value="">No cloud backups yet</option>
@@ -1254,46 +1261,45 @@ function App() {
                       ))
                     )}
                   </select>
-                  <div className="flex flex-col sm:flex-row gap-2">
-                    <motion.button
+                  <div className="tt-restore-actions">
+                    <button
+                      type="button"
+                      className="tt-button is-small"
                       onClick={handleCloudBackupNow}
                       disabled={isCloudBackupSaving || isCloudBackupRestoring || isRestoring}
-                      className="flex-1 inline-flex items-center justify-center rounded-xl border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 font-semibold px-3 py-2 hover:bg-blue-50 dark:hover:bg-blue-900/30 disabled:opacity-60 text-xs md:text-sm"
-                      whileTap={{ scale: 0.98 }}
                     >
-                      {isCloudBackupSaving ? 'Saving cloud backup...' : 'Backup to Cloud Now'}
-                    </motion.button>
-                    <motion.button
+                      {isCloudBackupSaving ? 'Backing up…' : 'Back up now'}
+                    </button>
+                    <button
+                      type="button"
+                      className="tt-button is-small"
                       onClick={handleRestoreCloudBackup}
                       disabled={!selectedCloudBackupId || isCloudBackupRestoring || isCloudBackupsLoading || isRestoring}
-                      className="flex-1 inline-flex items-center justify-center rounded-xl border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 font-semibold px-3 py-2 hover:bg-purple-50 dark:hover:bg-purple-900/30 disabled:opacity-60 text-xs md:text-sm"
-                      whileTap={{ scale: 0.98 }}
                     >
-                      {isCloudBackupRestoring ? 'Restoring cloud backup...' : 'Restore Selected Cloud Version'}
-                    </motion.button>
+                      {isCloudBackupRestoring ? 'Restoring…' : 'Restore this version'}
+                    </button>
                   </div>
-                </motion.div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <motion.button
-                    onClick={handleRestoreBackup}
-                    disabled={isRestoring}
-                    className="flex-1 inline-flex items-center justify-center rounded-xl bg-emerald-600 text-white font-semibold px-4 py-2.5 hover:bg-emerald-700 disabled:opacity-60"
-                    whileTap={{ scale: 0.98 }}
-                    animate={{ boxShadow: ['0 0 0 rgba(16,185,129,0.0)', '0 0 18px rgba(16,185,129,0.25)', '0 0 0 rgba(16,185,129,0.0)'] }}
-                    transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-                  >
-                    {isRestoring ? 'Restoring...' : 'Confirm Restore'}
-                  </motion.button>
-                  <motion.button
-                    onClick={handleUndoRestore}
-                    disabled={!hasRestoreSnapshot || isRestoring}
-                    className="flex-1 inline-flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-semibold px-4 py-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-                    whileTap={{ scale: 0.98 }}
-                  >
-                    Undo Last Restore
-                  </motion.button>
-                </div>
+                </section>
               </div>
+
+              <footer className="tt-restore-foot">
+                <button
+                  type="button"
+                  className="tt-button is-quiet"
+                  onClick={handleUndoRestore}
+                  disabled={!hasRestoreSnapshot || isRestoring}
+                >
+                  Undo last restore
+                </button>
+                <button
+                  type="button"
+                  className="tt-button is-primary"
+                  onClick={handleRestoreBackup}
+                  disabled={isRestoring || selectedRestoreIds.length === 0}
+                >
+                  {isRestoring ? 'Restoring…' : selectedRestoreIds.length ? `Restore ${selectedRestoreIds.length} selected` : 'Restore selected'}
+                </button>
+              </footer>
             </motion.div>
           </motion.div>
         )}
@@ -1323,8 +1329,8 @@ function App() {
       {isMenuOpen && (
         <div className="tt-mobile-menu" onClick={() => setIsMenuOpen(false)}>
           <div className="tt-mobile-menu-panel" onClick={(e) => e.stopPropagation()}>
-            <h2>All sections</h2>
-            {tabs.map((tab, index) => (
+            <h2>More</h2>
+            {tabsMobileMenu.map((tab) => (
               <button
                 key={tab.id}
                 type="button"
@@ -1335,21 +1341,21 @@ function App() {
                   setIsMenuOpen(false);
                 }}
               >
-                <small>{String(index + 1).padStart(2, '0')}</small>
                 <tab.icon aria-hidden="true" />
                 <span>{tab.label}</span>
               </button>
             ))}
+            <h2>This trip</h2>
             {!isDemoUser && (
               <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); leaveTrip(); }}>
-                <small>—</small><LayoutDashboard aria-hidden="true" /><span>All trips</span>
+                <LayoutDashboard aria-hidden="true" /><span>All trips</span>
               </button>
             )}
             <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); beginHomeHeroEditing(); }}>
-              <small>—</small><PencilLine aria-hidden="true" /><span>Edit trip details</span>
+              <PencilLine aria-hidden="true" /><span>Edit trip details</span>
             </button>
             <button type="button" className="tt-mobile-menu-row" onClick={() => { openRestoreModal(); setIsMenuOpen(false); }}>
-              <small>—</small><RefreshCw aria-hidden="true" /><span>Restore backup data</span>
+              <RefreshCw aria-hidden="true" /><span>Restore backup data</span>
             </button>
           </div>
         </div>

@@ -454,9 +454,10 @@ button.tt-brand:hover { color: var(--tt-board-signal); }
   font-weight: 400;
   border-bottom: 1px solid var(--tt-hair);
 }
+.tt-mobile-menu-panel h2:not(:first-child) { padding-top: 18px; }
 .tt-mobile-menu-row {
   display: grid;
-  grid-template-columns: 34px 22px minmax(0, 1fr);
+  grid-template-columns: 22px minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   width: 100%;
@@ -468,10 +469,56 @@ button.tt-brand:hover { color: var(--tt-board-signal); }
   font-weight: 700;
   text-align: left;
 }
-.tt-mobile-menu-row small { color: var(--tt-muted); font-family: var(--tt-mono); font-size: 12px; font-weight: 400; }
 .tt-mobile-menu-row svg { width: 19px; height: 19px; }
 .tt-mobile-menu-row.is-active { background: var(--tt-signal); color: var(--tt-on-signal); }
-.tt-mobile-menu-row.is-active small { color: inherit; }
+
+/* ---------- Restore dialog ---------- */
+
+.tt-restore { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; }
+.tt-restore-backdrop { position: absolute; inset: 0; background: rgb(0 0 0 / 0.55); cursor: default; }
+.tt-restore-dialog {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, 100%);
+  max-height: min(720px, calc(100dvh - 32px));
+  overflow: hidden;
+  border: 1px solid var(--tt-rule);
+  border-radius: 12px;
+  background: var(--tt-sheet);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.22);
+}
+.tt-restore-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 20px 14px; border-bottom: 1px solid var(--tt-rule); }
+.tt-restore-head h3 { color: var(--tt-ink); font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+.tt-restore-head p { margin-top: 3px; color: var(--tt-muted); font-size: 13px; }
+.tt-restore-body { display: grid; gap: 18px; padding: 16px 20px; overflow-y: auto; overscroll-behavior: contain; }
+.tt-restore-section { display: grid; gap: 10px; }
+.tt-restore-section h4 { color: var(--tt-muted); font-size: 12px; font-weight: 600; }
+.tt-restore-list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--tt-rule); border-radius: var(--tt-radius); list-style: none; }
+.tt-restore-list li + li { border-top: 1px solid var(--tt-hair); }
+.tt-restore-item { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; cursor: pointer; }
+.tt-restore-item:hover { background: var(--tt-tint); }
+.tt-restore-item.is-unavailable { opacity: 0.55; cursor: not-allowed; }
+.tt-restore-item input,
+.tt-restore-option input { width: 16px; height: 16px; accent-color: var(--tt-accent); }
+.tt-restore-item-text { display: grid; gap: 2px; min-width: 0; }
+.tt-restore-item-text strong { color: var(--tt-ink); font-size: 14px; font-weight: 600; }
+.tt-restore-item-text small { overflow-wrap: anywhere; color: var(--tt-muted); font-size: 12px; }
+.tt-restore-state { padding: 1px 8px; border-radius: 999px; background: var(--tt-tint); color: var(--tt-muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
+.tt-restore-state.is-changed { background: var(--tt-warn-bg); color: var(--tt-warn-ink); }
+.tt-restore-option { display: flex; align-items: flex-start; gap: 10px; color: var(--tt-ink); font-size: 13px; line-height: 1.4; cursor: pointer; }
+.tt-restore-option input { margin-top: 1px; flex-shrink: 0; }
+.tt-restore-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tt-restore-foot { display: flex; justify-content: space-between; gap: 8px; padding: 12px 20px; border-top: 1px solid var(--tt-rule); background: var(--tt-sheet); }
+
+@media (max-width: 640px) {
+  .tt-restore { align-items: end; padding: 0; }
+  .tt-restore-dialog { width: 100%; max-height: 88dvh; border-bottom: 0; border-radius: 14px 14px 0 0; }
+  .tt-restore-head, .tt-restore-body { padding-inline: 16px; }
+  .tt-restore-foot { padding: 12px 16px calc(12px + var(--app-safe-bottom)); }
+  .tt-restore-foot .tt-button { flex: 1; }
+  .tt-restore-actions .tt-button { flex: 1; }
+}
 
 /* ---------- Shared controls ---------- */
 
@@ -726,8 +773,9 @@ button.tt-brand:hover { color: var(--tt-board-signal); }
   .tt-topbar-trip span { display: none; }
   .tt-menu-trigger { display: inline-flex; }
   .tt-desktop-only { display: none !important; }
-  .tt-topbar-button span { display: none; }
-  .tt-topbar-button { width: 36px; padding: 0; border: 0; }
+  /* Icon-and-label buttons keep only the icon; a text-only one (Sign in) keeps its words. */
+  .tt-topbar-button:not(.is-text) span { display: none; }
+  .tt-topbar-button:not(.is-text) { width: 36px; padding: 0; border: 0; }
 
   .tt-mobile-nav {
     position: fixed;

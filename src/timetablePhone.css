@@ -1,0 +1,290 @@
+/*
+ * Planitenary — Timetable, on a phone
+ *
+ * A phone shows one thing at a time, so every screen leads with its content.
+ * Figures become a line of text rather than ruled boxes; explanations a wide
+ * screen has room for step aside; toolbars fit on one row and scroll rather
+ * than stack; forms open at their one required field.
+ *
+ * Loaded after every other sheet (see main.tsx), so rules here win ties.
+ * Nothing in this file applies above 1023px.
+ */
+
+/* ---------- Helpers ---------- */
+
+@media (max-width: 640px) {
+  /* The wordier half of a label, dropped where the row is short. Buttons that
+     use it carry the full wording in aria-label. */
+  .tt-wide-only { display: none; }
+}
+
+/* ---------- Top bar ---------- */
+
+@media (max-width: 1023px) {
+  /* Smart plan and Ask sit beside the theme switch as icon buttons. */
+  .tt-topbar-actions .tt-assist { gap: 4px; }
+  .tt-topbar-actions .tt-assist > button {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    min-height: 36px;
+    padding: 0 !important;
+    border-radius: var(--tt-radius-sm) !important;
+  }
+  .tt-topbar-actions .tt-assist > button svg { width: 18px; height: 18px; }
+}
+
+/* The narrowest phones need the wordmark's width for the top-bar buttons. */
+@media (max-width: 350px) {
+  .tt-topbar .tt-brand > span { display: none; }
+}
+
+/* ---------- Section header (PageHeader) ---------- */
+
+@media (max-width: 640px) {
+  .tt-page { gap: 16px; padding-bottom: 16px; }
+  .tt-page-header { gap: 10px; padding-bottom: 12px; }
+  .tt-page-heading { gap: 8px 16px; }
+  .tt-page-title { flex-basis: 100%; min-width: 0; }
+  .tt-page-title h2 { margin: 2px 0 0; font-size: 22px; }
+  .tt-page-title p { display: none; }
+  .tt-page-aside { gap: 10px; }
+
+  /* Figures read as one line: "0/47 done · 0% ready". */
+  .tt-page-stats {
+    width: auto;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+  }
+  .tt-page-stats > div {
+    display: inline-flex;
+    flex: 0 0 auto;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 5px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .tt-page-stats > div + div::before { content: '·'; order: 0; margin: 0 4px; color: var(--tt-muted); }
+  .tt-page-stats dd { order: 1; font-size: 15px; }
+  .tt-page-stats dt { order: 2; font-size: 13px; text-transform: lowercase; }
+  .tt-page-stats .needs-attention { background: none; }
+  .tt-page-stats .needs-attention dd,
+  .tt-page-stats .needs-attention dt { color: var(--tt-accent); }
+
+  .tt-page-toolbar { gap: 8px; }
+}
+
+/* ---------- Itinerary: the route card ---------- */
+
+@media (max-width: 640px) {
+  /* The trip's name and one line of facts. The cities are drawn by the line
+     switch just below, so the card does not draw them a second time. */
+  .journey-context-bar.tt-masthead { padding-top: 16px; }
+  .tt-masthead-top { gap: 6px; }
+  .tt-masthead-title > .tt-label { display: none; }
+  .tt-masthead-title h1 { margin: 0; font-size: 24px; line-height: 1.15; }
+
+  .tt-masthead-facts {
+    width: auto;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 0;
+    overflow: visible;
+    border: 0;
+    border-radius: 0;
+    background: none;
+  }
+  .tt-masthead-facts > div {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: baseline;
+    gap: 4px;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+  }
+  .tt-masthead-facts > div + div::before { content: '·'; order: 0; margin: 0 4px; color: var(--tt-muted); }
+  .tt-masthead-facts dd { order: 1; color: var(--tt-ink); font-size: 14px; white-space: nowrap; }
+  .tt-masthead-facts dt { order: 2; color: var(--tt-muted); font-size: 14px; text-transform: lowercase; }
+  /* "Runs" is what the dates already say; kept for screen readers only. */
+  .tt-masthead-facts > div:first-child dt {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+
+  .tt-masthead .journey-route-strip.tt-line-map { display: none; }
+}
+
+/* With one day open, the day has the screen; the route card is one tap away. */
+@media (max-width: 760px) {
+  .tt-shell.is-day-open > .journey-context-bar { display: none; }
+}
+
+/* ---------- Itinerary: the timetable ---------- */
+
+@media (max-width: 640px) {
+  .journey-itinerary-overview.tt-timetable { gap: 12px; }
+
+  .tt-timetable-head h2 { font-size: 17px; }
+  .tt-timetable-count { margin-left: auto; }
+
+  .journey-route-row.tt-timetable-toolbar { gap: 8px; }
+  .tt-timetable .journey-city-tabs.tt-line-jumps button { flex: 1 0 auto; min-height: 36px; }
+
+  /* Trip actions: one row that scrolls sideways rather than three that stack. */
+  .tt-timetable .journey-route-actions {
+    flex-wrap: nowrap;
+    gap: 6px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tt-timetable .journey-route-actions::-webkit-scrollbar { display: none; }
+  .tt-timetable .journey-route-actions > button,
+  .tt-timetable .journey-route-actions button[aria-haspopup] {
+    flex: 1 0 auto;
+    gap: 5px;
+    min-height: 34px;
+    padding: 0 9px !important;
+    font-size: 13px !important;
+  }
+  .tt-timetable .journey-route-actions > button svg { width: 14px !important; height: 14px !important; }
+
+  .tt-planning-tools > summary { min-height: 44px; padding: 0 14px; }
+
+  /* Each station already carries its date; the line head keeps name and length. */
+  .tt-line-head { min-height: 0; padding: 12px 0 8px; }
+  .tt-line-head .journey-stay-dates { display: none; }
+  .tt-timetable .journey-day-row.tt-stop { min-height: 64px; padding-block: 8px; }
+}
+
+/* ---------- Itinerary: one day ---------- */
+
+@media (max-width: 640px) {
+  .journey-day-detail.tt-day-detail { gap: 14px !important; }
+
+  /* Back on the left, the day's tools on the right, all on one row. */
+  .tt-day-detail > .tt-day-toolbar { flex-wrap: nowrap; padding-bottom: 10px; }
+  .tt-day-detail > .tt-day-toolbar .tt-day-back { flex-shrink: 0; }
+  .tt-day-tools { flex-wrap: nowrap; gap: 6px; width: auto; margin-left: auto; }
+  .tt-day-tools .tt-button { flex: 0 0 auto; min-height: 36px; padding: 0 12px; }
+  .tt-day-tools .tt-day-tool { position: relative; }
+  .tt-day-tools .tt-day-tool:not(.is-primary) { width: 36px; padding: 0; }
+  .tt-day-tools .tt-day-tool:not(.is-primary) > span { display: none; }
+  .tt-day-detail > .tt-day-toolbar .tt-day-tool > small {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    min-width: 18px;
+    padding: 1px 5px;
+    border: 2px solid var(--tt-paper);
+    background: var(--tt-accent);
+    color: var(--tt-on-accent);
+    line-height: 1.2;
+  }
+
+  /* The cut-off day at the edge already says the strip scrolls. */
+  .tt-day-workspace .journey-day-selector.tt-day-rail { margin-bottom: 14px; scrollbar-width: none; }
+  .tt-day-workspace .journey-day-selector.tt-day-rail::-webkit-scrollbar { display: none; }
+
+  .journey-day-detail .tt-day-heading { padding-bottom: 12px; }
+  .tt-day-heading-meta { margin-bottom: 8px; }
+  .tt-day-title { margin-bottom: 6px; font-size: 24px; line-height: 1.15; }
+}
+
+/* ---------- Map ---------- */
+
+@media (max-width: 640px) {
+  /* Search and filters lose their boxes; the chips scroll sideways in two rows. */
+  .tt-map-search.tt-panel { padding: 0; border: 0; background: none; }
+  .tt-map-filters.tt-panel { gap: 8px; padding: 0; border: 0; background: none; }
+  .tt-map-filters .tt-label { display: none; }
+  .tt-map-filters .space-y-3 > :not(:first-child) { margin-top: 0; }
+  .tt-map-filters .flex-wrap {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tt-map-filters .flex-wrap::-webkit-scrollbar { display: none; }
+  .tt-map-filters .tt-chip { flex: 0 0 auto; }
+}
+
+/* ---------- Draft ---------- */
+
+@media (max-width: 640px) {
+  .tt-draft-form .tt-panel-head > span { display: none; }
+  .tt-draft-form .tt-panel-body { padding: 12px; }
+}
+
+/* ---------- Checklist ---------- */
+
+@media (max-width: 640px) {
+  .tt-checklist-controls.tt-panel { gap: 10px; padding: 12px; }
+  .tt-checklist-controls .tt-label { display: none; }
+  .tt-checklist-controls-row { gap: 10px; }
+  .tt-checklist-controls-row > div { flex-basis: 100%; min-width: 0; }
+  .tt-checklist-controls-row > div:first-child > div {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .tt-checklist-controls-row > div:first-child > div::-webkit-scrollbar { display: none; }
+  .tt-checklist-controls-row .tt-chip { flex: 0 0 auto; }
+  .tt-checklist-reset { padding-top: 8px; }
+}
+
+/* ---------- Budget ---------- */
+
+@media (max-width: 640px) {
+  /* Wallet currency and Edit share a row under the view switch. */
+  .tt-budget-tools { width: 100%; flex-wrap: nowrap; align-items: flex-start; justify-content: space-between; }
+  .tt-budget-tools .tt-currency { flex-direction: column; align-items: flex-start; gap: 4px; min-width: 0; }
+  .tt-budget-tools .tt-currency .tt-segmented { width: auto; }
+  .tt-budget-tools .tt-currency-rate { display: flex; flex-wrap: wrap; gap: 0 8px; }
+
+  /* The total across the top, the three running figures in one row beneath. */
+  .tt-budget .tt-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .tt-budget .tt-figures > div:not(.is-lead) { padding: 10px 12px; border-right: 1px solid var(--tt-rule); border-bottom: 0; }
+  .tt-budget .tt-figures > div:not(.is-lead):last-child { border-right: 0; }
+  .tt-budget .tt-figures dd { font-size: 16px; }
+  .tt-budget .tt-figures .is-lead dd { font-size: 24px; }
+}
+
+/* ---------- Settings ---------- */
+
+@media (max-width: 640px) {
+  /* One heading per section: the section's own, without its paragraph. The
+     card inside restated it in other words. */
+  .settings-layout .settings-category-heading { padding-top: 4px; }
+  .settings-layout .settings-category-heading h3 { margin-top: 0; font-size: 20px !important; }
+  .settings-layout .settings-category-heading p { display: none; }
+  .settings-layout .editorial-card { padding: 12px; }
+}
+
+/* ---------- Trip list ---------- */
+
+@media (max-width: 640px) {
+  .tt-library-body { gap: 18px; padding-top: 18px; }
+  /* "Your trips" and New trip share the heading row. */
+  .tt-library .tt-page-heading { flex-wrap: nowrap; align-items: center; }
+  .tt-library .tt-page-title { flex: 1 1 auto; }
+  .tt-library .tt-page-actions { width: auto; flex-shrink: 0; }
+  .tt-library .tt-page-actions > .tt-button { flex: 0 0 auto; }
+
+  /* Search, sort and refresh on one row beneath the shelf switch. */
+  .tt-library-tools { gap: 8px; }
+  .tt-library-search { flex: 1 1 0; }
+  .tt-library-sort > span { display: none; }
+  .tt-library-sort select { max-width: 132px; }
+}

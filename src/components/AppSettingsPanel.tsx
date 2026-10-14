@@ -43,7 +43,7 @@ function SettingsCategoryHeading({
   description: string;
 }) {
   return (
-    <div className="flex items-start gap-3 px-1 pt-2">
+    <div className="settings-category-heading flex items-start gap-3 px-1 pt-2">
       <div
         className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center tt-icon-tile"
         style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
@@ -280,7 +280,8 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
             description="Dates, cities, stays, and the trip preferences behind your itinerary."
           />
           <div className="editorial-card p-4 sm:p-5 md:p-8 space-y-5">
-            <div className="flex items-start gap-3">
+            {/* Repeats the section heading above in other words; a phone leaves it out. */}
+            <div className="settings-card-heading flex items-start gap-3">
               <div
                 className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center tt-icon-tile"
                 style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
@@ -312,7 +313,7 @@ export function AppSettingsPanel({ showPets, onTogglePets, itinerary, onItinerar
           description="Choose the currencies and exchange-rate pair used by your trip wallet."
         />
         <div className="editorial-card p-4 sm:p-5 md:p-8 space-y-5">
-          <div className="flex items-start gap-3">
+          <div className="settings-card-heading flex items-start gap-3">
             <div
               className="mt-0.5 inline-flex h-10 w-10 shrink-0 items-center justify-center tt-icon-tile"
               style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}

@@ -8,7 +8,7 @@ import {
   unconfiguredDayCity,
 } from '../lib/itineraryEditing';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
-import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Star, Lock, Unlock, Clock } from 'lucide-react';
+import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Star, Lock, Unlock, Clock, MoreHorizontal } from 'lucide-react';
 import { itineraries } from '../data';
 import type { Itinerary, Activity, ActivityType, DayPhoto } from '../data';
 import { clsx } from 'clsx';
@@ -31,7 +31,11 @@ import { bookingCtaLabel } from '../lib/activityCommerceCopy';
 import { removeActivityFromDay } from '../lib/activityMutations';
 import { activityHoursToDateAware, describeOpeningHours } from '../lib/openingHours';
 import { convertCurrency, formatCurrency, hasRate } from '../lib/currency';
-import { addDays } from '../lib/dateRange';
+import { addDays, toIso } from '../lib/dateRange';
+import { dayMoments, type PlanMoment } from '../lib/tripMoment';
+import { loadFromStorage } from '../lib/storageResilience';
+import { useNow } from '../hooks/useNow';
+import { TripStatusCard, type StatusDestination } from './TripStatusCard';
 import { countryTimezone } from '../lib/destinations';
 import { useCurrency } from '../contexts/CurrencyContext';
 import { sanitizeTripProfile } from '../lib/tripProfile';
@@ -180,11 +184,13 @@ const ActivityIcon = ({ type }: { type: string }) => {
   }
 };
 
-const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone }: {
+const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone, moment }: {
   activity: Activity;
   isEditing: boolean;
   onEdit?: (updated: Activity) => void;
   onDelete?: () => void;
+  /** On today's page: whether this plan is behind, under way, or next. */
+  moment?: PlanMoment;
   /**
    * The real date this day falls on, ISO. `DayPlan.date` is a display string
    * ("12 Apr"), so the question "is this open on the day I am there" cannot be
@@ -386,18 +392,6 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
     if (!longPressTimerRef.current) return;
     window.clearTimeout(longPressTimerRef.current);
     longPressTimerRef.current = null;
-  };
-
-  const isInteractiveTarget = (target: EventTarget | null) => {
-    return target instanceof HTMLElement && Boolean(target.closest('a,button,input,textarea,audio,select'));
-  };
-
-  const handleCardClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (isInteractiveTarget(event.target)) return;
-    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
-    setIsMoodOpen(false);
-    setIsRatingOpen(false);
-    setIsMobileActionsOpen((current) => !current);
   };
 
   const stopVoiceRecording = () => {
@@ -785,24 +779,25 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
   const actionButtonClass = "tt-act flex items-center group/btn";
   const isScheduleLocked = activity.lockedFields?.includes('schedule');
   const isActivityLocked = activity.locked === true || activity.lockedFields?.includes('all');
+  /**
+   * The one action a traveller reaches for on the road, so it is always on
+   * the card. Everything else (photos, locks, rating, mood, a voice note)
+   * waits behind More rather than lining every plan with seven buttons.
+   */
+  const renderMapLink = () => (
+    <a
+      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.name + ' ' + (activity.location || ''))}`}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={clsx(actionButtonClass, 'is-map')}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <MapPin className="w-3 h-3 shrink-0" />
+      <span>Map</span>
+    </a>
+  );
   const renderActionButtons = () => (
     <>
-      <a
-        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.name + ' ' + (activity.location || ''))}`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className={actionButtonClass}
-        style={{
-          backgroundColor: 'var(--bg)',
-          color: 'var(--accent)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <ExternalLink className="w-3 h-3 shrink-0" />
-        <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
-          Map
-        </span>
-      </a>
       <a
         href={`https://www.google.com/search?q=${encodeURIComponent(activity.name + ' ' + (activity.location || ''))}&tbm=isch`}
         target="_blank"
@@ -883,7 +878,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
           Mood
         </span>
       </button>
-      {!isRecordingVoice ? (
+      {!isRecordingVoice && (
         <button
           type="button"
           onClick={(e) => {
@@ -891,27 +886,10 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
             setIsMobileActionsOpen(false);
             startVoiceRecording();
           }}
-          className={`${actionButtonClass} bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 hover:border-emerald-200 dark:hover:border-emerald-700`}
+          className={actionButtonClass}
         >
           <Mic className="w-3 h-3 shrink-0" />
-          <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
-            Voice (max 5m)
-          </span>
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsMobileActionsOpen(false);
-            stopVoiceRecording();
-          }}
-          className={`${actionButtonClass} bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-700`}
-        >
-          <Square className="w-3 h-3 shrink-0" />
-          <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
-            Stop ({recordingTimeLabel})
-          </span>
+          <span>Voice note</span>
         </button>
       )}
     </>
@@ -926,14 +904,16 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
       transition={{ duration: 0.3, ease: 'easeOut' }}
       // z-[41] keeps the roaming pet overlay (fixed, z-40 — see Pets.tsx)
       // walking behind this card instead of across the description text.
-      className="journey-activity-item tt-activity-row group relative z-[41]"
+      className={clsx('journey-activity-item tt-activity-row group relative z-[41]', moment && `is-${moment}`)}
       onTouchStart={handleTouchStart}
       onTouchEnd={clearLongPressTimer}
       onTouchCancel={clearLongPressTimer}
-      onClick={handleCardClick}
     >
       <div className="tt-activity-time">
         <span className="tt-activity-clock">{activity.time}</span>
+        {(moment === 'now' || moment === 'next') && (
+          <span className={`tt-activity-moment is-${moment}`}>{moment === 'now' ? 'Now' : 'Next'}</span>
+        )}
         {activity.type === 'flight' && formatFlightDuration(activity.durationMinutes) && (
           <span className="tt-activity-duration">
             {formatFlightDuration(activity.durationMinutes)}
@@ -1056,19 +1036,47 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, dayDate, timezone
           )}
         </div>
 
-        <div className="tt-activity-actions hidden md:flex">
-          {renderActionButtons()}
+        <div className="tt-activity-actions">
+          {renderMapLink()}
+          {isRecordingVoice && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                stopVoiceRecording();
+              }}
+              className={clsx(actionButtonClass, 'is-recording')}
+            >
+              <Square className="w-3 h-3 shrink-0" />
+              <span>Stop recording · {recordingTimeLabel}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsMoodOpen(false);
+              setIsRatingOpen(false);
+              setIsMobileActionsOpen((current) => !current);
+            }}
+            className={clsx(actionButtonClass, 'is-more', isMobileActionsOpen && 'is-open')}
+            aria-expanded={isMobileActionsOpen}
+            aria-label={`More for ${activity.name}`}
+          >
+            <MoreHorizontal className="w-3.5 h-3.5 shrink-0" />
+            <span>More</span>
+          </button>
         </div>
-        <AnimatePresence>
+        <AnimatePresence initial={false}>
           {isMobileActionsOpen && (
             <motion.div
-              initial={{ opacity: 0, height: 0, y: -6 }}
-              animate={{ opacity: 1, height: 'auto', y: 0 }}
-              exit={{ opacity: 0, height: 0, y: -6 }}
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="md:hidden overflow-hidden"
+              className="overflow-hidden"
             >
-              <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-2.5 dark:border-slate-700 dark:bg-slate-800/60">
+              <div className="tt-activity-more">
                 {renderActionButtons()}
               </div>
             </motion.div>
@@ -1223,7 +1231,7 @@ const formatTripDate = (iso: string): string => {
     : iso;
 };
 
-export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, planChanges, onOpenTripSettings }: {
+export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, planChanges, onOpenTripSettings, onDayOpenChange, onNavigate, rememberOpenDay = false }: {
   itinerary: Itinerary;
   onItineraryChange?: (itinerary: Itinerary) => void;
   planChanges?: { tripId: string; tripName?: string };
@@ -1233,6 +1241,19 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
    * than inside a dropdown that has no way to ask about any of that.
    */
   onOpenTripSettings?: () => void;
+  /**
+   * Told whether one day is open. The route card above belongs to the page
+   * shell, and on a phone it gives the open day the screen.
+   */
+  onDayOpenChange?: (open: boolean) => void;
+  /** Opens another section of the trip; the status card's rows lead there. */
+  onNavigate?: (destination: StatusDestination) => void;
+  /**
+   * Keep the open day for this browser tab, so leaving the section and coming
+   * back returns to it. The app shell asks for this; an embedded view starts
+   * fresh every time it mounts.
+   */
+  rememberOpenDay?: boolean;
 }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [routeEditorOpen, setRouteEditorOpen] = useState(false);
@@ -1259,8 +1280,62 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  /**
+   * The open day survives leaving the section. On the road a traveller flips
+   * from the day to the map and back; returning to the overview every time
+   * meant finding the day again. Per tab and per trip, so it never follows
+   * them into another trip or another window.
+   */
+  const openDayKey = rememberOpenDay ? `planitenary:open-day:${initialItinerary.id}` : null;
+  const [selectedDay, setSelectedDay] = useState<number | null>(() => {
+    if (!openDayKey) return null;
+    try {
+      const stored = Number(window.sessionStorage.getItem(openDayKey));
+      return Number.isInteger(stored) && stored > 0 ? stored : null;
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (!openDayKey) return;
+    try {
+      if (selectedDay === null) window.sessionStorage.removeItem(openDayKey);
+      else window.sessionStorage.setItem(openDayKey, String(selectedDay));
+    } catch {
+      // Storage refused (private mode, quota): the day simply is not remembered.
+    }
+  }, [selectedDay, openDayKey]);
   const [dayForModal, setDayForModal] = useState<number>(1); // Separate state for modal day selection
+  const dayRailRef = useRef<HTMLDivElement | null>(null);
+  // Re-renders once a minute so "Now" and "Next" move with the clock.
+  const now = useNow();
+
+  useEffect(() => {
+    onDayOpenChange?.(selectedDay !== null);
+  }, [selectedDay, onDayOpenChange]);
+  // Leaving the itinerary section closes the day as far as the shell knows.
+  useEffect(() => () => onDayOpenChange?.(false), [onDayOpenChange]);
+
+  // On a phone the day rail is a horizontal strip; keep the open day in it
+  // rather than leaving Day 1 showing while Day 7 is open. Only the strip
+  // scrolls — the page stays where the traveller put it.
+  useEffect(() => {
+    if (selectedDay === null) return;
+    const centre = (behavior: ScrollBehavior) => {
+      const rail = dayRailRef.current;
+      if (!rail || rail.scrollWidth <= rail.clientWidth) return;
+      const item = rail.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (!item) return;
+      const left = item.offsetLeft - (rail.clientWidth - item.offsetWidth) / 2;
+      rail.scrollTo({ left: Math.max(0, left), behavior });
+    };
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    centre(reduceMotion ? 'auto' : 'smooth');
+    // Turning the phone or resizing the window re-lays the strip out.
+    const onResize = () => centre('auto');
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [selectedDay]);
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
@@ -1355,8 +1430,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     setCustomItinerary(normalizedInitialItinerary);
   }, [normalizedInitialItinerary]);
 
-  // Reset selection states when itinerary id changes
+  // Reset selection states when itinerary id changes — a real change, not the
+  // first mount, which would throw away the day restored above.
+  const shownItineraryIdRef = useRef(initialItinerary.id);
   useEffect(() => {
+    if (shownItineraryIdRef.current === initialItinerary.id) return;
+    shownItineraryIdRef.current = initialItinerary.id;
     setSelectedDay(null);
     setEditingActivityIndex(null);
     setGalleryDay(null);
@@ -1621,6 +1700,30 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
       .sort((a, b) => getTimeSortValue(a.activity.time) - getTimeSortValue(b.activity.time))
     : [];
 
+  /**
+   * Which day of the trip is today, when the trip has dates and today falls
+   * inside it. Read from the device clock: a traveller's phone keeps the time
+   * where they are standing.
+   */
+  const todayIso = toIso(now);
+  const todayDayNumber = plannerProfile?.startDate
+    ? customItinerary.days.find((day) => isoDateForDay(day.day) === todayIso)?.day
+    : undefined;
+  /**
+   * The checklist as this device last stored it. Read when the overview is
+   * shown; the Checklist section writes it on every tick, so returning from
+   * there brings the new count with it.
+   */
+  const overviewChecklist = useMemo(() => {
+    if (selectedDay !== null) return null;
+    const stored = loadFromStorage<unknown>(`checklist-data-${customItinerary.id}`);
+    return Array.isArray(stored) ? stored as Array<{ completed?: boolean }> : null;
+  }, [selectedDay, customItinerary.id]);
+  // On today's page each plan is marked past, now or next against the clock.
+  const currentDayMoments: Array<PlanMoment | undefined> = currentDay && currentDay.day === todayDayNumber
+    ? dayMoments(sortedCurrentActivities.map(({ activity }) => activity.time), now.getHours() * 60 + now.getMinutes())
+    : [];
+
   const routeRealityChecks = useMemo(() => {
     const visitingActivities = sortedCurrentActivities
       .map((item) => item.activity)
@@ -1675,6 +1778,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
     return result;
   }, [sortedCurrentActivities]);
+  const measuredTransfers = routeRealityChecks.filter((check) => !check.missingCoordinates);
+  const unmeasuredTransfers = routeRealityChecks.length - measuredTransfers.length;
+  const tightTransfers = measuredTransfers.filter((check) => check.isWarning).length;
 
   const handleTitleEdit = (newTitle: string) => {
     if (!newTitle.trim()) return;
@@ -1835,7 +1941,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     <details className="tt-planning-tools">
       <summary>
         <span><Train className="w-4 h-4" /> Planning tools</span>
-        <span>Find places and organise your saved activities <Plus className="w-3.5 h-3.5" /></span>
+        <span><span className="tt-wide-only">Find places and organise your saved activities</span> <Plus className="w-3.5 h-3.5" /></span>
       </summary>
       <div className="tt-planning-tools-body">
       {(customItinerary.unassignedActivities?.length || 0) > 0 && (
@@ -1888,9 +1994,24 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
         )}
 
         {!isEditingMode && (
+          <TripStatusCard
+            itinerary={customItinerary}
+            startDate={plannerProfile?.startDate}
+            now={now}
+            checklist={overviewChecklist}
+            bookingCount={(customItinerary.bookings || []).filter((booking) => booking.status !== 'cancelled').length}
+            onOpenDay={setSelectedDay}
+            onNavigate={onNavigate}
+            onManageBookings={onItineraryChange ? () => setBookingEditorOpen(true) : undefined}
+            onAddDates={onOpenTripSettings}
+          />
+        )}
+
+        {!isEditingMode && (
           <JourneyTimelineOverview
             itinerary={customItinerary}
             onSelectDay={setSelectedDay}
+            todayDay={todayDayNumber}
             dayPhotos={dayPhotos}
             bookings={customItinerary.bookings || []}
             onManageBookings={onItineraryChange ? () => setBookingEditorOpen(true) : undefined}
@@ -2559,25 +2680,28 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   return (
     <div className="journey-day-detail tt-day-detail" style={routeLineStyle(dayStops.get(currentDay.day) ?? 0)}>
       {/* Navigation Header */}
+      {/* On a phone the toolbar is one row: the wordier halves of the labels
+          step aside, and Customize and Photos keep only their icons. */}
       <div className="tt-day-toolbar">
-        <button type="button" onClick={() => setSelectedDay(null)} className="tt-day-back">
-          <ChevronLeft aria-hidden="true" /> Back to Overview
+        <button type="button" onClick={() => setSelectedDay(null)} className="tt-day-back" aria-label="Back to Overview">
+          <ChevronLeft aria-hidden="true" /> <span className="tt-wide-only">Back to&nbsp;</span>Overview
         </button>
 
         <div className="tt-day-tools">
-          <button type="button" className="tt-button is-signal tt-add-activity" onClick={() => handleAddActivity(currentDay.day)}>
-            <Plus aria-hidden="true" /> Add Activity
+          <button type="button" className="tt-button is-signal tt-add-activity" onClick={() => handleAddActivity(currentDay.day)} aria-label="Add Activity">
+            <Plus aria-hidden="true" /> Add<span className="tt-wide-only">&nbsp;Activity</span>
           </button>
           <button
             type="button"
             onClick={() => setIsEditingMode(!isEditingMode)}
-            className={clsx('tt-button', isEditingMode && 'is-primary')}
+            className={clsx('tt-button tt-day-tool', isEditingMode && 'is-primary')}
             aria-label={isEditingMode ? 'Done' : 'Customize'}
+            title={isEditingMode ? undefined : 'Customize'}
           >
             {isEditingMode ? <Save aria-hidden="true" /> : <Edit2 aria-hidden="true" />}
             <span>{isEditingMode ? 'Done' : 'Customize'}</span>
           </button>
-          <button type="button" onClick={() => setGalleryDay(selectedDay)} aria-label="Photos" className="tt-button">
+          <button type="button" onClick={() => setGalleryDay(selectedDay)} aria-label="Photos" title="Photos" className="tt-button tt-day-tool">
             <ImageIcon aria-hidden="true" />
             <span>Photos</span>
             {dayPhotos[selectedDay!] && dayPhotos[selectedDay!].length > 0 && (
@@ -2589,7 +2713,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
       <div className="tt-day-workspace">
       {/* A persistent day rail keeps the trip visible while arranging a day. */}
-      <div className="journey-day-selector tt-day-rail" role="tablist" aria-label="Choose itinerary day">
+      <div ref={dayRailRef} className="journey-day-selector tt-day-rail" role="tablist" aria-label="Choose itinerary day">
         {customItinerary.days.map((day) => (
           <button
             key={day.day}
@@ -2602,13 +2726,14 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               selectedDay === day.day
                 ? "is-selected"
                 : undefined,
-              day.activities.length === 0 && 'is-open'
+              day.activities.length === 0 && 'is-open',
+              day.day === todayDayNumber && 'is-today'
             )}
             style={routeLineStyle(dayStops.get(day.day) ?? 0)}
           >
             <span className="tt-rail-node" aria-hidden="true" />
             <div className="journey-day-selector-date">
-              {day.date}
+              {day.day === todayDayNumber ? 'Today' : day.date}
             </div>
             <div className="journey-day-selector-number">
               <span>Day</span>{' '}<strong>{day.day}</strong>
@@ -2642,6 +2767,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 <span>Day {currentDay.day}</span>
                 <span>{currentDay.date}</span>
                 <span>{currentDay.activities.length} {currentDay.activities.length === 1 ? 'plan' : 'plans'}</span>
+                {currentDay.day === todayDayNumber && <span className="tt-today-pill">Today</span>}
               </div>
               
               {isEditingMode && isTitleEditing ? (
@@ -2686,60 +2812,39 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
             </div>
           </div>
 
-          {routeRealityChecks.length > 0 && (
-            <div
-              className="tt-transfer-checks rounded-3xl border p-4 md:p-5 space-y-2 relative z-[41]"
-              style={{
-                backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border)',
-              }}
+          {/* Only what can be measured is shown. A pair without map locations
+              can only ask for them, so those are folded into one closing line
+              rather than a box each, and the panel waits until one is known. */}
+          {measuredTransfers.length > 0 && (
+            <section
+              className={clsx('tt-transfer-checks relative z-[41]', tightTransfers > 0 && 'has-warning')}
+              aria-label="Route reality check"
             >
-              <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100">
-                <div className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800">
-                  <Train className="w-4 h-4 text-rose-500" />
-                </div>
-                <h3 className="font-bold text-sm md:text-base">Route Reality Check</h3>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">(non-food places)</span>
-              </div>
-              <div className="space-y-2">
-                {routeRealityChecks.map((check, index) => (
-                  <div
-                    key={`${check.fromName}-${check.toName}-${index}`}
-                    className={clsx("rounded-2xl border px-3 py-2 text-xs md:text-sm")}
-                    style={check.isWarning
-                      ? {
-                          borderColor: 'color-mix(in srgb, var(--warn) 40%, var(--border))',
-                          backgroundColor: 'color-mix(in srgb, var(--warn) 10%, var(--bg-elevated))',
-                        }
-                      : {
-                          borderColor: 'var(--border)',
-                          backgroundColor: 'color-mix(in srgb, var(--bg) 70%, var(--bg-elevated))',
-                        }}
-                  >
-                    <div className="font-semibold text-slate-700 dark:text-slate-200">
-                      {check.fromName} → {check.toName}
-                    </div>
-                    {check.missingCoordinates ? (
-                      <div className="text-slate-500 dark:text-slate-400">
-                        Add map coordinates to both places to calculate distance.
-                      </div>
-                    ) : (
-                      <div className="text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span>{check.distanceKm!.toFixed(1)} km apart</span>
-                        <span>~{check.estimatedTravelMinutes} min transfer</span>
-                        {check.gapMinutes !== null && <span>Gap: {check.gapMinutes} min</span>}
-                      </div>
-                    )}
+              <header className="tt-transfer-checks-head">
+                <Train aria-hidden="true" />
+                <h3>Route reality check</h3>
+                <span>{tightTransfers > 0 ? `${tightTransfers} ${tightTransfers === 1 ? 'transfer looks' : 'transfers look'} too tight` : 'Transfers look workable'}</span>
+              </header>
+              <ul>
+                {measuredTransfers.map((check, index) => (
+                  <li key={`${check.fromName}-${check.toName}-${index}`} className={clsx(check.isWarning && 'is-warning')}>
+                    <span className="tt-transfer-pair">{check.fromName} → {check.toName}</span>
+                    <span className="tt-transfer-figures">
+                      {check.distanceKm!.toFixed(1)} km · ~{check.estimatedTravelMinutes} min
+                      {check.gapMinutes !== null && ` · ${check.gapMinutes} min between`}
+                    </span>
                     {check.isWarning && (
-                      <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                        <AlertTriangle className="w-3.5 h-3.5" />
-                        Planned time may be too tight for this transfer.
-                      </div>
+                      <span className="tt-transfer-warn"><AlertTriangle aria-hidden="true" /> May be too tight</span>
                     )}
-                  </div>
+                  </li>
                 ))}
-              </div>
-            </div>
+              </ul>
+              {unmeasuredTransfers > 0 && (
+                <p className="tt-transfer-foot">
+                  {unmeasuredTransfers} more {unmeasuredTransfers === 1 ? 'transfer has' : 'transfers have'} no map location to measure from.
+                </p>
+              )}
+            </section>
           )}
 
           <div className="tt-activity-list space-y-4">
@@ -2769,8 +2874,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   isEditing={isEditingMode && editingActivityIndex === originalIndex}
                   onEdit={(updated) => handleUpdateActivity(currentDay.day, originalIndex, updated)}
                   onDelete={() => handleDeleteActivity(currentDay.day, originalIndex)}
+                  moment={currentDayMoments[idx]}
                 />
-                
+
                 {isEditingMode && editingActivityIndex !== originalIndex && (
                   <button 
                     type="button"

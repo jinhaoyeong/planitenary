@@ -63,6 +63,9 @@ export function JourneyContextBar({ itinerary }: JourneyContextBarProps) {
     ?? (firstDayDate && lastDayDate ? (firstDayDate === lastDayDate ? firstDayDate : `${firstDayDate} – ${lastDayDate}`) : 'Dates not set');
 
   const transport = profile?.transport || [];
+  // Without a saved way of travelling, a mode icon would only be a guess
+  // (it used to claim every leg was walked), so the line draws without one.
+  const knowsTransport = transport.length > 0;
   const localMode: { label: string; icon: LucideIcon } = transport.includes('train')
     ? { label: 'Train', icon: TrainFront }
     : transport.includes('public-transport')
@@ -94,9 +97,11 @@ export function JourneyContextBar({ itinerary }: JourneyContextBarProps) {
           const ModeIcon = mode.icon;
           return (
             <li className="journey-route-leg tt-line-leg" key={`${stop.city}-${index}`} style={routeLineStyle(index)}>
-              <span className="journey-route-mode tt-line-mode" title={mode.label} aria-label={mode.label}>
-                <ModeIcon aria-hidden="true" />
-              </span>
+              {knowsTransport && (
+                <span className="journey-route-mode tt-line-mode" title={mode.label} aria-label={mode.label}>
+                  <ModeIcon aria-hidden="true" />
+                </span>
+              )}
               <span className="tt-line-track" aria-hidden="true" />
               <div className="journey-route-stop tt-line-stop">
                 <span className="tt-roundel">{index + 1}</span>
