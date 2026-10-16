@@ -35,6 +35,13 @@ interface BudgetRange {
   max: number;
 }
 
+interface PendingBudgetSave {
+  tripId: string;
+  mode: 'server' | 'local';
+  budget: CustomBudget;
+  serialized: string;
+}
+
 const createDefaultBudget = (
   transportMYR: number,
   foodMYR: number,
@@ -300,6 +307,9 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
   const [budgetSource, setBudgetSource] = React.useState<'estimate' | 'saved' | 'cache' | 'local'>('estimate');
   const saveReadyRef = React.useRef(false);
   const lastPersistedRef = React.useRef<string | null>(null);
+  // The latest edit still waiting out the autosave delay.
+  const pendingSaveRef = React.useRef<PendingBudgetSave | null>(null);
+  const mountedRef = React.useRef(false);
   const serverMode = Boolean(isSupabaseConfigured() && user && !isDemoUser && !isLocalTestUser);
 
   const costs = React.useMemo(() => {
@@ -429,33 +439,72 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itinerary.id, serverMode]);
 
+  const flushPendingBudget = React.useCallback(async () => {
+    const pending = pendingSaveRef.current;
+    if (!pending) return;
+    // Taken before saving, so the timer and a page exit never save the same edit twice.
+    pendingSaveRef.current = null;
+    const saved = await saveTripBudget({
+      tripId: pending.tripId,
+      budget: pending.budget,
+      mode: pending.mode,
+    });
+    // After leaving the page the edit is saved, but there is nothing left on screen to update.
+    if (!mountedRef.current) return;
+    if (!saved.ok) {
+      setBudgetSaveError(saved.message);
+      return;
+    }
+    lastPersistedRef.current = JSON.stringify(saved.budget);
+    setBudgetSaveError(null);
+    setBudgetSource(pending.mode === 'server' ? 'saved' : 'local');
+    setBudgetNotice(saved.conflict ? 'This trip already had a saved budget, so that version was kept.' : null);
+    if (JSON.stringify(saved.budget) !== pending.serialized) {
+      setCustomBudget(saved.budget);
+    }
+  }, []);
+
   useEffect(() => {
+    pendingSaveRef.current = null;
     if (!saveReadyRef.current) return;
     const budget = sanitizeBudgetDocument(customBudget);
     if (!budget) return;
     const serialized = JSON.stringify(budget);
     if (serialized === lastPersistedRef.current) return;
 
-    const timeout = window.setTimeout(async () => {
-      const saved = await saveTripBudget({
-        tripId: itinerary.id,
-        budget,
-        mode: serverMode ? 'server' : 'local',
-      });
-      if (!saved.ok) {
-        setBudgetSaveError(saved.message);
-        return;
-      }
-      lastPersistedRef.current = JSON.stringify(saved.budget);
-      setBudgetSaveError(null);
-      setBudgetSource(serverMode ? 'saved' : 'local');
-      setBudgetNotice(saved.conflict ? 'This trip already had a saved budget, so that version was kept.' : null);
-      if (JSON.stringify(saved.budget) !== serialized) {
-        setCustomBudget(saved.budget);
-      }
+    pendingSaveRef.current = {
+      tripId: itinerary.id,
+      mode: serverMode ? 'server' : 'local',
+      budget,
+      serialized,
+    };
+    const timeout = window.setTimeout(() => {
+      void flushPendingBudget();
     }, 1000);
     return () => window.clearTimeout(timeout);
-  }, [customBudget, itinerary.id, serverMode]);
+  }, [customBudget, itinerary.id, serverMode, flushPendingBudget]);
+
+  // Leaving the Budget tab, hiding the app or closing the page saves a waiting
+  // edit straight away instead of dropping it with the autosave timer.
+  useEffect(() => {
+    mountedRef.current = true;
+    const flush = () => {
+      void flushPendingBudget();
+    };
+    const flushWhenHidden = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', flushWhenHidden);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', flushWhenHidden);
+      mountedRef.current = false;
+      flush();
+    };
+  }, [flushPendingBudget]);
 
   const updateRange = (category: BudgetCategoryKey, type: 'min' | 'max', value: string) => {
     const numValue = parseInt(value) || 0;

@@ -80,8 +80,9 @@ function mockSavedBudget(budget = productionShapedBudgetFixture()) {
 }
 
 async function renderLoadedBudget() {
-  render(<Budget itinerary={itinerary} />);
+  const view = render(<Budget itinerary={itinerary} />);
   await waitFor(() => expect(screen.queryByText('Loading budget…')).not.toBeInTheDocument());
+  return view;
 }
 
 describe('Budget UI source of truth', () => {
@@ -300,6 +301,69 @@ describe('Budget UI source of truth', () => {
       }));
       expect(screen.getByRole('button', { name: /Budget details/i })).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByText('Budget saved to your trip.')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('leaving before autosave', () => {
+    const editedFlights = {
+      tripId: itinerary.id,
+      mode: 'server',
+      budget: expect.objectContaining({ flights: expect.objectContaining({ max: 2500 }) }),
+    };
+
+    beforeEach(() => {
+      useMediaQuery.mockReturnValue(true);
+      mockSavedBudget();
+      saveTripBudget.mockImplementation(async ({ budget }: { budget: ReturnType<typeof productionShapedBudgetFixture> }) => ({
+        ok: true,
+        budget,
+        source: 'server',
+        updatedAt: '2026-08-19T00:00:01.000Z',
+        conflict: false,
+      }));
+    });
+
+    async function editFlightsMaximum() {
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: /Edit budget/i }));
+      const maximum = screen.getByRole('textbox', { name: 'Flights maximum' });
+      await user.clear(maximum);
+      await user.type(maximum, '2500');
+    }
+
+    it('saves the edit straight away when the page closes inside the autosave delay', async () => {
+      const { unmount } = await renderLoadedBudget();
+      await editFlightsMaximum();
+      expect(saveTripBudget).not.toHaveBeenCalled();
+
+      unmount();
+
+      expect(saveTripBudget).toHaveBeenCalledTimes(1);
+      expect(saveTripBudget).toHaveBeenCalledWith(editedFlights);
+    });
+
+    it('saves the edit when the app is hidden, and not again on leaving', async () => {
+      const { unmount } = await renderLoadedBudget();
+      await editFlightsMaximum();
+      expect(saveTripBudget).not.toHaveBeenCalled();
+
+      window.dispatchEvent(new Event('pagehide'));
+      expect(saveTripBudget).toHaveBeenCalledTimes(1);
+      expect(saveTripBudget).toHaveBeenCalledWith(editedFlights);
+
+      unmount();
+      expect(saveTripBudget).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not save again on leaving once autosave has run', async () => {
+      const { unmount } = await renderLoadedBudget();
+      await editFlightsMaximum();
+      await waitFor(() => expect(saveTripBudget).toHaveBeenCalledTimes(1), { timeout: 2500 });
+
+      unmount();
+
+      expect(saveTripBudget).toHaveBeenCalledTimes(1);
+      expect(saveTripBudget).toHaveBeenCalledWith(editedFlights);
     });
   });
 });
