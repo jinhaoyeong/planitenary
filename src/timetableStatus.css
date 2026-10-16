@@ -158,10 +158,11 @@ button.tt-status-row:hover .tt-status-row-go { transform: translateX(2px); color
   .tt-status-board { padding: 14px 16px; gap: 4px; }
   .tt-status-headline { font-size: 21px; }
   .tt-status-headline.is-count { font-size: 32px; }
-  .tt-status-body { padding: 4px 4px 10px; gap: 8px; }
+  /* Rows sit 4px in on every side, and their text 16px in, level with the board. */
+  .tt-status-body { padding: 4px; gap: 8px; }
   .tt-status-row { min-height: 46px; padding: 6px 10px 6px 12px; gap: 10px; }
   .tt-status-row-label { font-size: 14px; }
-  .tt-status-cta { margin-left: 12px; }
+  .tt-status-cta { margin: 0 0 12px 12px; }
   /* Now and Next keep the place's whole name; the time goes beneath it. */
   .tt-status-rows.is-timeline .tt-status-row { grid-template-columns: 48px minmax(0, 1fr); row-gap: 1px; padding-block: 8px; }
   .tt-status-rows.is-timeline .tt-status-row-label { white-space: normal; }

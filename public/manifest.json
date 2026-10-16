@@ -4,6 +4,7 @@
   "description": "Plan and organize your trips",
   "start_url": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#FAF7F2",
   "theme_color": "#FAF7F2",
   "icons": [

@@ -11,7 +11,7 @@
     <meta name="apple-mobile-web-app-title" content="Planitenary" />
     <meta id="theme-color" name="theme-color" content="#ffffff" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <title>Planitenary — your trip, as a timetable</title>
     <script>
       (function () {
@@ -31,10 +31,21 @@
           if (statusBarMeta) statusBarMeta.setAttribute('content', theme === 'dark' ? 'black-translucent' : 'default');
         } catch (e) {}
       })();
+      // Safari in a browser tab ignores user-scalable=no, so its pinch gesture
+      // is stopped here. Touch screens only: a Mac trackpad keeps its zoom.
+      if (navigator.maxTouchPoints > 0) {
+        document.addEventListener('gesturestart', function (event) { event.preventDefault(); });
+      }
     </script>
   </head>
   <body>
     <div id="root"></div>
+    <!-- A browser tab cannot lock its orientation, so a phone turned sideways is asked to turn back. -->
+    <div class="tt-rotate-notice" role="status">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>
+      <strong>Turn your phone upright</strong>
+      <span>Planitenary is laid out for portrait.</span>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

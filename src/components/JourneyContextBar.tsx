@@ -86,8 +86,8 @@ export function JourneyContextBar({ itinerary }: JourneyContextBarProps) {
         </div>
         <dl className="tt-masthead-facts">
           <div><dt>Runs</dt><dd>{dateRange}</dd></div>
-          <div><dt>Days</dt><dd>{dayCount || '—'}</dd></div>
-          <div><dt>Stops</dt><dd>{routeStops.length}</dd></div>
+          <div><dt>{dayCount === 1 ? 'Day' : 'Days'}</dt><dd>{dayCount || '—'}</dd></div>
+          <div><dt>{routeStops.length === 1 ? 'Stop' : 'Stops'}</dt><dd>{routeStops.length}</dd></div>
         </dl>
       </div>
 

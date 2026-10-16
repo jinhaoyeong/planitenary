@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, DollarSign, Edit2, Save, Plus, X, Wallet, Receipt, ChevronDown } from 'lucide-react';
 import type { Itinerary } from '../data';
@@ -82,6 +83,187 @@ const createDefaultBudget = (
   expenses: []
 });
 
+/**
+ * Two clicks or taps on the same figure inside this window open it in place.
+ * Timed here rather than left to `dblclick`, which some phone browsers never send.
+ */
+const DOUBLE_TAP_MS = 400;
+
+/**
+ * "Number of nights" holds a count, not money. It is stored as "5 Nights",
+ * which `parseBudgetItemCost` leaves out of the totals.
+ */
+const isNightCount = (item: BudgetItem) => /nights/i.test(item.cost) || /^number of nights$/i.test(item.label.trim());
+const nightCount = (cost: string): number | null => {
+  const match = cost.match(/\d+/);
+  return match ? Number(match[0]) : null;
+};
+
+/** Whole units only, as the ranges have always been typed. Spaces and commas are dropped. */
+const readAmountInput = (value: string): string | null => {
+  const digits = value.replace(/[\s,]/g, '');
+  return /^\d*$/.test(digits) ? digits : null;
+};
+
+type AmountInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange' | 'type'> & {
+  /** The stored figure in the wallet's currency; null while it is still a placeholder. */
+  amount: number | null;
+  onAmountChange: (value: string) => void;
+};
+
+/**
+ * An amount field that keeps what was typed while it has focus. The budget is
+ * stored in MYR, so the figure read back after converting can land a unit away
+ * from what was typed; reading it back mid-word would rewrite the field under
+ * the cursor.
+ */
+const AmountInput = ({ amount, onAmountChange, onFocus, onBlur, ...props }: AmountInputProps) => {
+  const shown = amount === null ? '' : String(amount);
+  const [draft, setDraft] = React.useState(shown);
+  const focusedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (!focusedRef.current) setDraft(shown);
+  }, [shown]);
+
+  return (
+    <input
+      {...props}
+      type="text"
+      inputMode="numeric"
+      value={draft}
+      onFocus={(event) => {
+        focusedRef.current = true;
+        event.currentTarget.select();
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        focusedRef.current = false;
+        setDraft(shown);
+        onBlur?.(event);
+      }}
+      onChange={(event) => {
+        const next = readAmountInput(event.target.value);
+        if (next === null) return;
+        setDraft(next);
+        onAmountChange(next);
+      }}
+    />
+  );
+};
+
+/**
+ * One item's figure, opened in place by a double tap. Enter or leaving the
+ * field keeps it; Escape puts it back.
+ */
+const InlineItemAmount = ({ amount, label, onCommit, onClose }: {
+  amount: number | null;
+  label: string;
+  onCommit: (value: string) => void;
+  onClose: () => void;
+}) => {
+  const initial = amount === null ? '' : String(amount);
+  const [draft, setDraft] = React.useState(initial);
+  const cancelledRef = React.useRef(false);
+
+  return (
+    <input
+      autoFocus
+      type="text"
+      inputMode="numeric"
+      enterKeyHint="done"
+      value={draft}
+      placeholder="0"
+      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => {
+        const next = readAmountInput(event.target.value);
+        if (next !== null) setDraft(next);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') cancelledRef.current = true;
+        if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur();
+      }}
+      onBlur={() => {
+        if (!cancelledRef.current && draft !== initial) onCommit(draft);
+        onClose();
+      }}
+      className="editorial-input is-compact tt-budget-inline-input"
+      aria-label={label}
+    />
+  );
+};
+
+/** A category's range, opened in place by a double tap. Leaving both fields keeps it. */
+const InlineRange = ({ min, max, title, currencySymbol, onCommit, onClose }: {
+  min: number;
+  max: number;
+  title: string;
+  currencySymbol: string;
+  onCommit: (range: { min: string; max: string }) => void;
+  onClose: () => void;
+}) => {
+  const [draft, setDraft] = React.useState({ min: String(min), max: String(max) });
+  const cancelledRef = React.useRef(false);
+  const maxRef = React.useRef<HTMLInputElement>(null);
+
+  const change = (field: 'min' | 'max', value: string) => {
+    const next = readAmountInput(value);
+    if (next !== null) setDraft((previous) => ({ ...previous, [field]: next }));
+  };
+
+  return (
+    <div
+      className="tt-budget-range-edit"
+      onBlur={(event) => {
+        // Moving between the two fields is still editing.
+        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+        if (!cancelledRef.current) onCommit(draft);
+        onClose();
+      }}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          cancelledRef.current = true;
+          (event.target as HTMLElement).blur();
+        }
+      }}
+    >
+      <span>Range ({currencySymbol})</span>
+      <input
+        autoFocus
+        type="text"
+        inputMode="numeric"
+        enterKeyHint="next"
+        value={draft.min}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => change('min', event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') maxRef.current?.focus();
+        }}
+        className="editorial-input is-compact"
+        placeholder="Min"
+        aria-label={`${title} minimum`}
+      />
+      <input
+        ref={maxRef}
+        type="text"
+        inputMode="numeric"
+        enterKeyHint="done"
+        value={draft.max}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => change('max', event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.currentTarget.blur();
+        }}
+        className="editorial-input is-compact"
+        placeholder="Max"
+        aria-label={`${title} maximum`}
+      />
+    </div>
+  );
+};
+
+type InlineEdit = { kind: 'range' } | { kind: 'item'; id: string };
+
 interface BudgetCardProps {
   title: string;
   range: string;
@@ -90,9 +272,28 @@ interface BudgetCardProps {
   /** The category's share of the whole trip, from the middle of each range. */
   share: number;
   details?: BudgetItem[];
-  min?: number;
-  max?: number;
-  parseCost?: (cost: string) => number;
+  /** The saved range in the wallet's currency. */
+  min: number;
+  max: number;
+  isEditing: boolean;
+  /** Double tap to edit in place; off while the saved budget is still loading. */
+  canEditInPlace: boolean;
+  onUpdateRange: (type: 'min' | 'max', value: string) => void;
+  onAddItem: (category: BudgetCategoryKey) => void;
+  onUpdateItem: (id: string, field: 'label' | 'cost', value: string) => void;
+  /** Sets an item's figure from what was typed; an empty value goes back to "Add estimate". */
+  onUpdateItemAmount: (id: string, value: string) => void;
+  onDeleteItem: (id: string) => void;
+  categoryKey: BudgetCategoryKey;
+  currencySymbol: string;
+  getDisplayItemCost: (item: BudgetItem) => string;
+  getItemAmount: (item: BudgetItem) => number | null;
+  getItemUnit: (item: BudgetItem) => string;
+  isCompact: boolean;
+  isExpanded: boolean;
+  onToggle: () => void;
+  onExpand: () => void;
+  onCollapse: () => void;
 }
 
 const BudgetCard = ({
@@ -102,74 +303,84 @@ const BudgetCard = ({
   icon: Icon,
   share,
   details,
+  min,
+  max,
   isEditing,
+  canEditInPlace,
   onUpdateRange,
   onAddItem,
   onUpdateItem,
+  onUpdateItemAmount,
   onDeleteItem,
   categoryKey,
   currencySymbol,
   getDisplayItemCost,
-  min,
-  max,
-  parseCost,
+  getItemAmount,
+  getItemUnit,
   isCompact,
   isExpanded,
   onToggle,
-}: BudgetCardProps & {
-  isEditing: boolean;
-  onUpdateRange: (type: 'min' | 'max', value: string) => void;
-  onAddItem: (category: BudgetCategoryKey) => void;
-  onUpdateItem: (id: string, field: 'label' | 'cost', value: string) => void;
-  onDeleteItem: (id: string) => void;
-  categoryKey: BudgetCategoryKey;
-  currencySymbol: string;
-  getDisplayItemCost: (item: BudgetItem) => string;
-  min?: number;
-  max?: number;
-  parseCost?: (cost: string) => number;
-  isCompact: boolean;
-  isExpanded: boolean;
-  onToggle: () => void;
-}) => {
+  onExpand,
+  onCollapse,
+}: BudgetCardProps) => {
   const detailsId = React.useId();
-  const [minInput, setMinInput] = React.useState(min?.toString() ?? '');
-  const [maxInput, setMaxInput] = React.useState(max?.toString() ?? '');
+  const [openInPlace, setOpenInPlace] = React.useState<InlineEdit | null>(null);
+  // The Edit budget form already shows every field, so nothing opens in place beside it.
+  const canTapToEdit = canEditInPlace && !isEditing;
+  const inPlace = canTapToEdit ? openInPlace : null;
+  const lastTapRef = React.useRef<{ key: string; at: number } | null>(null);
 
-  React.useEffect(() => {
-    if (!isEditing) return;
-    setMinInput(min?.toString() ?? '');
-  }, [min, isEditing]);
-
-  React.useEffect(() => {
-    if (!isEditing) return;
-    setMaxInput(max?.toString() ?? '');
-  }, [max, isEditing]);
-
-  const handleRangeChange = (type: 'min' | 'max', value: string) => {
-    if (!/^\d*$/.test(value)) return;
-    if (type === 'min') {
-      setMinInput(value);
-      onUpdateRange('min', value);
-      return;
+  const isSecondTap = (key: string, event: React.MouseEvent) => {
+    const at = event.timeStamp;
+    const last = lastTapRef.current;
+    if (last?.key === key && at - last.at < DOUBLE_TAP_MS) {
+      lastTapRef.current = null;
+      return true;
     }
-    setMaxInput(value);
-    onUpdateRange('max', value);
+    lastTapRef.current = { key, at };
+    return false;
   };
 
-  const handleRangeBlur = (type: 'min' | 'max') => {
-    if (type === 'min') {
-      if (minInput.trim() === '') {
-        onUpdateRange('min', '0');
-        setMinInput('0');
-      }
-      return;
-    }
-    if (maxInput.trim() === '') {
-      onUpdateRange('max', '0');
-      setMaxInput('0');
-    }
+  // Rendered inside the tap itself, so a phone raises its keyboard for the new field.
+  const openField = (target: InlineEdit) => {
+    flushSync(() => {
+      if (isCompact) onExpand();
+      setOpenInPlace(target);
+    });
   };
+
+  const collapseTimerRef = React.useRef<number | undefined>(undefined);
+  React.useEffect(() => () => window.clearTimeout(collapseTimerRef.current), []);
+
+  const tapRange = (event: React.MouseEvent) => {
+    if (!canTapToEdit) return;
+    const secondTap = isSecondTap('range', event);
+    if (isCompact) {
+      // On a phone the range sits in the category's toggle. Closing an open
+      // category at once would shift the page under the second tap, so a tap
+      // there waits out the double-tap window first.
+      window.clearTimeout(collapseTimerRef.current);
+      if (secondTap || isExpanded) event.stopPropagation();
+      if (!secondTap && isExpanded) collapseTimerRef.current = window.setTimeout(onCollapse, DOUBLE_TAP_MS);
+    }
+    if (secondTap) openField({ kind: 'range' });
+  };
+
+  const tapItem = (id: string, event: React.MouseEvent) => {
+    if (!canTapToEdit || !isSecondTap(`item:${id}`, event)) return;
+    openField({ kind: 'item', id });
+  };
+
+  const commitRange = (next: { min: string; max: string }) => {
+    let nextMin = Number(next.min || 0);
+    let nextMax = Number(next.max || 0);
+    if (nextMin > nextMax) [nextMin, nextMax] = [nextMax, nextMin];
+    if (nextMin !== min) onUpdateRange('min', String(nextMin));
+    if (nextMax !== max) onUpdateRange('max', String(nextMax));
+  };
+
+  const closeInPlace = () => setOpenInPlace(null);
+  const tapHint = isCompact ? 'Double-tap to edit' : 'Double-click to edit';
 
   return (
     <article className={clsx('tt-budget-card', isCompact && 'is-compact', isExpanded && 'is-expanded')}>
@@ -180,7 +391,9 @@ const BudgetCard = ({
             <span className="tt-budget-category-label">
               <span className="tt-budget-category-line">
                 <span className="tt-budget-category-name">{title}</span>
-                <span className="tt-budget-category-range">{range}</span>
+                <span className={clsx('tt-budget-category-range', canTapToEdit && 'is-editable')} onClick={tapRange}>
+                  {range}
+                </span>
               </span>
               <span className="tt-budget-bar" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
               <span className="sr-only">, about {share}% of the trip</span>
@@ -201,32 +414,39 @@ const BudgetCard = ({
         {isEditing ? (
           <div className="tt-budget-range-edit">
             <span>Range ({currencySymbol})</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={minInput}
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => handleRangeChange('min', e.target.value)}
-              onBlur={() => handleRangeBlur('min')}
+            <AmountInput
+              amount={min}
+              onAmountChange={(value) => onUpdateRange('min', value)}
               className="editorial-input is-compact"
               placeholder="Min"
               aria-label={`${title} minimum`}
             />
-            <input
-              type="text"
-              inputMode="numeric"
-              value={maxInput}
-              onFocus={(e) => e.currentTarget.select()}
-              onChange={(e) => handleRangeChange('max', e.target.value)}
-              onBlur={() => handleRangeBlur('max')}
+            <AmountInput
+              amount={max}
+              onAmountChange={(value) => onUpdateRange('max', value)}
               className="editorial-input is-compact"
               placeholder="Max"
               aria-label={`${title} maximum`}
             />
           </div>
+        ) : inPlace?.kind === 'range' ? (
+          <InlineRange
+            min={min}
+            max={max}
+            title={title}
+            currencySymbol={currencySymbol}
+            onCommit={commitRange}
+            onClose={closeInPlace}
+          />
         ) : !isCompact && (
           <>
-            <div className="tt-budget-range">{range}</div>
+            <div
+              className={clsx('tt-budget-range', canTapToEdit && 'is-editable')}
+              onClick={tapRange}
+              title={canTapToEdit ? tapHint : undefined}
+            >
+              {range}
+            </div>
             <div className="tt-budget-bar" aria-hidden="true"><span style={{ width: `${share}%` }} /></div>
           </>
         )}
@@ -234,7 +454,11 @@ const BudgetCard = ({
         <p className="tt-budget-note">{description}</p>
 
         <div className="tt-budget-items">
-          <h4>{details?.length ? 'Estimated costs' : 'No item estimates yet'}</h4>
+          <h4>
+            {details?.length ? 'Estimated costs' : 'No item estimates yet'}
+            {/* Edit budget is the way in for a keyboard or a screen reader. */}
+            {canTapToEdit && Boolean(details?.length) && <small aria-hidden="true">{tapHint}</small>}
+          </h4>
           {details && details.map((detail, idx) => (
             isEditing && detail.id ? (
               <div key={detail.id} className="tt-budget-item-edit">
@@ -245,13 +469,12 @@ const BudgetCard = ({
                   placeholder="Item"
                   aria-label={`${title} item ${idx + 1} name`}
                 />
-                <input
-                  type="number"
-                  value={parseCost?.(detail.cost) || 0}
-                  onChange={(e) => onUpdateItem(detail.id!, 'cost', `${currencySymbol} ${e.target.value}`)}
+                <AmountInput
+                  amount={getItemAmount(detail)}
+                  onAmountChange={(value) => onUpdateItemAmount(detail.id!, value)}
                   className="editorial-input is-compact"
                   style={{ textAlign: 'right' }}
-                  placeholder={currencySymbol}
+                  placeholder={getItemUnit(detail)}
                   aria-label={`${title} item ${idx + 1} cost`}
                 />
                 <button type="button" onClick={() => onDeleteItem(detail.id!)} aria-label={`Remove ${detail.label}`}>
@@ -259,9 +482,23 @@ const BudgetCard = ({
                 </button>
               </div>
             ) : (
-              <div key={idx} className="tt-budget-item">
+              <div
+                key={detail.id || idx}
+                className={clsx('tt-budget-item', canTapToEdit && detail.id && 'is-editable')}
+                onClick={detail.id ? (event) => tapItem(detail.id, event) : undefined}
+                title={canTapToEdit && detail.id ? tapHint : undefined}
+              >
                 <span>{detail.label}</span>
-                <span>{getDisplayItemCost(detail)}</span>
+                <span>
+                  {inPlace?.kind === 'item' && inPlace.id === detail.id ? (
+                    <InlineItemAmount
+                      amount={getItemAmount(detail)}
+                      label={`${detail.label}, in ${getItemUnit(detail)}`}
+                      onCommit={(value) => onUpdateItemAmount(detail.id, value)}
+                      onClose={closeInPlace}
+                    />
+                  ) : getDisplayItemCost(detail)}
+                </span>
               </div>
             )
           ))}
@@ -506,10 +743,17 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     };
   }, [flushPendingBudget]);
 
+  // A figure typed in the wallet's currency, kept to the cent in the MYR the
+  // document stores, so it reads back as typed even from a currency like yen.
+  const toStoredAmount = (amount: number) => toBase(amount * 100) / 100;
+
+  // The one way an item's cost is written. `parseBudgetItemCost` only counts
+  // an explicit RM amount, so a figure saved as "€ 45" would total as nothing.
+  const storedItemCost = (amount: number) => `RM ${toStoredAmount(amount)}`;
+
   const updateRange = (category: BudgetCategoryKey, type: 'min' | 'max', value: string) => {
     const numValue = parseInt(value) || 0;
-    // Convert from selected currency back to MYR for storage
-    const valueInMYR = Math.round(toBase(numValue));
+    const valueInMYR = toStoredAmount(numValue);
     setCustomBudget(prev => ({
       ...prev,
       [category]: {
@@ -524,11 +768,19 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
       ...prev,
       [category]: {
         ...prev[category],
-        items: prev[category].items.map(item => 
+        items: prev[category].items.map(item =>
           item.id === id ? { ...item, [field]: value } : item
         )
       }
     }));
+  };
+
+  const updateItemAmount = (category: BudgetCategoryKey, id: string, value: string) => {
+    const item = customBudget[category].items.find((entry) => entry.id === id);
+    const cost = value === ''
+      ? 'Add estimate'
+      : item && isNightCount(item) ? `${Number(value)} Nights` : storedItemCost(Number(value));
+    updateCustomItem(category, id, 'cost', cost);
   };
 
   const [showAddExpenseModal, setShowAddExpenseModal] = React.useState(false);
@@ -595,11 +847,8 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
 
   const confirmAddCategoryItem = () => {
     if (!addItemCategory || !draftItem.label.trim()) return;
-    const formattedCost = draftItem.cost.trim()
-      ? draftItem.cost.trim().startsWith(currencySymbol)
-        ? draftItem.cost.trim()
-        : `${currencySymbol} ${draftItem.cost.trim()}`
-      : `${currencySymbol} 0`;
+    const typedAmount = parseFloat(draftItem.cost.replace(/[^\d.]/g, ''));
+    const formattedCost = Number.isFinite(typedAmount) ? storedItemCost(typedAmount) : 'Add estimate';
 
     setCustomBudget(prev => ({
       ...prev,
@@ -622,12 +871,13 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     if (!/\d/.test(cost)) return cost || 'Add estimate';
     const costValue = parseBudgetItemCost(cost);
     // Budget items are stored in MYR format, so we convert to selected currency
-    const convertedValue = convert(costValue, 'MYR');
+    const convertedValue = Math.round(convert(costValue, 'MYR'));
     if (cost.includes('/ pax')) {
       return `${currencySymbol} ${convertedValue.toLocaleString()} / pax`;
     }
-    if (cost.includes('Nights')) {
-      return `${cost.replace('RM ', '').replace('RM', '')} Nights`;
+    if (/nights/i.test(cost)) {
+      const nights = nightCount(cost);
+      return `${nights} ${nights === 1 ? 'Night' : 'Nights'}`;
     }
     return `${currencySymbol} ${convertedValue.toLocaleString()}`;
   };
@@ -636,6 +886,15 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
   const getDisplayItemCost = (item: BudgetItem): string => {
     return getDisplayCost(item.cost);
   };
+
+  // The figure an item shows, as a number to edit; null while it is still "Add estimate".
+  const getItemAmount = (item: BudgetItem): number | null => {
+    if (!/\d/.test(item.cost)) return null;
+    return isNightCount(item) ? nightCount(item.cost) : Math.round(convert(parseBudgetItemCost(item.cost), 'MYR'));
+  };
+
+  // What an item's figure counts: money in the wallet's currency, or nights.
+  const getItemUnit = (item: BudgetItem) => (isNightCount(item) ? 'nights' : currencySymbol);
 
   const getCategoryRange = (category: BudgetCategoryKey, fallbackMin: number, fallbackMax: number): BudgetRange => {
     const categoryData = customBudget[category];
@@ -865,19 +1124,24 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
                 share={shareOf(range)}
                 details={getCategoryItems(key)}
                 isEditing={isEditing}
+                canEditInPlace={!budgetLoading}
                 isCompact={isCompact}
                 isExpanded={expandedCategory === key}
                 onToggle={() => setExpandedCategory(expandedCategory === key ? null : key)}
+                onExpand={() => setExpandedCategory(key)}
+                onCollapse={() => setExpandedCategory((current) => (current === key ? null : current))}
                 onUpdateRange={(type, value) => updateRange(key, type, value)}
                 onAddItem={openAddItemModal}
                 onUpdateItem={(id, field, value) => updateCustomItem(key, id, field, value)}
+                onUpdateItemAmount={(id, value) => updateItemAmount(key, id, value)}
                 onDeleteItem={(id) => deleteCustomItem(key, id)}
                 categoryKey={key}
                 currencySymbol={currencySymbol}
                 getDisplayItemCost={getDisplayItemCost}
+                getItemAmount={getItemAmount}
+                getItemUnit={getItemUnit}
                 min={Math.round(convert(customBudget[key].min, 'MYR'))}
                 max={Math.round(convert(customBudget[key].max, 'MYR'))}
-                parseCost={parseBudgetItemCost}
               />
             ))}
           </div>

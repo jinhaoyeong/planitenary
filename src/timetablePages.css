@@ -78,10 +78,31 @@
 .tt-budget-range-edit input { font-family: var(--tt-mono) !important; text-align: center; }
 
 .tt-budget-items { display: grid; gap: 6px; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--tt-hair); }
-.tt-budget-items h4 { color: var(--tt-muted); font-size: 12px; font-weight: 400; }
+.tt-budget-items h4 { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--tt-muted); font-size: 12px; font-weight: 400; }
+.tt-budget-items h4 small { font-size: 11px; opacity: 0.75; }
 .tt-budget-item { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
 .tt-budget-item span:first-child { color: var(--tt-ink); overflow-wrap: anywhere; }
 .tt-budget-item span:last-child { flex-shrink: 0; color: var(--tt-ink); font-family: var(--tt-mono); font-size: 12px; }
+
+/* Figures that open in place on a double tap or double click. The row's hit
+   area reaches into the gap around it without moving anything. */
+.tt-budget-item.is-editable,
+.tt-budget-range.is-editable,
+.tt-budget-category-range.is-editable { cursor: pointer; -webkit-user-select: none; user-select: none; }
+.tt-budget-item.is-editable { margin-block: -3px; padding-block: 3px; }
+@media (hover: hover) {
+  .tt-budget-item.is-editable:hover > span:last-child,
+  .tt-budget-range.is-editable:hover { text-decoration: underline dotted; text-decoration-color: var(--tt-muted); text-underline-offset: 4px; }
+}
+.tt-budget-item .tt-budget-inline-input {
+  width: 8em;
+  min-height: 0;
+  margin-block: -4px;
+  padding: 3px 8px !important;
+  font-family: var(--tt-mono) !important;
+  font-size: 12px !important;
+  text-align: right;
+}
 .tt-budget-item-edit { display: grid; grid-template-columns: minmax(0, 1fr) 84px 30px; gap: 4px; align-items: center; }
 .tt-budget-item-edit button { display: grid; place-items: center; height: 30px; color: var(--tt-alert); }
 .tt-budget-item-edit button svg { width: 15px; height: 15px; }

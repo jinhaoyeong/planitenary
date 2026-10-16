@@ -41,6 +41,40 @@
   .tt-topbar .tt-brand > span { display: none; }
 }
 
+/* ---------- Portrait only ---------- */
+
+/* The installed apps are locked upright; a browser tab cannot be, so a phone
+   held sideways gets this notice over the app. The aspect ratio keeps it away
+   from a portrait screen that the keyboard has made short. */
+.tt-rotate-notice { display: none; }
+
+@media (orientation: landscape) and (max-height: 500px) and (min-aspect-ratio: 13/9) and (pointer: coarse) {
+  .tt-rotate-notice {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 24px;
+    background: var(--tt-paper);
+    color: var(--tt-muted);
+    font-family: var(--tt-font);
+    font-size: 14px;
+    text-align: center;
+  }
+  .tt-rotate-notice svg { width: 32px; height: 32px; margin-bottom: 8px; color: var(--tt-accent); animation: tt-rotate-upright 1.8s ease-in-out infinite; }
+  .tt-rotate-notice strong { color: var(--tt-ink); font-size: 17px; font-weight: 600; }
+  body { overflow: hidden; }
+}
+
+@keyframes tt-rotate-upright {
+  0%, 30% { transform: rotate(-90deg); }
+  60%, 100% { transform: rotate(0deg); }
+}
+
 /* ---------- Section header (PageHeader) ---------- */
 
 @media (max-width: 640px) {
@@ -138,6 +172,12 @@
 /* ---------- Itinerary: the timetable ---------- */
 
 @media (max-width: 640px) {
+  /* One 20px step between the blocks of the overview, the same step the page
+     opens with under the route card. The shell's 40px utility spacing doubled
+     it above the timetable. */
+  .tt-itinerary-shell:not(.tt-editing-overview) > * { margin-block: 0; }
+  .tt-itinerary-shell:not(.tt-editing-overview) > * + * { margin-top: 20px; }
+
   .journey-itinerary-overview.tt-timetable { gap: 12px; }
 
   .tt-timetable-head h2 { font-size: 17px; }
@@ -314,6 +354,8 @@
   .tt-budget-card.is-compact .tt-budget-item-edit { grid-template-columns: minmax(0, 1fr) 80px 44px; }
   .tt-budget-card.is-compact .tt-budget-item-edit button, .tt-budget-card.is-compact .tt-budget-add { min-height: 44px; }
   .tt-budget-card.is-compact .editorial-input { min-height: 44px; font-size: 16px !important; }
+  /* Big enough to type into without the row it opens in jumping far. */
+  .tt-budget-card.is-compact .tt-budget-item .tt-budget-inline-input { width: 8.5em; min-height: 36px; margin-block: -2px; }
   .tt-expense-rate { padding: 0 16px; border-bottom: 1px solid var(--tt-hair); }
   .tt-expense-rate summary { display: list-item; padding: 14px 0; color: var(--tt-muted); font-size: 13px; cursor: pointer; }
   .tt-expense-rate .tt-currency-rate { display: grid; gap: 4px; padding-bottom: 14px; }
