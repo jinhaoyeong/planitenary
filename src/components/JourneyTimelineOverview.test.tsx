@@ -33,6 +33,18 @@ const trip = (): Itinerary => ({
 });
 
 describe('JourneyTimelineOverview', () => {
+  it('keeps each weekday with its calendar date and trip day', () => {
+    const itinerary = trip();
+    itinerary.tripProfile = { ...createEmptyProfile(), startDate: '2026-08-12', endDate: '2026-08-16', dayCount: 5 };
+    const { container } = render(<JourneyTimelineOverview itinerary={itinerary} onSelectDay={vi.fn()} />);
+
+    const dates = container.querySelectorAll('.tt-stop-date');
+    expect(dates[0]).toHaveTextContent('Aug 12WedDay 1');
+    expect(dates[1]).toHaveTextContent('Aug 13ThuDay 2');
+    expect(dates[0].querySelector('time')).toHaveAttribute('datetime', '2026-08-12');
+    expect(dates[0].querySelector('time')).toHaveAccessibleName('Wednesday, August 12, 2026');
+  });
+
   it('uses the saved city-stay plan when legacy days have no base city', () => {
     const onSelectDay = vi.fn();
     render(<JourneyTimelineOverview itinerary={trip()} onSelectDay={onSelectDay} />);

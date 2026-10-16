@@ -280,7 +280,7 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
       </div>
 
       {/* Controls */}
-      <div className="tt-panel tt-checklist-controls">
+      <div className={clsx('tt-panel tt-checklist-controls', newItemText.trim() && 'is-composing')}>
         <div className="tt-checklist-controls-row">
           {/* Filters */}
           <div className="space-y-2">
@@ -312,11 +312,13 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
                  placeholder="Add new checklist item..."
                  className="editorial-input flex-1 min-w-0"
                />
-               <div className="flex gap-2">
+               {/* On a phone the category and Add appear once there is something to add. */}
+               <div className="flex gap-2 tt-checklist-add-extra">
                  <select
                    value={newItemCategory}
                    onChange={(e) => setNewItemCategory(e.target.value as Category)}
                    className="editorial-input flex-1 sm:flex-none"
+                   aria-label="Category for the new item"
                  >
                    <option value="Packing">Packing</option>
                    <option value="Pre-trip">Pre-trip</option>
@@ -330,11 +332,14 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
           </div>
         </div>
         
-        <div className="tt-checklist-reset">
-           <button type="button" onClick={resetProgress} className="tt-button is-quiet is-small">
-             <RefreshCw aria-hidden="true" /> Reset to defaults
-           </button>
-        </div>
+        {/* Nothing to reset until something is ticked. */}
+        {items.some((item) => item.completed) && (
+          <div className="tt-checklist-reset">
+             <button type="button" onClick={resetProgress} className="tt-button is-quiet is-small">
+               <RefreshCw aria-hidden="true" /> Reset to defaults
+             </button>
+          </div>
+        )}
       </div>
 
       {/* Checklist Grid */}

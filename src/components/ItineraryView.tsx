@@ -32,6 +32,7 @@ import { removeActivityFromDay } from '../lib/activityMutations';
 import { activityHoursToDateAware, describeOpeningHours } from '../lib/openingHours';
 import { convertCurrency, formatCurrency, hasRate } from '../lib/currency';
 import { addDays, toIso } from '../lib/dateRange';
+import { itineraryDateLabel } from '../lib/itineraryDate';
 import { dayMoments, type PlanMoment } from '../lib/tripMoment';
 import { loadFromStorage } from '../lib/storageResilience';
 import { useNow } from '../hooks/useNow';
@@ -1643,6 +1644,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
   const currentDayIndex = getDayIndexByNumber(selectedDay);
   const currentDay = currentDayIndex >= 0 ? customItinerary.days[currentDayIndex] : null;
+  const currentDayDate = itineraryDateLabel(customItinerary, currentDayIndex);
   const currentDayCity = currentDayIndex >= 0 ? resolvedDayCity(customItinerary, currentDayIndex) : '';
   const totalDays = customItinerary.days.length;
 
@@ -2714,13 +2716,16 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
       <div className="tt-day-workspace">
       {/* A persistent day rail keeps the trip visible while arranging a day. */}
       <div ref={dayRailRef} className="journey-day-selector tt-day-rail" role="tablist" aria-label="Choose itinerary day">
-        {customItinerary.days.map((day) => (
+        {customItinerary.days.map((day, index) => {
+          const date = itineraryDateLabel(customItinerary, index);
+          return (
           <button
             key={day.day}
             onClick={() => setSelectedDay(day.day)}
             role="tab"
             aria-selected={selectedDay === day.day}
-            aria-label={`${day.date}, day ${day.day}${day.stayCity ? `, ${day.stayCity}` : ''}`}
+            aria-label={`${day.day === todayDayNumber ? 'Today, ' : ''}${date.accessibleDate ?? date.date}, day ${day.day}${day.stayCity ? `, ${day.stayCity}` : ''}`}
+            aria-current={day.day === todayDayNumber ? 'date' : undefined}
             className={clsx(
               "journey-day-selector-item tt-day-rail-item",
               selectedDay === day.day
@@ -2732,9 +2737,11 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
             style={routeLineStyle(dayStops.get(day.day) ?? 0)}
           >
             <span className="tt-rail-node" aria-hidden="true" />
-            <div className="journey-day-selector-date">
-              {day.day === todayDayNumber ? 'Today' : day.date}
-            </div>
+            <time className="journey-day-selector-date" dateTime={date.iso}>
+              {day.day === todayDayNumber
+                ? `Today${date.weekday ? ` · ${date.weekday}` : ''}`
+                : date.weekday ? `${date.weekday}, ${date.date}` : date.date}
+            </time>
             <div className="journey-day-selector-number">
               <span>Day</span>{' '}<strong>{day.day}</strong>
             </div>
@@ -2742,7 +2749,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               {day.stayCity}
             </div>
           </button>
-        ))}
+          );
+        })}
       </div>
 
       {/* Day Details — swipe left/right to change day on mobile */}
@@ -2765,7 +2773,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               <div className="tt-day-heading-meta">
                 <span className="tt-roundel">{(dayStops.get(currentDay.day) ?? 0) + 1}</span>
                 <span>Day {currentDay.day}</span>
-                <span>{currentDay.date}</span>
+                <time dateTime={currentDayDate.iso} aria-label={currentDayDate.accessibleDate}>
+                  {currentDayDate.fullWeekday ? `${currentDayDate.fullWeekday}, ${currentDayDate.date}` : currentDayDate.date}
+                </time>
                 <span>{currentDay.activities.length} {currentDay.activities.length === 1 ? 'plan' : 'plans'}</span>
                 {currentDay.day === todayDayNumber && <span className="tt-today-pill">Today</span>}
               </div>

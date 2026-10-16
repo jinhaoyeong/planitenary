@@ -63,13 +63,15 @@
   background: var(--tt-sheet);
 }
 .tt-budget-card-head { display: flex; align-items: center; gap: 10px; }
+.tt-budget-card-details { display: flex; flex: 1; flex-direction: column; gap: 10px; min-width: 0; }
+.tt-budget-card-details[hidden], .tt-budget-summary-details[hidden] { display: none; }
 .tt-budget-card-icon { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: var(--tt-radius-sm); background: var(--tt-accent-soft); color: var(--tt-accent); }
 .tt-budget-card-icon svg { width: 16px; height: 16px; }
 .tt-budget-card-head h3 { flex: 1; color: var(--tt-ink); font-size: 17px; font-weight: 600; }
 .tt-budget-share { color: var(--tt-muted); font-family: var(--tt-mono); font-size: 12px; }
-.tt-budget-range { color: var(--tt-ink); font-family: var(--tt-mono); font-size: 20px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .tt-budget-bar { height: 4px; overflow: hidden; border-radius: 999px; background: var(--tt-tint); }
-.tt-budget-bar > span { display: block; height: 100%; border-radius: 999px; background: var(--tt-accent); }
+.tt-budget-bar > span { display: block; height: 100%; min-width: 4px; border-radius: 999px; background: var(--tt-accent); transition: width 0.3s ease-out; }
+.tt-budget-range { color: var(--tt-ink); font-family: var(--tt-mono); font-size: 20px; font-weight: 600; line-height: 1.2; overflow-wrap: anywhere; }
 .tt-budget-note { color: var(--tt-muted); font-size: 13px; line-height: 1.45; }
 .tt-budget-range-edit { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .tt-budget-range-edit > span { grid-column: 1 / -1; color: var(--tt-muted); font-size: 12px; }
@@ -261,6 +263,8 @@
 
 /* Wallet currency switch, shown beside the budget tools. */
 .tt-currency { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.tt-currency-single { color: var(--tt-muted); font-size: 13px; }
+.tt-currency-single .tt-mono { color: var(--tt-ink); }
 .tt-currency-rate { display: grid; gap: 1px; color: var(--tt-muted); font-family: var(--tt-mono); font-size: 11px; }
 .tt-currency-rate .is-offline { display: inline-flex; align-items: center; gap: 4px; color: var(--tt-alert); }
 

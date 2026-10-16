@@ -103,8 +103,8 @@ export function CurrencyPairSettings() {
 }
 
 /** Budget page: compact home/trip display toggle with quiet rate text. */
-export function BudgetCurrencyToggle() {
-  const { currency, setCurrency, homeCurrency, tripCurrency, rates, rateLabel, rateFreshness } = useCurrency();
+export function BudgetCurrencyToggle({ compact = false }: { compact?: boolean }) {
+  const { currency, setCurrency, homeCurrency, tripCurrency, rateFreshness } = useCurrency();
 
   const options: Array<{ code: Currency; role: 'Home' | 'Trip' }> =
     homeCurrency === tripCurrency
@@ -113,6 +113,13 @@ export function BudgetCurrencyToggle() {
           { code: homeCurrency, role: 'Home' },
           { code: tripCurrency, role: 'Trip' },
         ];
+
+  // With one currency there is nothing to switch, so a lone button would only look pressable.
+  if (options.length === 1) {
+    return compact ? null : (
+      <p className="tt-currency-single">Amounts in <span className="tt-mono">{homeCurrency}</span></p>
+    );
+  }
 
   return (
     <div className="tt-currency">
@@ -133,6 +140,17 @@ export function BudgetCurrencyToggle() {
           );
         })}
       </div>
+      {compact ? (
+        rateFreshness.tone === 'offline' && <span className="tt-currency-offline"><CloudOff aria-hidden="true" /> Offline rate</span>
+      ) : <BudgetExchangeRate />}
+    </div>
+  );
+}
+
+export function BudgetExchangeRate() {
+  const { rates, rateLabel, rateFreshness, homeCurrency, tripCurrency } = useCurrency();
+  if (homeCurrency === tripCurrency) return null;
+  return (
       <p className="tt-currency-rate">
         <span>{rates.isLoading ? 'Updating rate…' : rateLabel}</span>
         <span className={clsx(rateFreshness.tone === 'offline' && 'is-offline')}>
@@ -140,6 +158,5 @@ export function BudgetCurrencyToggle() {
           {rateFreshness.label}
         </span>
       </p>
-    </div>
   );
 }

@@ -1,12 +1,13 @@
 import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, DollarSign, Edit2, Save, Plus, X, Wallet, Receipt } from 'lucide-react';
+import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, DollarSign, Edit2, Save, Plus, X, Wallet, Receipt, ChevronDown } from 'lucide-react';
 import type { Itinerary } from '../data';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { clsx } from 'clsx';
 import { useCurrency } from '../contexts/CurrencyContext';
 import { useAuth } from '../contexts/AuthContext';
-import { BudgetCurrencyToggle } from './CurrencySelector';
+import { BudgetCurrencyToggle, BudgetExchangeRate } from './CurrencySelector';
+import { useMediaQuery } from '../hooks/useMediaQuery';
 import { PageHeader, Segmented } from './PageHeader';
 import { convertCurrency } from '../lib/currency';
 import { currencyMeta } from '../lib/currencyCatalog';
@@ -79,8 +80,8 @@ interface BudgetCardProps {
   range: string;
   description: string;
   icon: React.ElementType;
-  color: string;
-  percentage?: number;
+  /** The category's share of the whole trip, from the middle of each range. */
+  share: number;
   details?: BudgetItem[];
   min?: number;
   max?: number;
@@ -92,7 +93,7 @@ const BudgetCard = ({
   range,
   description,
   icon: Icon,
-  percentage,
+  share,
   details,
   isEditing,
   onUpdateRange,
@@ -104,7 +105,10 @@ const BudgetCard = ({
   getDisplayItemCost,
   min,
   max,
-  parseCost
+  parseCost,
+  isCompact,
+  isExpanded,
+  onToggle,
 }: BudgetCardProps & {
   isEditing: boolean;
   onUpdateRange: (type: 'min' | 'max', value: string) => void;
@@ -117,7 +121,11 @@ const BudgetCard = ({
   min?: number;
   max?: number;
   parseCost?: (cost: string) => number;
+  isCompact: boolean;
+  isExpanded: boolean;
+  onToggle: () => void;
 }) => {
+  const detailsId = React.useId();
   const [minInput, setMinInput] = React.useState(min?.toString() ?? '');
   const [maxInput, setMaxInput] = React.useState(max?.toString() ?? '');
 
@@ -157,94 +165,119 @@ const BudgetCard = ({
   };
 
   return (
-    <article className="tt-budget-card">
-      <header className="tt-budget-card-head">
-        <span className="tt-budget-card-icon"><Icon aria-hidden="true" /></span>
-        <h3>{title}</h3>
-        {percentage && <span className="tt-budget-share">{percentage}%</span>}
-      </header>
-
-      {isEditing ? (
-        <div className="tt-budget-range-edit">
-          <span>Range ({currencySymbol})</span>
-          <input
-            type="text"
-            inputMode="numeric"
-            value={minInput}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => handleRangeChange('min', e.target.value)}
-            onBlur={() => handleRangeBlur('min')}
-            className="editorial-input is-compact"
-            placeholder="Min"
-            aria-label={`${title} minimum`}
-          />
-          <input
-            type="text"
-            inputMode="numeric"
-            value={maxInput}
-            onFocus={(e) => e.currentTarget.select()}
-            onChange={(e) => handleRangeChange('max', e.target.value)}
-            onBlur={() => handleRangeBlur('max')}
-            className="editorial-input is-compact"
-            placeholder="Max"
-            aria-label={`${title} maximum`}
-          />
-        </div>
-      ) : (
-        <div className="tt-budget-range">{range}</div>
-      )}
-
-      {!isEditing && percentage && (
-        <div className="tt-budget-bar" aria-hidden="true"><span style={{ width: `${percentage}%` }} /></div>
-      )}
-
-      <p className="tt-budget-note">{description}</p>
-
-      <div className="tt-budget-items">
-        <h4>Estimated costs</h4>
-        {details && details.map((detail, idx) => (
-          isEditing && detail.id ? (
-            <div key={detail.id} className="tt-budget-item-edit">
-              <input
-                value={detail.label}
-                onChange={(e) => onUpdateItem(detail.id!, 'label', e.target.value)}
-                className="editorial-input is-compact"
-                placeholder="Item"
-              />
-              <input
-                type="number"
-                value={parseCost?.(detail.cost) || 0}
-                onChange={(e) => onUpdateItem(detail.id!, 'cost', `${currencySymbol} ${e.target.value}`)}
-                className="editorial-input is-compact"
-                style={{ textAlign: 'right' }}
-                placeholder={currencySymbol}
-              />
-              <button type="button" onClick={() => onDeleteItem(detail.id!)} aria-label={`Remove ${detail.label}`}>
-                <X aria-hidden="true" />
-              </button>
-            </div>
-          ) : (
-            <div key={idx} className="tt-budget-item">
-              <span>{detail.label}</span>
-              <span>{getDisplayItemCost(detail)}</span>
-            </div>
-          )
-        ))}
-
-        {isEditing && (
-          <button type="button" onClick={() => onAddItem(categoryKey)} className="tt-button is-quiet is-small tt-budget-add">
-            <Plus aria-hidden="true" /> Add item
+    <article className={clsx('tt-budget-card', isCompact && 'is-compact', isExpanded && 'is-expanded')}>
+      {isCompact ? (
+        <h3 className="tt-budget-category-heading">
+          <button type="button" className="tt-budget-category-toggle" onClick={onToggle} aria-expanded={isExpanded} aria-controls={detailsId}>
+            <span className="tt-budget-card-icon"><Icon aria-hidden="true" /></span>
+            <span className="tt-budget-category-label">
+              <span className="tt-budget-category-line">
+                <span className="tt-budget-category-name">{title}</span>
+                <span className="tt-budget-category-range">{range}</span>
+              </span>
+              <span className="tt-budget-bar" aria-hidden="true"><span style={{ width: `${share}%` }} /></span>
+              <span className="sr-only">, about {share}% of the trip</span>
+            </span>
+            <ChevronDown className="tt-budget-chevron" aria-hidden="true" />
           </button>
+        </h3>
+      ) : (
+        <header className="tt-budget-card-head">
+          <span className="tt-budget-card-icon"><Icon aria-hidden="true" /></span>
+          <h3>{title}</h3>
+          <span className="tt-budget-share" title="Share of the trip">{share}%</span>
+        </header>
+      )}
+
+      <div id={detailsId} className="tt-budget-card-details" hidden={isCompact && !isExpanded}>
+
+        {isEditing ? (
+          <div className="tt-budget-range-edit">
+            <span>Range ({currencySymbol})</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={minInput}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => handleRangeChange('min', e.target.value)}
+              onBlur={() => handleRangeBlur('min')}
+              className="editorial-input is-compact"
+              placeholder="Min"
+              aria-label={`${title} minimum`}
+            />
+            <input
+              type="text"
+              inputMode="numeric"
+              value={maxInput}
+              onFocus={(e) => e.currentTarget.select()}
+              onChange={(e) => handleRangeChange('max', e.target.value)}
+              onBlur={() => handleRangeBlur('max')}
+              className="editorial-input is-compact"
+              placeholder="Max"
+              aria-label={`${title} maximum`}
+            />
+          </div>
+        ) : !isCompact && (
+          <>
+            <div className="tt-budget-range">{range}</div>
+            <div className="tt-budget-bar" aria-hidden="true"><span style={{ width: `${share}%` }} /></div>
+          </>
         )}
+
+        <p className="tt-budget-note">{description}</p>
+
+        <div className="tt-budget-items">
+          <h4>{details?.length ? 'Estimated costs' : 'No item estimates yet'}</h4>
+          {details && details.map((detail, idx) => (
+            isEditing && detail.id ? (
+              <div key={detail.id} className="tt-budget-item-edit">
+                <input
+                  value={detail.label}
+                  onChange={(e) => onUpdateItem(detail.id!, 'label', e.target.value)}
+                  className="editorial-input is-compact"
+                  placeholder="Item"
+                  aria-label={`${title} item ${idx + 1} name`}
+                />
+                <input
+                  type="number"
+                  value={parseCost?.(detail.cost) || 0}
+                  onChange={(e) => onUpdateItem(detail.id!, 'cost', `${currencySymbol} ${e.target.value}`)}
+                  className="editorial-input is-compact"
+                  style={{ textAlign: 'right' }}
+                  placeholder={currencySymbol}
+                  aria-label={`${title} item ${idx + 1} cost`}
+                />
+                <button type="button" onClick={() => onDeleteItem(detail.id!)} aria-label={`Remove ${detail.label}`}>
+                  <X aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <div key={idx} className="tt-budget-item">
+                <span>{detail.label}</span>
+                <span>{getDisplayItemCost(detail)}</span>
+              </div>
+            )
+          ))}
+
+          {isEditing && (
+            <button type="button" onClick={() => onAddItem(categoryKey)} className="tt-button is-quiet is-small tt-budget-add">
+              <Plus aria-hidden="true" /> Add item
+            </button>
+          )}
+        </div>
       </div>
     </article>
   );
 };
 
 export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
+  const isCompact = useMediaQuery('(max-width: 640px)');
+  const [expandedCategory, setExpandedCategory] = React.useState<BudgetCategoryKey | null>(null);
+  const [showSummaryDetails, setShowSummaryDetails] = React.useState(false);
+  const summaryDetailsId = React.useId();
   const { user, isDemoUser, isLocalTestUser } = useAuth();
   const [activeView, setActiveView] = React.useState<'budget' | 'expenses'>('budget');
-  const { currency, convert, toBase, rates } = useCurrency();
+  const { currency, convert, toBase, rates, homeCurrency, tripCurrency } = useCurrency();
   const currencySymbol = currencyMeta(currency).symbol;
   const tripProfile = React.useMemo(() => sanitizeTripProfile(itinerary.tripProfile), [itinerary.tripProfile]);
   const plannedDays = React.useMemo(
@@ -352,7 +385,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
         return;
       }
       if (result.kind === 'none') {
-        applyHydrated(null, serverMode ? 'No saved spending limit yet. This is a planning estimate; edit to save a budget for affordability checks.' : null);
+        applyHydrated(null, null);
         return;
       }
       if (result.kind === 'cache-fallback') {
@@ -415,9 +448,8 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
       }
       lastPersistedRef.current = JSON.stringify(saved.budget);
       setBudgetSaveError(null);
-      if (saved.conflict) {
-        setBudgetNotice('This trip already had a saved budget, so that version was kept.');
-      }
+      setBudgetSource(serverMode ? 'saved' : 'local');
+      setBudgetNotice(saved.conflict ? 'This trip already had a saved budget, so that version was kept.' : null);
       if (JSON.stringify(saved.budget) !== serialized) {
         setCustomBudget(saved.budget);
       }
@@ -538,6 +570,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
 
   // Helper to convert budget item cost to selected currency for display
   const getDisplayCost = (cost: string): string => {
+    if (!/\d/.test(cost)) return cost || 'Add estimate';
     const costValue = parseBudgetItemCost(cost);
     // Budget items are stored in MYR format, so we convert to selected currency
     const convertedValue = convert(costValue, 'MYR');
@@ -592,6 +625,12 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
   const totalMin = flightsRange.min + accommodationRange.min + transportationRange.min + foodRange.min + activitiesRange.min + miscRange.min;
   const totalMax = flightsRange.max + accommodationRange.max + transportationRange.max + foodRange.max + activitiesRange.max + miscRange.max;
 
+  const money = (value: number) => `${currencySymbol}${Math.round(value).toLocaleString()}`;
+  const totalMiddle = (totalMin + totalMax) / 2;
+  const shareOf = (range: BudgetRange) => (
+    totalMiddle > 0 ? Math.round(((range.min + range.max) / 2 / totalMiddle) * 100) : 0
+  );
+
   const spentTotal = getExpensesTotal();
   const plannedCeiling = convert(totalMax, 'MYR');
   const dailyAverage = plannedDays > 0
@@ -601,6 +640,45 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
   const budgetTierLabel = tripProfile
     ? `${tripProfile.budgetTier.replace('-', ' ').replace(/^./, (character) => character.toUpperCase())} trip`
     : 'Mid-range comfort';
+
+  const summaryFigures = (
+    <>
+      <div>
+        <dt>Daily average</dt>
+        <dd>{plannedDays > 0 ? `${currencySymbol}${dailyAverage.toLocaleString()}` : 'Add dates'}</dd>
+      </div>
+      <div>
+        <dt>Spent so far</dt>
+        <dd>{currencySymbol}{Math.round(spentTotal).toLocaleString()}</dd>
+      </div>
+      <div className={remainingBudget < 0 ? 'needs-attention' : undefined}>
+        <dt>{budgetSource === 'estimate' ? 'Left in estimate' : 'Remaining'}</dt>
+        <dd>{currencySymbol}{Math.round(remainingBudget).toLocaleString()}</dd>
+      </div>
+    </>
+  );
+  const categories: Array<{ key: BudgetCategoryKey; range: BudgetRange; icon: React.ElementType; description: string }> = [
+    { key: 'flights', range: flightsRange, icon: Plane, description: 'Add your own transport estimate and adjust it as your plans become clearer.' },
+    { key: 'accommodation', range: accommodationRange, icon: Hotel, description: 'Add lodging estimates for hotels, rentals, or any other stay.' },
+    { key: 'transportation', range: transportationRange, icon: Train, description: 'Add transfers, local transit, rides, or other transport costs.' },
+    { key: 'food', range: foodRange, icon: Utensils, description: 'Daily meals including street food, casual dining, and a few nice dinners.' },
+    { key: 'activities', range: activitiesRange, icon: Ticket, description: 'Entrance fees to parks, museums, and cultural experiences.' },
+    { key: 'misc', range: miscRange, icon: CreditCard, description: 'Souvenirs, snacks, SIM cards, and unexpected expenses.' },
+  ];
+  const editButton = (
+    <button
+      type="button"
+      onClick={() => {
+        setIsEditing(!isEditing);
+        if (!isEditing && isCompact && !expandedCategory) setExpandedCategory('flights');
+      }}
+      disabled={budgetLoading}
+      className={clsx('tt-button', isEditing && 'is-primary')}
+    >
+      {isEditing ? <Save aria-hidden="true" /> : <Edit2 aria-hidden="true" />}
+      {isEditing ? 'Done' : 'Edit budget'}
+    </button>
+  );
 
   return (
     <div className="tt-page tt-budget">
@@ -619,66 +697,68 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
               value={activeView}
               onChange={setActiveView}
               options={[
-                { id: 'budget', label: 'Budget plan', icon: <DollarSign aria-hidden="true" /> },
-                { id: 'expenses', label: 'Actual expenses', icon: <Receipt aria-hidden="true" /> },
+                { id: 'budget', label: isCompact ? 'Plan' : 'Budget plan', icon: <DollarSign aria-hidden="true" /> },
+                { id: 'expenses', label: isCompact ? 'Expenses' : 'Actual expenses', icon: <Receipt aria-hidden="true" /> },
               ]}
             />
             <div className="tt-budget-tools">
-              <BudgetCurrencyToggle />
-              {activeView === 'budget' && (
-                <button
-                  type="button"
-                  onClick={() => setIsEditing(!isEditing)}
-                  disabled={budgetLoading}
-                  className={clsx('tt-button', isEditing && 'is-primary')}
-                >
-                  {isEditing ? <Save aria-hidden="true" /> : <Edit2 aria-hidden="true" />}
-                  {isEditing ? 'Done' : 'Edit'}
-                </button>
-              )}
+              <BudgetCurrencyToggle compact={isCompact} />
+              {/* On a phone, Edit sits with the categories it edits. */}
+              {activeView === 'budget' && !isCompact && editButton}
             </div>
           </>
         )}
       />
 
       {(budgetLoading || budgetNotice || budgetSaveError) && (
-        <div className="tt-notice" style={budgetSaveError ? { borderLeftColor: 'var(--tt-alert)' } : undefined}>
+        <div className="tt-notice" role={budgetSaveError ? 'alert' : 'status'} style={budgetSaveError ? { borderLeftColor: 'var(--tt-alert)' } : undefined}>
           {budgetLoading ? 'Loading budget…' : budgetSaveError || budgetNotice}
         </div>
       )}
 
       {activeView === 'budget' && (
-        <section aria-label="Trip total">
+        <section className="tt-budget-summary" aria-label="Trip total">
           <dl className="tt-figures">
             <div className="is-lead">
-              <dt>{budgetSource === 'saved' ? 'Saved spending budget' : 'Estimated trip cost'}</dt>
+              <dt>{budgetSource === 'estimate' ? 'Estimated trip cost' : 'Saved spending budget'}</dt>
               <dd>
                 {currencySymbol}{convert(totalMin, 'MYR').toLocaleString()} – {currencySymbol}{convert(totalMax, 'MYR').toLocaleString()}
                 <small>{plannedDays} {plannedDays === 1 ? 'day' : 'days'} · {budgetTierLabel}</small>
               </dd>
             </div>
-            <div>
-              <dt>Daily average</dt>
-              <dd>
-                {plannedDays > 0
-                  ? `${currencySymbol}${dailyAverage.toLocaleString()}`
-                  : 'Add dates'}
-              </dd>
-            </div>
-            <div>
-              <dt>Spent so far</dt>
-              <dd>{currencySymbol}{Math.round(spentTotal).toLocaleString()}</dd>
-            </div>
-            <div className={remainingBudget < 0 ? 'needs-attention' : undefined}>
-              <dt>Remaining</dt>
-              <dd>{currencySymbol}{Math.round(remainingBudget).toLocaleString()}</dd>
-            </div>
+            {!isCompact && summaryFigures}
           </dl>
           <p className="tt-budget-caption">
-            {budgetSource === 'saved'
+            {budgetSource !== 'estimate'
               ? 'Your saved spending range for this trip.'
-              : 'A planning estimate that adapts as you add destinations and plans. It is not a spending limit until you save a budget.'}
+              : 'No saved spending limit yet. Edit budget to set one.'}
           </p>
+          {isCompact && (
+            <>
+              {/* Once money is being spent, how much is left matters more than the plan. */}
+              {spentTotal > 0 && (
+                <div className={clsx('tt-budget-spend', remainingBudget < 0 && 'is-over')}>
+                  <p>
+                    <span>Spent {money(spentTotal)} of {money(plannedCeiling)}</span>
+                    {remainingBudget < 0
+                      ? <strong role="status">{`${money(Math.abs(remainingBudget))} over ${budgetSource === 'estimate' ? 'the estimate' : 'budget'}`}</strong>
+                      : <span>{money(remainingBudget)} left</span>}
+                  </p>
+                  <div className="tt-budget-bar" aria-hidden="true">
+                    <span style={{ width: `${plannedCeiling > 0 ? Math.min(100, (spentTotal / plannedCeiling) * 100) : 100}%` }} />
+                  </div>
+                </div>
+              )}
+              <button type="button" className="tt-budget-details-toggle" aria-expanded={showSummaryDetails} aria-controls={summaryDetailsId} onClick={() => setShowSummaryDetails(!showSummaryDetails)}>
+                Budget details <ChevronDown aria-hidden="true" />
+              </button>
+              <div id={summaryDetailsId} className="tt-budget-summary-details" hidden={!showSummaryDetails}>
+                <dl className="tt-budget-metrics">{summaryFigures}</dl>
+                <p className="tt-budget-note">Daily average uses the middle of your range. Spending is compared with the upper estimate.</p>
+                <BudgetExchangeRate />
+              </div>
+            </>
+          )}
         </section>
       )}
 
@@ -694,6 +774,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             <dt>Total spent</dt>
             <dd>{currencySymbol} {getExpensesTotal().toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</dd>
           </dl>
+          {isCompact && homeCurrency !== tripCurrency && <details className="tt-expense-rate"><summary>Exchange rate</summary><BudgetExchangeRate /></details>}
           {(customBudget.expenses || []).length === 0 ? (
             <div className="tt-expenses-empty"><Wallet aria-hidden="true" /> No expenses recorded yet. Add the first one when you spend.</div>
           ) : (
@@ -713,137 +794,46 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
         </section>
       )}
 
-      {/* Breakdown Cards Grid */}
       {activeView === 'budget' && (
-        <div className="tt-budget-grid">
-          <BudgetCard
-            title="Flights"
-            range={`${currencySymbol} ${convert(flightsRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(flightsRange.max, 'MYR').toLocaleString()}`}
-            description="Add your own transport estimate and adjust it as your plans become clearer."
-            icon={Plane}
-            color="text-slate-900"
-            percentage={35}
-            details={getCategoryItems('flights')}
-            isEditing={isEditing}
-            onUpdateRange={(t, v) => updateRange('flights', t, v)}
-            onAddItem={openAddItemModal}
-            onUpdateItem={(id, f, v) => updateCustomItem('flights', id, f, v)}
-            onDeleteItem={(id) => deleteCustomItem('flights', id)}
-            categoryKey="flights"
-            currencySymbol={currencySymbol}
-            getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.flights.min, 'MYR'))}
-            max={Math.round(convert(customBudget.flights.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
-          />
-
-          <BudgetCard
-            title="Accommodation"
-            range={`${currencySymbol} ${convert(accommodationRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(accommodationRange.max, 'MYR').toLocaleString()}`}
-            description="Add lodging estimates for hotels, rentals, or any other stay."
-            icon={Hotel}
-            color="text-slate-900"
-            percentage={25}
-            details={getCategoryItems('accommodation')}
-            isEditing={isEditing}
-            onUpdateRange={(t, v) => updateRange('accommodation', t, v)}
-            onAddItem={openAddItemModal}
-            onUpdateItem={(id, f, v) => updateCustomItem('accommodation', id, f, v)}
-            onDeleteItem={(id) => deleteCustomItem('accommodation', id)}
-            categoryKey="accommodation"
-            currencySymbol={currencySymbol}
-            getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.accommodation.min, 'MYR'))}
-            max={Math.round(convert(customBudget.accommodation.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
-          />
-
-          <BudgetCard
-            title="Transportation"
-            range={`${currencySymbol} ${convert(transportationRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(transportationRange.max, 'MYR').toLocaleString()}`}
-            description="Add transfers, local transit, rides, or other transport costs."
-            icon={Train}
-            color="text-slate-900"
-            percentage={15}
-            details={getCategoryItems('transportation')}
-            isEditing={isEditing}
-            onUpdateRange={(t, v) => updateRange('transportation', t, v)}
-            onAddItem={openAddItemModal}
-            onUpdateItem={(id, f, v) => updateCustomItem('transportation', id, f, v)}
-            onDeleteItem={(id) => deleteCustomItem('transportation', id)}
-            categoryKey="transportation"
-            currencySymbol={currencySymbol}
-            getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.transportation.min, 'MYR'))}
-            max={Math.round(convert(customBudget.transportation.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
-          />
-
-          <BudgetCard
-            title="Food & Dining"
-            range={`${currencySymbol} ${convert(foodRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(foodRange.max, 'MYR').toLocaleString()}`}
-            description="Daily meals including street food, casual dining, and a few nice dinners."
-            icon={Utensils}
-            color="text-slate-900"
-            percentage={18}
-            details={getCategoryItems('food')}
-            isEditing={isEditing}
-            onUpdateRange={(t, v) => updateRange('food', t, v)}
-            onAddItem={openAddItemModal}
-            onUpdateItem={(id, f, v) => updateCustomItem('food', id, f, v)}
-            onDeleteItem={(id) => deleteCustomItem('food', id)}
-            categoryKey="food"
-            currencySymbol={currencySymbol}
-            getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.food.min, 'MYR'))}
-            max={Math.round(convert(customBudget.food.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
-          />
-
-          <BudgetCard
-            title="Activities"
-            range={`${currencySymbol} ${convert(activitiesRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(activitiesRange.max, 'MYR').toLocaleString()}`}
-            description="Entrance fees to parks, museums, and cultural experiences."
-            icon={Ticket}
-            color="text-slate-900"
-            percentage={7}
-            details={getCategoryItems('activities')}
-            isEditing={isEditing}
-            onUpdateRange={(t, v) => updateRange('activities', t, v)}
-            onAddItem={openAddItemModal}
-            onUpdateItem={(id, f, v) => updateCustomItem('activities', id, f, v)}
-            onDeleteItem={(id) => deleteCustomItem('activities', id)}
-            categoryKey="activities"
-            currencySymbol={currencySymbol}
-            getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.activities.min, 'MYR'))}
-            max={Math.round(convert(customBudget.activities.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
-          />
-
-          <BudgetCard
-            title="Misc & Shopping"
-            range={`${currencySymbol} ${convert(miscRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(miscRange.max, 'MYR').toLocaleString()}`}
-            description="Souvenirs, snacks, SIM cards, and unexpected expenses."
-            icon={CreditCard}
-            color="text-slate-900"
-            percentage={5}
-            details={getCategoryItems('misc')}
-            isEditing={isEditing}
-            onUpdateRange={(t, v) => updateRange('misc', t, v)}
-            onAddItem={openAddItemModal}
-            onUpdateItem={(id, f, v) => updateCustomItem('misc', id, f, v)}
-            onDeleteItem={(id) => deleteCustomItem('misc', id)}
-            categoryKey="misc"
-            currencySymbol={currencySymbol}
-            getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.misc.min, 'MYR'))}
-            max={Math.round(convert(customBudget.misc.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
-          />
-        </div>
+        <section className="tt-budget-breakdown" aria-label="Budget categories">
+          {isCompact && (
+            <div className="tt-budget-breakdown-heading">
+              <div>
+                <h3>By category</h3>
+                {isEditing && <p>Open a category to change it.</p>}
+              </div>
+              {editButton}
+            </div>
+          )}
+          <div className="tt-budget-grid">
+            {categories.map(({ key, range, icon, description }) => (
+              <BudgetCard
+                key={key}
+                title={categoryLabels[key]}
+                range={`${money(convert(range.min, 'MYR'))} – ${money(convert(range.max, 'MYR'))}`}
+                description={description}
+                icon={icon}
+                share={shareOf(range)}
+                details={getCategoryItems(key)}
+                isEditing={isEditing}
+                isCompact={isCompact}
+                isExpanded={expandedCategory === key}
+                onToggle={() => setExpandedCategory(expandedCategory === key ? null : key)}
+                onUpdateRange={(type, value) => updateRange(key, type, value)}
+                onAddItem={openAddItemModal}
+                onUpdateItem={(id, field, value) => updateCustomItem(key, id, field, value)}
+                onDeleteItem={(id) => deleteCustomItem(key, id)}
+                categoryKey={key}
+                currencySymbol={currencySymbol}
+                getDisplayItemCost={getDisplayItemCost}
+                min={Math.round(convert(customBudget[key].min, 'MYR'))}
+                max={Math.round(convert(customBudget[key].max, 'MYR'))}
+                parseCost={parseBudgetItemCost}
+              />
+            ))}
+          </div>
+        </section>
       )}
-
       <AnimatePresence>
         {showAddItemModal && addItemCategory && (
           <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 pt-10 sm:pt-4 overflow-y-auto">

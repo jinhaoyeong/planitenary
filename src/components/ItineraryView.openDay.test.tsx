@@ -49,6 +49,20 @@ beforeEach(() => {
 });
 
 describe('the open day', () => {
+  it('shows the weekday in both day navigation and the selected-day heading', () => {
+    const datedTrip = {
+      ...trip,
+      tripProfile: { version: 1, startDate: '2026-08-17', endDate: '2026-08-17', dayCount: 1, destinations: [{ city: 'Osaka' }] },
+    };
+    const { container } = render(<ItineraryView itinerary={datedTrip} />);
+    fireEvent.click(screen.getByText('01'));
+
+    const day = screen.getByRole('tab', { name: 'Monday, August 17, 2026, day 1, Osaka' });
+    expect(day).toHaveTextContent('Mon, Aug 17');
+    expect(container.querySelector('.tt-day-heading-meta time')).toHaveTextContent('Monday, Aug 17');
+    expect(container.querySelector('.tt-day-heading-meta time')).toHaveAttribute('datetime', '2026-08-17');
+  });
+
   it('is still open after leaving the section and coming back, when the shell asks for it', () => {
     const { unmount } = render(<ItineraryView itinerary={trip} rememberOpenDay />);
     fireEvent.click(screen.getByText('01'));

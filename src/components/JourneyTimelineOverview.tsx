@@ -7,6 +7,7 @@ import { staySegments } from '../lib/staySegments';
 import { bookingDayNumber, type TravelBooking } from '../lib/travelBooking';
 import { JourneyBookingCard } from './JourneyBookingCard';
 import { routeLineStyle } from '../lib/routeLines';
+import { itineraryDateLabel } from '../lib/itineraryDate';
 
 interface JourneyTimelineOverviewProps {
   itinerary: Itinerary;
@@ -125,6 +126,7 @@ export function JourneyTimelineOverview({
   const [activeSegment, setActiveSegment] = useState(0);
   const segmentRefs = useRef<Array<HTMLElement | null>>([]);
   const activityCount = itinerary.days.reduce((total, day) => total + day.activities.length, 0);
+  const dayDates = new Map(itinerary.days.map((day, index) => [day.day, itineraryDateLabel(itinerary, index)]));
 
   const focusSegment = (index: number) => {
     setActiveSegment(index);
@@ -201,6 +203,7 @@ export function JourneyTimelineOverview({
                 const stops = day.activities.slice(0, 3).map((activity) => activity.name).join(' · ');
                 const planned = day.activities.length > 0;
                 const isToday = day.day === todayDay;
+                const date = dayDates.get(day.day)!;
                 return (
                   <div
                     className={`journey-day-block${planned ? '' : ' is-open'}${isToday ? ' is-today' : ''}`}
@@ -210,8 +213,11 @@ export function JourneyTimelineOverview({
                   >
                     <button type="button" className="journey-day-row tt-stop" onClick={() => onSelectDay(day.day)} aria-current={isToday ? 'date' : undefined}>
                       <span className="tt-stop-date">
-                        <strong>{day.date}</strong>
-                        <small>Day {day.day}</small>
+                        <strong><time dateTime={date.iso} aria-label={date.accessibleDate}>{date.date}</time></strong>
+                        <small className="tt-stop-date-note">
+                          {date.weekday && <span className="tt-stop-weekday">{date.weekday}</span>}
+                          <span>Day {day.day}</span>
+                        </small>
                       </span>
                       <span className="tt-stop-node" aria-hidden="true" />
                       <span className="tt-stop-plan">
