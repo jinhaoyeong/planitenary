@@ -8,7 +8,6 @@
 
 @keyframes tt-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes tt-fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes tt-drop { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
 @keyframes tt-draw { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes tt-pop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes tt-pulse { from { transform: scale(1); opacity: 0.55; } to { transform: scale(2.6); opacity: 0; } }
@@ -26,11 +25,10 @@
 .tt-mobile-nav-item.is-active svg { transform: translateY(-1px); }
 .tt-mobile-nav-item:active svg { transform: scale(0.88); }
 
-/* The menu drops from the top bar over a fading backdrop; its rows follow. */
-.tt-mobile-menu { animation: tt-fade 0.18s ease-out both; }
-.tt-mobile-menu-panel { animation: tt-drop 0.24s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.tt-mobile-menu-row { transition: background-color 0.12s; }
-.tt-mobile-menu-row:active { background: var(--tt-tint); }
+/* The phone menu grows from its button (framer-motion, in App.tsx); a pressed
+   row lights up at once and fades back, as an iOS menu row does. */
+.tt-mobile-menu-row { transition: background-color 0.2s ease-out; }
+.tt-mobile-menu-row:active { background: var(--tt-menu-press); transition-duration: 0s; }
 
 /* Pressed controls give a little. */
 .tt-button,

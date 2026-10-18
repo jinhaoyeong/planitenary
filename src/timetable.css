@@ -438,43 +438,94 @@ button.tt-brand:hover { color: var(--tt-board-signal); }
 /* Mobile navigation: a ruled bar with labels; the active stop is highlighted. */
 .tt-mobile-nav { display: none; }
 
-.tt-mobile-menu {
-  position: fixed;
+/* Phone menu: a pull-down card anchored under the menu button. It floats on a
+   frosted material with a soft lift, over a light dim that covers the whole
+   screen evenly (top bar and tab bar included), so the page stays readable. */
+html:root {
+  --tt-menu-scrim: rgb(0 0 0 / 0.14);
+  --tt-menu-material: color-mix(in srgb, var(--tt-sheet) 86%, transparent);
+  --tt-menu-edge: rgb(0 0 0 / 0.08);
+  --tt-menu-lift: 0 14px 44px rgb(0 0 0 / 0.16), 0 2px 10px rgb(0 0 0 / 0.06);
+  --tt-menu-press: color-mix(in srgb, var(--tt-ink) 8%, transparent);
+  --tt-menu-gap: color-mix(in srgb, var(--tt-ink) 6%, transparent);
+}
+html:root.dark {
+  --tt-menu-scrim: rgb(0 0 0 / 0.42);
+  --tt-menu-material: color-mix(in srgb, var(--tt-tint) 80%, transparent);
+  --tt-menu-edge: rgb(255 255 255 / 0.09);
+  --tt-menu-lift: 0 18px 50px rgb(0 0 0 / 0.5), 0 2px 10px rgb(0 0 0 / 0.3);
+  --tt-menu-press: rgb(255 255 255 / 0.08);
+  --tt-menu-gap: rgb(0 0 0 / 0.28);
+}
+
+.tt-mobile-menu { position: fixed; inset: 0; z-index: 60; }
+.tt-mobile-menu-scrim {
+  position: absolute;
   inset: 0;
-  z-index: 46;
-  padding-top: calc(var(--tt-topbar-h) + var(--app-safe-top));
-  background: rgb(0 0 0 / 0.55);
+  background: var(--tt-menu-scrim);
+  cursor: default;
+  touch-action: none;
 }
 .tt-mobile-menu-panel {
-  max-height: calc(100dvh - var(--tt-topbar-h) - var(--app-safe-top));
+  position: absolute;
+  top: calc(var(--app-safe-top) + var(--tt-topbar-h) - 4px);
+  right: calc(var(--app-safe-right) + 10px);
+  width: min(264px, calc(100vw - var(--app-safe-left) - var(--app-safe-right) - 20px));
+  /* Never runs under the tab bar; a short landscape screen scrolls the card. */
+  max-height: calc(100dvh - var(--app-safe-top) - var(--tt-topbar-h) - var(--app-safe-bottom) - 80px);
   overflow-y: auto;
-  border-bottom: 1px solid var(--tt-rule);
-  background: var(--tt-sheet);
+  overscroll-behavior: contain;
+  border-radius: 16px;
+  background: var(--tt-menu-material);
+  -webkit-backdrop-filter: blur(30px) saturate(1.8);
+  backdrop-filter: blur(30px) saturate(1.8);
+  box-shadow: 0 0 0 0.5px var(--tt-menu-edge), var(--tt-menu-lift);
+  scrollbar-width: none;
 }
-.tt-mobile-menu-panel h2 {
-  padding: 14px 16px 10px;
-  color: var(--tt-muted);
-  font-size: 12px;
-  font-weight: 400;
-  border-bottom: 1px solid var(--tt-hair);
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .tt-mobile-menu-panel { background: var(--tt-sheet); }
 }
-.tt-mobile-menu-panel h2:not(:first-child) { padding-top: 18px; }
-.tt-mobile-menu-row {
+
+.tt-mobile-menu-head {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
+  gap: 1px;
+  padding: 12px 16px 11px;
+  border-bottom: 0.5px solid var(--tt-rule);
+}
+.tt-mobile-menu-head span { color: var(--tt-muted); font-size: 12px; }
+.tt-mobile-menu-head strong {
+  overflow: hidden;
+  color: var(--tt-ink);
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The top bar names the trip itself above 640px (see the 640px rule below). */
+@media (min-width: 641px) { .tt-mobile-menu-head { display: none; } }
+
+/* Groups are split by a wide tinted rule, rows within a group by a hairline. */
+.tt-mobile-menu-group + .tt-mobile-menu-group { border-top: 8px solid var(--tt-menu-gap); }
+.tt-mobile-menu-row {
+  display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: space-between;
+  gap: 12px;
   width: 100%;
-  min-height: 52px;
+  min-height: 46px;
   padding: 0 16px;
-  border-bottom: 1px solid var(--tt-hair);
   color: var(--tt-ink);
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 400;
   text-align: left;
 }
-.tt-mobile-menu-row svg { width: 19px; height: 19px; }
-.tt-mobile-menu-row.is-active { background: var(--tt-signal); color: var(--tt-on-signal); }
+.tt-mobile-menu-row + .tt-mobile-menu-row { border-top: 0.5px solid var(--tt-rule); }
+.tt-mobile-menu-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tt-mobile-menu-row svg { flex-shrink: 0; width: 19px; height: 19px; }
+.tt-mobile-menu-row.is-active { color: var(--tt-accent); font-weight: 600; }
+.tt-mobile-menu-row:focus-visible { outline-offset: -2px; border-radius: 4px; }
+.tt-menu-trigger.is-open { background: var(--tt-tint); }
 
 /* ---------- Restore dialog ---------- */
 

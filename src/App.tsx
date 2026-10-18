@@ -26,7 +26,7 @@ import { PasswordResetScreen } from './components/PasswordResetScreen';
 import { ReloadPrompt } from './components/ReloadPrompt';
 import { Map, BookOpen, Calendar, Wallet, Menu, X, CheckSquare, Moon, Sun, RefreshCw, FileText, Image as ImageIcon, LayoutDashboard, UserRound, Settings, Save, PencilLine } from 'lucide-react';
 import { Wordmark } from './components/RouteMark';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { clsx } from 'clsx';
 
 
@@ -41,7 +41,7 @@ import type { RestoreDatasetId, RestoreDatasetPreview } from './lib/storageResil
 import { getAllPhotosForItinerary, restorePhotosForItinerary } from './lib/photoStorage';
 
 import { Pets } from './components/Pets';
-import { hapticMedium } from './lib/haptics';
+import { hapticMedium, hapticTap } from './lib/haptics';
 import { sanitizeTripProfile } from './lib/tripProfile';
 
 
@@ -127,6 +127,9 @@ function App() {
   const [activeTab, setActiveTab] = useState<'itinerary' | 'draft' | 'budget' | 'maps' | 'checklist' | 'documents' | 'photos' | 'profile' | 'settings'>('itinerary');
   const [showAccountSettings, setShowAccountSettings] = useState(false);
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const menuTriggerRef = useRef<HTMLButtonElement>(null);
+  const menuPanelRef = useRef<HTMLElement>(null);
+  const reduceMotion = useReducedMotion();
   // Below this width the tab bar is hidden, so anything it carries must be
   // mounted in the top bar instead (matches the 1023px rule in timetable.css).
   const isCompactNav = useMediaQuery('(max-width: 1023px)');
@@ -760,6 +763,31 @@ function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showRestoreModal, isMenuOpen]);
 
+  // The phone menu belongs to the compact layout: widening the window (an iPad
+  // turned to landscape) puts it away with the button that opened it.
+  const showPhoneMenu = isMenuOpen && isCompactNav;
+
+  // While the phone menu is open the page holds still and focus moves into the
+  // menu; on close it returns to the button that opened it, unless the chosen
+  // row has already sent it somewhere else.
+  useEffect(() => {
+    if (!showPhoneMenu) return;
+    const panel = menuPanelRef.current;
+    const trigger = menuTriggerRef.current;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panel?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      if (panel?.contains(document.activeElement)) trigger?.focus({ preventScroll: true });
+    };
+  }, [showPhoneMenu]);
+
+  const toggleMenu = () => {
+    if (!isMenuOpen) hapticTap();
+    setIsMenuOpen((open) => !open);
+  };
+
   const openRestoreModal = async () => {
     const preview = await getRestorePreview(activeItineraryId);
     setRestorePreview(preview);
@@ -1103,7 +1131,7 @@ function App() {
             <button type="button" className="tt-icon-button" onClick={toggleTheme} aria-label="Toggle theme" title="Toggle theme">{theme === 'dark' ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</button>
             <button type="button" className="tt-icon-button tt-desktop-only" onClick={openRestoreModal} aria-label="Restore backup" title="Restore backup"><RefreshCw aria-hidden="true" /></button>
             <button type="button" className="tt-icon-button tt-desktop-only" onClick={() => handleTabChange('profile')} aria-label="My account" title="My account"><UserRound aria-hidden="true" /></button>
-            <button type="button" className="tt-icon-button tt-menu-trigger" onClick={() => setIsMenuOpen(!isMenuOpen)} aria-label="Menu" aria-expanded={isMenuOpen}>{isMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}</button>
+            <button ref={menuTriggerRef} type="button" className={clsx('tt-icon-button tt-menu-trigger', isMenuOpen && 'is-open')} onClick={toggleMenu} aria-label="Menu" aria-expanded={isMenuOpen} aria-controls="tt-phone-menu">{isMenuOpen ? <X aria-hidden="true" /> : <Menu aria-hidden="true" />}</button>
           </div>
         </div>
         <nav className="tt-tabs" aria-label="Trip navigation">
@@ -1305,61 +1333,102 @@ function App() {
         )}
       </AnimatePresence>
 
-      {!isMenuOpen && (
-        <nav className="tt-mobile-nav" aria-label="Mobile trip navigation">
-          {tabsMobileBottom.map(tab => {
-            const active = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => handleTabChange(tab.id)}
-                className={clsx('tt-mobile-nav-item', active && 'is-active')}
-                aria-label={tab.label}
-                aria-current={active ? 'page' : undefined}
-              >
-                <tab.icon aria-hidden="true" strokeWidth={active ? 2.5 : 2} />
-                <span>{tab.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-      )}
+      {/* The tab bar stays put while the menu is open: the menu only adds to it. */}
+      <nav className="tt-mobile-nav" aria-label="Mobile trip navigation">
+        {tabsMobileBottom.map(tab => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleTabChange(tab.id)}
+              className={clsx('tt-mobile-nav-item', active && 'is-active')}
+              aria-label={tab.label}
+              aria-current={active ? 'page' : undefined}
+            >
+              <tab.icon aria-hidden="true" strokeWidth={active ? 2.5 : 2} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
-      {isMenuOpen && (
-        <div className="tt-mobile-menu" onClick={() => setIsMenuOpen(false)}>
-          <div className="tt-mobile-menu-panel" onClick={(e) => e.stopPropagation()}>
-            <h2>More</h2>
-            {tabsMobileMenu.map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                className={clsx('tt-mobile-menu-row', activeTab === tab.id && 'is-active')}
-                aria-current={activeTab === tab.id ? 'page' : undefined}
-                onClick={() => {
-                  handleTabChange(tab.id);
-                  setIsMenuOpen(false);
-                }}
-              >
-                <tab.icon aria-hidden="true" />
-                <span>{tab.label}</span>
-              </button>
-            ))}
-            <h2>This trip</h2>
-            {!isDemoUser && (
-              <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); leaveTrip(); }}>
-                <LayoutDashboard aria-hidden="true" /><span>All trips</span>
-              </button>
-            )}
-            <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); beginHomeHeroEditing(); }}>
-              <PencilLine aria-hidden="true" /><span>Edit trip details</span>
-            </button>
-            <button type="button" className="tt-mobile-menu-row" onClick={() => { openRestoreModal(); setIsMenuOpen(false); }}>
-              <RefreshCw aria-hidden="true" /><span>Restore backup data</span>
-            </button>
+      {/* The phone menu is a pull-down from the menu button: a floating card
+          that grows out of the corner it was opened from, over a light dim
+          that leaves the page readable. Label first and icon trailing, in two
+          groups split by a wide rule, as an iOS menu is set. */}
+      <AnimatePresence>
+        {showPhoneMenu && (
+          <div key="phone-menu" className="tt-mobile-menu" data-lenis-prevent>
+            <motion.button
+              type="button"
+              className="tt-mobile-menu-scrim"
+              aria-label="Close menu"
+              tabIndex={-1}
+              onClick={() => setIsMenuOpen(false)}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+            />
+            <motion.nav
+              ref={menuPanelRef}
+              id="tt-phone-menu"
+              className="tt-mobile-menu-panel"
+              aria-label="More"
+              style={{ originX: 1, originY: 0 }}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.5, y: -6 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={reduceMotion
+                ? { opacity: 0, transition: { duration: 0 } }
+                : { opacity: 0, scale: 0.88, y: -4, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
+              transition={reduceMotion
+                ? { duration: 0 }
+                : { type: 'spring', stiffness: 520, damping: 36, mass: 0.8, opacity: { duration: 0.14 } }}
+              onBlur={(event) => {
+                // Tabbing out of the menu closes it, as tapping outside does.
+                const next = event.relatedTarget as Node | null;
+                if (next && !event.currentTarget.contains(next)) setIsMenuOpen(false);
+              }}
+            >
+              <header className="tt-mobile-menu-head">
+                <span>Now planning</span>
+                <strong>{displayItinerary.name || 'Your trip'}</strong>
+              </header>
+              <div className="tt-mobile-menu-group">
+                {tabsMobileMenu.map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    className={clsx('tt-mobile-menu-row', activeTab === tab.id && 'is-active')}
+                    aria-current={activeTab === tab.id ? 'page' : undefined}
+                    onClick={() => {
+                      handleTabChange(tab.id);
+                      setIsMenuOpen(false);
+                    }}
+                  >
+                    <span>{tab.label}</span>
+                    <tab.icon aria-hidden="true" />
+                  </button>
+                ))}
+              </div>
+              <div className="tt-mobile-menu-group">
+                {!isDemoUser && (
+                  <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); leaveTrip(); }}>
+                    <span>All trips</span><LayoutDashboard aria-hidden="true" />
+                  </button>
+                )}
+                <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); beginHomeHeroEditing(); }}>
+                  <span>Edit trip details</span><PencilLine aria-hidden="true" />
+                </button>
+                <button type="button" className="tt-mobile-menu-row" onClick={() => { openRestoreModal(); setIsMenuOpen(false); }}>
+                  <span>Restore backup</span><RefreshCw aria-hidden="true" />
+                </button>
+              </div>
+            </motion.nav>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
     </div>
     </TripIntelligenceUiProvider>
   );
