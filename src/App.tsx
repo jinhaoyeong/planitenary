@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense, type CSSProperties } from 'react';
 import { itineraries } from './data';
 import type {
   Itinerary,
@@ -783,6 +783,11 @@ function App() {
     };
   }, [showPhoneMenu]);
 
+  /** Each menu line eases in a beat after the one above it (see timetableMotion.css). */
+  const menuStagger = (index: number) => ({ '--i': index } as CSSProperties);
+  // The header is line 0, then the section rows, then the trip actions.
+  const tripRowsStart = 1 + tabsMobileMenu.length + (isDemoUser ? 0 : 1);
+
   const toggleMenu = () => {
     if (!isMenuOpen) hapticTap();
     setIsMenuOpen((open) => !open);
@@ -1354,9 +1359,14 @@ function App() {
       </nav>
 
       {/* The phone menu is a pull-down from the menu button: a floating card
-          that grows out of the corner it was opened from, over a light dim
+          that grows out of the button it was opened from, over a light dim
           that leaves the page readable. Label first and icon trailing, in two
-          groups split by a wide rule, as an iOS menu is set. */}
+          groups split by a wide rule, as an iOS menu is set.
+
+          The card animates the whole `transform` string rather than `scale`
+          and `y`: framer-motion hands only that to the browser (WAAPI), so
+          the spring runs on the compositor and does not stutter while React
+          mounts the menu. Its rows then ease in just behind it (CSS). */}
       <AnimatePresence>
         {showPhoneMenu && (
           <div key="phone-menu" className="tt-mobile-menu" data-lenis-prevent>
@@ -1369,38 +1379,41 @@ function App() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: reduceMotion ? 0 : 0.2, ease: 'easeOut' }}
+              transition={{ duration: reduceMotion ? 0 : 0.24, ease: 'easeOut' }}
             />
             <motion.nav
               ref={menuPanelRef}
               id="tt-phone-menu"
               className="tt-mobile-menu-panel"
               aria-label="More"
-              style={{ originX: 1, originY: 0 }}
-              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.5, y: -6 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, transform: 'translateY(-6px) scale(0.84)' }}
+              animate={reduceMotion ? { opacity: 1 } : { opacity: 1, transform: 'translateY(0px) scale(1)' }}
               exit={reduceMotion
                 ? { opacity: 0, transition: { duration: 0 } }
-                : { opacity: 0, scale: 0.88, y: -4, transition: { duration: 0.16, ease: [0.4, 0, 1, 1] } }}
+                : { opacity: 0, transform: 'translateY(-4px) scale(0.92)', transition: { duration: 0.18, ease: [0.4, 0, 0.6, 1] } }}
               transition={reduceMotion
                 ? { duration: 0 }
-                : { type: 'spring', stiffness: 520, damping: 36, mass: 0.8, opacity: { duration: 0.14 } }}
+                : {
+                    transform: { type: 'spring', visualDuration: 0.36, bounce: 0.12 },
+                    opacity: { duration: 0.22, ease: [0.2, 0.8, 0.2, 1] },
+                  }}
               onBlur={(event) => {
                 // Tabbing out of the menu closes it, as tapping outside does.
                 const next = event.relatedTarget as Node | null;
                 if (next && !event.currentTarget.contains(next)) setIsMenuOpen(false);
               }}
             >
-              <header className="tt-mobile-menu-head">
+              <header className="tt-mobile-menu-head" style={menuStagger(0)}>
                 <span>Now planning</span>
                 <strong>{displayItinerary.name || 'Your trip'}</strong>
               </header>
               <div className="tt-mobile-menu-group">
-                {tabsMobileMenu.map((tab) => (
+                {tabsMobileMenu.map((tab, index) => (
                   <button
                     key={tab.id}
                     type="button"
                     className={clsx('tt-mobile-menu-row', activeTab === tab.id && 'is-active')}
+                    style={menuStagger(1 + index)}
                     aria-current={activeTab === tab.id ? 'page' : undefined}
                     onClick={() => {
                       handleTabChange(tab.id);
@@ -1414,14 +1427,14 @@ function App() {
               </div>
               <div className="tt-mobile-menu-group">
                 {!isDemoUser && (
-                  <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); leaveTrip(); }}>
+                  <button type="button" className="tt-mobile-menu-row" style={menuStagger(tripRowsStart - 1)} onClick={() => { setIsMenuOpen(false); leaveTrip(); }}>
                     <span>All trips</span><LayoutDashboard aria-hidden="true" />
                   </button>
                 )}
-                <button type="button" className="tt-mobile-menu-row" onClick={() => { setIsMenuOpen(false); beginHomeHeroEditing(); }}>
+                <button type="button" className="tt-mobile-menu-row" style={menuStagger(tripRowsStart)} onClick={() => { setIsMenuOpen(false); beginHomeHeroEditing(); }}>
                   <span>Edit trip details</span><PencilLine aria-hidden="true" />
                 </button>
-                <button type="button" className="tt-mobile-menu-row" onClick={() => { openRestoreModal(); setIsMenuOpen(false); }}>
+                <button type="button" className="tt-mobile-menu-row" style={menuStagger(tripRowsStart + 1)} onClick={() => { openRestoreModal(); setIsMenuOpen(false); }}>
                   <span>Restore backup</span><RefreshCw aria-hidden="true" />
                 </button>
               </div>

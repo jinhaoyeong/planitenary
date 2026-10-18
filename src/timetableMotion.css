@@ -25,10 +25,22 @@
 .tt-mobile-nav-item.is-active svg { transform: translateY(-1px); }
 .tt-mobile-nav-item:active svg { transform: scale(0.88); }
 
-/* The phone menu grows from its button (framer-motion, in App.tsx); a pressed
-   row lights up at once and fades back, as an iOS menu row does. */
+/* The phone menu card grows from its button (framer-motion, in App.tsx). Its
+   lines follow a beat behind, top to bottom, settling down a few pixels as
+   they fade in, so the card unfolds rather than zooming in as one slab. A
+   pressed row lights up at once and fades back, as an iOS menu row does. */
+@keyframes tt-menu-line-in { from { opacity: 0; transform: translateY(-5px); } }
+.tt-mobile-menu-head,
+.tt-mobile-menu-row {
+  animation: tt-menu-line-in 0.34s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(40ms + var(--i, 0) * 18ms);
+}
 .tt-mobile-menu-row { transition: background-color 0.2s ease-out; }
 .tt-mobile-menu-row:active { background: var(--tt-menu-press); transition-duration: 0s; }
+
+/* The menu button's icon turns into the close cross rather than snapping. */
+@keyframes tt-icon-turn-in { from { opacity: 0; transform: rotate(-60deg) scale(0.7); } }
+.tt-menu-trigger svg { animation: tt-icon-turn-in 0.26s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 
 /* Pressed controls give a little. */
 .tt-button,

@@ -481,6 +481,10 @@ html:root.dark {
   backdrop-filter: blur(30px) saturate(1.8);
   box-shadow: 0 0 0 0.5px var(--tt-menu-edge), var(--tt-menu-lift);
   scrollbar-width: none;
+  /* Grows from the menu button itself: its centre sits 22px in from the card's
+     right edge and 22px above the card's top. */
+  transform-origin: calc(100% - 22px) -22px;
+  will-change: transform, opacity;
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .tt-mobile-menu-panel { background: var(--tt-sheet); }
