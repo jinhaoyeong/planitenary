@@ -5,6 +5,8 @@ import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import { packFor } from '../lib/destinationPacks';
+import { tripPlaces } from '../lib/trips';
 
 // Fix for default marker icons in React Leaflet
 import icon from 'leaflet/dist/images/marker-icon.png';
@@ -143,6 +145,10 @@ const MapUpdater = ({ center }: { center: [number, number] }) => {
 };
 
 export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
+  // Amap or Naver Map beside Google Maps, for a trip to one country where locals use it.
+  const places = tripPlaces(itinerary);
+  const abroad = places.destinations.filter((code) => code !== places.home);
+  const localMap = abroad.length === 1 ? packFor(abroad[0]).localMap : undefined;
   const [selectedCity, setSelectedCity] = useState<string>('All Cities');
   const [selectedType, setSelectedType] = useState<string>('All Locations');
   const [searchQuery, setSearchQuery] = useState('');
@@ -836,6 +842,16 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
                     >
                       <ExternalLink className="w-3.5 h-3.5" /> Google Maps
                     </a>
+                    {localMap && (
+                      <a
+                        href={localMap.url(`${newActivity.name} ${newActivity.location}`.trim())}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 flex items-center justify-center gap-2 py-2 bg-white dark:bg-slate-700 rounded-xl text-xs font-bold text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30 hover:bg-blue-50 dark:hover:bg-blue-900/50 transition-colors"
+                      >
+                        <MapPin className="w-3.5 h-3.5" /> {localMap.name}
+                      </a>
+                    )}
                     <a 
                       href={`https://www.google.com/search?q=${encodeURIComponent(newActivity.name + ' ' + newActivity.location)}&tbm=isch`}
                       target="_blank" 

@@ -1,7 +1,18 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { voterLabel } from '../edition';
 import { currencyLabels, detectCurrency, distinctSymbol } from '../lib/currency';
-import { tripCurrencies } from '../lib/trips';
+import { tripCurrencies, tripPlaces } from '../lib/trips';
+import { countryFlag, countryName } from '../lib/countries';
+import { googleMapsSearchUrl, packFor, type DestinationPack } from '../lib/destinationPacks';
+import {
+  FOOD_PICKER_MODE_OPTIONS,
+  completeFoodCandidate,
+  discoverFoodCandidates,
+  hasBaiduBank,
+  shuffleItems,
+  type FoodCandidate,
+  type FoodPickerMode,
+} from '../lib/foodPicker';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Shuffle, Star } from 'lucide-react';
@@ -131,184 +142,10 @@ const haversineDistanceKm = (from: [number, number], to: [number, number]) => {
   return earthRadiusKm * c;
 };
 
-type FoodSuggestion = {
-  city: string;
-  dish: string;
-  restaurant: string;
-  location: string;
-  imageUrl: string;
-  locationPreviewUrl?: string;
-  vibe?: string;
-  source?: string;
-};
+type LocalMapLink = NonNullable<DestinationPack['localMap']>;
 
-type HiddenGem = {
-  dish: string;
-  restaurant: string;
-  location: string;
-  lat: number;
-  lon: number;
-  imageUrl: string;
-  vibe: string;
-  source?: string;
-};
-
-type FoodPickerMode = 'local' | 'must_try';
-
-type BaiduBaikeCardResponse = {
-  errno?: number;
-  title?: string;
-  desc?: string;
-  abstract?: string;
-  image?: string;
-};
-
-const CITY_CHINESE_NAMES: Record<string, string> = {
-  chongqing: '重庆',
-  chengdu: '成都',
-};
-
-const BAIDU_BAIKE_QUERY_BANK: Record<string, Record<FoodPickerMode, string[]>> = {
-  chongqing: {
-    local: [
-      '酸辣粉', '豆花饭', '鸡杂', '江湖菜', '冰粉', '抄手', '豌杂面', '烤脑花', '梯坎面', '糍粑块', '山城汤圆', '豆花面', '蹄花汤', '烧白',
-      '凉糕', '麻花', '熨斗糕', '老肉片', '苕皮', '串串香', '冷锅串串', '现炸酥肉', '烤面筋', '锅巴土豆', '三角粑', '冲冲糕', '陈麻花', '怪味胡豆', '灯影牛肉', '干锅兔'
-    ],
-    must_try: [
-      '火锅', '小面', '辣子鸡', '酸辣粉', '毛血旺', '抄手', '万州烤鱼', '泉水鸡', '重庆凉粉', '口水鸡',
-      '烤鱼', '水煮鱼', '黔江鸡杂', '陈麻婆豆腐', '回锅肉', '干煸肠头', '邮亭鲫鱼', '泡椒肥肠', '璧山兔', '尖椒鸡', '梁山鸡', '南山泉水鸡', '磁器口麻花', '过桥排骨', '歌乐山辣子鸡'
-    ],
-  },
-  chengdu: {
-    local: [
-      '锅盔', '甜水面', '蛋烘糕', '叶儿粑', '钵钵鸡', '冒菜', '凉面', '三大炮', '军屯锅盔', '兔头', '肥肠粉', '糖油果子', '豆汤饭', '串串香',
-      '冰粉', '烤苕皮', '伤心凉粉', '鸡丝凉面', '牛肉焦饼', '三合泥', '玻璃烧麦', '珍珠圆子', '赖汤圆', '韩包子', '红油抄手', '蒸蒸糕', '白面锅盔', '老妈兔头', '双流老妈兔头', '冷锅鱼'
-    ],
-    must_try: [
-      '麻婆豆腐', '担担面', '钟水饺', '龙抄手', '钵钵鸡', '甜水面', '夫妻肺片', '回锅肉', '串串香', '赖汤圆',
-      '水煮肉片', '宫保鸡丁', '鱼香肉丝', '青城山椒麻鸡', '粉蒸肉', '蒜泥白肉', '老妈蹄花', '张飞牛肉', '简阳羊肉汤', '冷吃兔', '红糖糍粑', '樟茶鸭', '跷脚牛肉', '冷锅串串', '李庄羊肉汤'
-    ],
-  },
-};
-
-const fetchBaiduBaikeCard = (keyword: string) => {
-  return new Promise<BaiduBaikeCardResponse | null>((resolve) => {
-    if (typeof window === 'undefined' || typeof document === 'undefined') {
-      resolve(null);
-      return;
-    }
-
-    const callbackName = `baikeCallback_${Math.random().toString(36).slice(2)}`;
-    const script = document.createElement('script');
-    const cleanup = () => {
-      delete (window as typeof window & Record<string, unknown>)[callbackName];
-      script.remove();
-    };
-
-    const timeoutId = window.setTimeout(() => {
-      cleanup();
-      resolve(null);
-    }, 6000);
-
-    (window as typeof window & Record<string, unknown>)[callbackName] = (payload: BaiduBaikeCardResponse) => {
-      window.clearTimeout(timeoutId);
-      cleanup();
-      if (!payload || payload.errno) {
-        resolve(null);
-        return;
-      }
-      resolve(payload);
-    };
-
-    script.src = `https://baike.baidu.com/api/openapi/BaikeLemmaCardApi?scope=103&format=jsonp&appid=379020&bk_key=${encodeURIComponent(keyword)}&bk_length=600&callback=${callbackName}`;
-    script.onerror = () => {
-      window.clearTimeout(timeoutId);
-      cleanup();
-      resolve(null);
-    };
-    document.body.appendChild(script);
-  });
-};
-
-const shuffleItems = <T,>(items: T[]) => {
-  const next = [...items];
-  for (let index = next.length - 1; index > 0; index -= 1) {
-    const swapIndex = Math.floor(Math.random() * (index + 1));
-    [next[index], next[swapIndex]] = [next[swapIndex], next[index]];
-  }
-  return next;
-};
-
-const getHiddenGemKey = (gem: Pick<HiddenGem, 'dish' | 'restaurant'>) => `${gem.dish}@@${gem.restaurant}`;
-
-const getFoodDiscoveryHistoryKey = (cityKey: string, mode: FoodPickerMode) => `${cityKey}:${mode}`;
-
-const FOOD_PICKER_MODE_OPTIONS: { id: FoodPickerMode; label: string; description: string }[] = [
-  { id: 'local', label: 'Local Street Picks', description: 'Authentic neighborhood favorites' },
-  { id: 'must_try', label: 'City Signature Classics', description: 'Iconic dishes every first-timer should try' },
-];
-
-const getCityChineseLabel = (cityLabel: string) => {
-  const normalized = cityLabel.trim().toLowerCase();
-  const match = Object.keys(CITY_CHINESE_NAMES).find(k => normalized.includes(k) || k.includes(normalized));
-  return match ? CITY_CHINESE_NAMES[match] : cityLabel;
-};
-
-const getBaiduQueryBank = (cityLabel: string, mode: FoodPickerMode) => {
-  const cityKey = cityLabel.trim().toLowerCase();
-  const match = Object.keys(BAIDU_BAIKE_QUERY_BANK).find((key) => cityKey.includes(key) || key.includes(cityKey));
-  return match ? BAIDU_BAIKE_QUERY_BANK[match]?.[mode] || [] : [];
-};
-
-const discoverFoodCandidates = async (cityLabel: string, mode: FoodPickerMode) => {
-  const cityChinese = getCityChineseLabel(cityLabel);
-  const bank = getBaiduQueryBank(cityLabel, mode);
-  if (bank.length === 0) return [];
-  
-  // Add 10 real Baidu live lookups per spin
-  const baikeQueries = shuffleItems(bank).slice(0, 10);
-  const baikeCards = (await Promise.all(baikeQueries.map((query) => fetchBaiduBaikeCard(`${cityChinese}${query}`))))
-    .filter((card): card is BaiduBaikeCardResponse => Boolean(card?.title));
-
-  const candidates: HiddenGem[] = [];
-  const addedTitles = new Set<string>();
-
-  for (const card of baikeCards) {
-    const dishTitle = card.title?.trim().replace(cityChinese, '') || '';
-    if (!dishTitle || addedTitles.has(dishTitle)) continue;
-    
-    addedTitles.add(dishTitle);
-    candidates.push({
-      dish: dishTitle,
-      restaurant: `Authentic ${dishTitle} Spot`,
-      location: cityLabel,
-      lat: Number.NaN,
-      lon: Number.NaN,
-      imageUrl: card.image || `https://source.unsplash.com/1200x700/?${encodeURIComponent(`${cityLabel},${dishTitle},food`)}`,
-      vibe: card.desc || card.abstract || 'Live Baidu Baike discovery',
-      source: 'Live Baidu Baike',
-    });
-  }
-
-  // Fill the rest with the bank to ensure we never run out
-  for (const dish of bank) {
-    const cleanDish = dish.replace(cityChinese, '').trim() || dish;
-    if (addedTitles.has(cleanDish)) continue;
-    
-    candidates.push({
-      dish: cleanDish,
-      restaurant: `Famous ${cleanDish} Spot`,
-      location: cityLabel,
-      lat: Number.NaN,
-      lon: Number.NaN,
-      imageUrl: `https://source.unsplash.com/1200x700/?${encodeURIComponent(`${cityLabel},${cleanDish},food`)}`,
-      vibe: mode === 'must_try' ? 'City classic' : 'Local favorite',
-      source: 'Curated discovery bank',
-    });
-  }
-
-  return candidates;
-};
+/** A dish the food picker landed on, and where to look for it. */
+type FoodSuggestion = FoodCandidate & { city: string; country: string };
 
 const ActivityIcon = ({ type }: { type: string }) => {
   switch (type) {
@@ -340,12 +177,14 @@ const tripCostSign = (itinerary: Pick<Itinerary, 'homeCountry' | 'destinationCou
   };
 };
 
-const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => '¥' }: { 
+const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => '¥', localMap }: { 
   activity: Activity; 
   isEditing: boolean;
   onEdit?: (updated: Activity) => void;
   onDelete?: () => void;
   costSign?: (cost: string) => string;
+  /** The map app locals use where Google Maps is weak (Amap in China, Naver Map in Korea). */
+  localMap?: LocalMapLink;
 }) => {
   const [editedActivity, setEditedActivity] = useState(activity);
   const [showIconPicker, setShowIconPicker] = useState(false);
@@ -785,6 +624,17 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
             >
               <ExternalLink className="w-3.5 h-3.5" /> Google Maps
             </a>
+            {localMap && (
+              <a
+                href={localMap.url(`${editedActivity.name} ${editedActivity.location || ''}`.trim())}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-colors"
+                style={{ backgroundColor: 'var(--bg)', color: 'var(--accent)' }}
+              >
+                <MapPin className="w-3.5 h-3.5" /> {localMap.name}
+              </a>
+            )}
             <a 
               href={`https://www.google.com/search?q=${encodeURIComponent(editedActivity.name + ' ' + (editedActivity.location || ''))}&tbm=isch`}
               target="_blank" 
@@ -833,6 +683,21 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
           Map
         </span>
       </a>
+      {localMap && (
+        <a
+          href={localMap.url(`${activity.name} ${activity.location || ''}`.trim())}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={actionButtonClass}
+          style={{ backgroundColor: 'var(--bg)', color: 'var(--accent)' }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <MapPin className="w-3 h-3 shrink-0" />
+          <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
+            {localMap.name}
+          </span>
+        </a>
+      )}
       <a
         href={`https://www.google.com/search?q=${encodeURIComponent(activity.name + ' ' + (activity.location || ''))}&tbm=isch`}
         target="_blank"
@@ -1186,8 +1051,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
   const [foodPickerMessage, setFoodPickerMessage] = useState('Pick a city and style, then spin.');
   const [selectedFoodCity, setSelectedFoodCity] = useState('');
   const [selectedFoodMode, setSelectedFoodMode] = useState<FoodPickerMode>('local');
+  const [selectedFoodCountry, setSelectedFoodCountry] = useState('');
+  const [foodImageFailed, setFoodImageFailed] = useState(false);
   const foodSuggestionHistoryRef = useRef<Record<string, string[]>>({});
-  const foodSuggestionDishHistoryRef = useRef<Record<string, string[]>>({});
   const foodSuggestionDeckRef = useRef<Record<string, string[]>>({});
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -1550,74 +1416,59 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
     return result;
   }, [sortedCurrentActivities]);
 
-  const pickDiscoveredFoodSuggestion = (historyKey: string, candidates: HiddenGem[]) => {
-    const history = foodSuggestionHistoryRef.current[historyKey] || [];
-    const dishHistory = foodSuggestionDishHistoryRef.current[historyKey] || [];
-    const hiddenGemMap = new Map(candidates.map((gem) => [getHiddenGemKey(gem), gem]));
-    const buildDeck = () => {
-      const unusedSpots = candidates.filter((gem) => !history.includes(getHiddenGemKey(gem)));
-      const freshDishAndSpot = unusedSpots.filter((gem) => !dishHistory.includes(gem.dish));
-      const freshSpotSameDish = unusedSpots.filter((gem) => dishHistory.includes(gem.dish));
-      const usedSpotFreshDish = candidates.filter((gem) => history.includes(getHiddenGemKey(gem)) && !dishHistory.includes(gem.dish));
-      const fallback = candidates.filter((gem) => history.includes(getHiddenGemKey(gem)) && dishHistory.includes(gem.dish));
-      const shouldResetCycle = unusedSpots.length === 0;
+  /** The trip's countries; a trip at home eats at home. */
+  const foodCountries = useMemo(() => {
+    const { home, destinations } = tripPlaces(customItinerary);
+    const abroad = destinations.filter((code) => code !== home);
+    return abroad.length ? abroad : [home];
+  }, [customItinerary]);
+  const foodCountry = foodCountries.includes(selectedFoodCountry) ? selectedFoodCountry : foodCountries[0];
+  /** Amap or Naver Map beside Google Maps, for a trip to one country where locals use it. */
+  const tripLocalMap = foodCountries.length === 1 ? packFor(foodCountries[0]).localMap : undefined;
+  const foodCityLabel = availableFoodCities.find((city) => city.key === selectedFoodCity)?.label || currentDay?.city || '';
+  const foodUsesBaidu = foodCountry === 'CN' && hasBaiduBank(foodCityLabel);
+  const foodSourceNote = foodUsesBaidu
+    ? 'Live picks from Baidu Baike for this city.'
+    : packFor(foodCountry).food
+      ? `Dishes ${countryName(foodCountry)} is known for, with photos from Wikipedia.`
+      : `Dishes from ${countryName(foodCountry)}, found on Wikipedia.`;
 
-      if (shouldResetCycle) {
-        foodSuggestionHistoryRef.current[historyKey] = [];
-      }
-
-      foodSuggestionDeckRef.current[historyKey] = [
-        ...shuffleItems(shouldResetCycle ? candidates.filter((gem) => !dishHistory.includes(gem.dish)) : freshDishAndSpot),
-        ...shuffleItems(shouldResetCycle ? candidates.filter((gem) => dishHistory.includes(gem.dish)) : freshSpotSameDish),
-        ...shuffleItems(usedSpotFreshDish),
-        ...shuffleItems(fallback),
-      ].map((gem) => getHiddenGemKey(gem));
-    };
-
-    let deck = (foodSuggestionDeckRef.current[historyKey] || []).filter((key) => hiddenGemMap.has(key));
+  /** Deals dishes like cards: each one once before any comes back, never the same twice in a row. */
+  const pickFoodCandidate = (historyKey: string, candidates: FoodCandidate[]) => {
+    if (candidates.length === 0) return null;
+    const byDish = new Map(candidates.map((candidate) => [candidate.dish, candidate]));
+    let deck = (foodSuggestionDeckRef.current[historyKey] || []).filter((dish) => byDish.has(dish));
     if (deck.length === 0) {
-      buildDeck();
-      deck = foodSuggestionDeckRef.current[historyKey] || [];
+      const history = foodSuggestionHistoryRef.current[historyKey] || [];
+      deck = shuffleItems(Array.from(byDish.keys()));
+      if (deck.length > 1 && deck[0] === history[history.length - 1]) deck.push(deck.shift()!);
     }
-
-    const pickedKey = deck[0];
-    const picked = hiddenGemMap.get(pickedKey) || candidates[Math.floor(Math.random() * candidates.length)];
-    foodSuggestionDeckRef.current[historyKey] = deck.filter((key) => key !== pickedKey);
-    const nextHistory = [...history.filter((key) => key !== getHiddenGemKey(picked)), getHiddenGemKey(picked)].slice(-10);
-    const nextDishHistory = [...dishHistory.filter((dish) => dish !== picked.dish), picked.dish].slice(-8);
-    foodSuggestionHistoryRef.current[historyKey] = nextHistory;
-    foodSuggestionDishHistoryRef.current[historyKey] = nextDishHistory;
-    return picked;
+    const [picked, ...rest] = deck;
+    foodSuggestionDeckRef.current[historyKey] = rest;
+    foodSuggestionHistoryRef.current[historyKey] = [...(foodSuggestionHistoryRef.current[historyKey] || []), picked].slice(-10);
+    return byDish.get(picked) ?? null;
   };
 
   const spinFoodSuggestion = async () => {
     const chosenCityKey = (selectedFoodCity || currentDay?.city || '').trim().toLowerCase();
     if (!chosenCityKey) return;
-    
-    setIsFoodSpinning(true);
-    setFoodPickerMessage('Connecting to Baidu for live local spots...');
-    
     const selectedCityLabel = availableFoodCities.find((city) => city.key === chosenCityKey)?.label || currentDay?.city || 'this city';
-    const historyKey = getFoodDiscoveryHistoryKey(chosenCityKey, selectedFoodMode);
-    
+    const country = foodCountry;
+
+    setIsFoodSpinning(true);
+    setFoodPickerMessage(foodUsesBaidu ? 'Connecting to Baidu for live local spots...' : `Looking up food from ${countryName(country)}...`);
+
     try {
-      // Fetch mixed real-live + offline curated candidates
-      const allCandidates = await discoverFoodCandidates(selectedCityLabel, selectedFoodMode);
-
-      // Use the picking logic which handles its own deck shuffling and history tracking
-      const gem = pickDiscoveredFoodSuggestion(historyKey, allCandidates);
-
-      setSelectedFoodSuggestion({
-        city: selectedCityLabel,
-        dish: gem.dish,
-        restaurant: gem.restaurant,
-        location: gem.location,
-        imageUrl: gem.imageUrl,
-        locationPreviewUrl: undefined,
-        vibe: gem.vibe,
-        source: gem.source,
-      });
-      
+      const candidates = await discoverFoodCandidates(selectedCityLabel, selectedFoodMode, country);
+      const candidate = pickFoodCandidate(`${chosenCityKey}:${country}:${selectedFoodMode}`, candidates);
+      if (!candidate) {
+        setSelectedFoodSuggestion(null);
+        setFoodPickerMessage(`Couldn't reach the food sources for ${countryName(country)}. Check the connection and spin again.`);
+        return;
+      }
+      const complete = await completeFoodCandidate(candidate);
+      setFoodImageFailed(false);
+      setSelectedFoodSuggestion({ ...complete, city: selectedCityLabel, country });
       setFoodPickerMessage(selectedFoodMode === 'must_try'
         ? 'Must-try classic result ready.'
         : 'Local favorite result ready.');
@@ -2186,7 +2037,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h3 className="font-bold text-slate-800 dark:text-slate-100">Must-Try Food Picker</h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">Chooses China-first sources first, then falls back only if needed.</p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{foodSourceNote}</p>
                 </div>
                 <button
                   type="button"
@@ -2198,6 +2049,33 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               </div>
 
               <div className="space-y-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 p-3">
+                {foodCountries.length > 1 && (
+                  <div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Country</div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {foodCountries.map((code) => (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => {
+                            setSelectedFoodCountry(code);
+                            setSelectedFoodSuggestion(null);
+                            setFoodPickerMessage(`${countryName(code)} food. Pick a style and spin.`);
+                          }}
+                          aria-pressed={foodCountry === code}
+                          className={clsx(
+                            "rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
+                            foodCountry === code
+                              ? "bg-slate-900 text-white dark:bg-rose-600"
+                              : "bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-700"
+                          )}
+                        >
+                          {countryFlag(code)} {countryName(code)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
                 <div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">City</div>
                   <div className="mt-2 flex flex-wrap gap-2">
@@ -2260,57 +2138,88 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 {isFoodSpinning ? 'Finding your next pick...' : (selectedFoodMode === 'must_try' ? 'Spin City Classics' : 'Spin Local Picks')}
               </button>
 
-              {selectedFoodSuggestion ? (
+              {selectedFoodSuggestion ? (() => {
+                const suggestion = selectedFoodSuggestion;
+                const pack = packFor(suggestion.country);
+                const query = `${suggestion.dish} ${suggestion.city}`;
+                const linkClass = "inline-flex items-center gap-2 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors";
+                return (
                 <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
                   <div className="relative">
-                    <img
-                      src={selectedFoodSuggestion.imageUrl}
-                      alt={selectedFoodSuggestion.dish}
-                      className="w-full h-44 object-cover"
-                    />
+                    {suggestion.imageUrl && !foodImageFailed ? (
+                      <img
+                        src={suggestion.imageUrl}
+                        alt={suggestion.dish}
+                        onError={() => setFoodImageFailed(true)}
+                        className="w-full h-44 object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-44 flex items-center justify-center bg-gradient-to-br from-rose-400 via-orange-300 to-amber-200 dark:from-rose-900 dark:via-orange-900 dark:to-amber-900">
+                        <Utensils className="w-12 h-12 text-white/70" />
+                      </div>
+                    )}
                     <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
                     <div className="absolute bottom-3 left-4 right-4">
-                      <div className="text-lg font-extrabold text-white drop-shadow-md">{selectedFoodSuggestion.dish}</div>
+                      <div className="text-lg font-extrabold text-white drop-shadow-md">{suggestion.dish}</div>
                       <div className="text-xs text-white/80 mt-0.5 flex items-center gap-1.5">
                         <MapPin className="w-3 h-3" />
-                        {selectedFoodSuggestion.restaurant}
+                        Find it in {suggestion.city}
                       </div>
                     </div>
                   </div>
                   <div className="p-3 space-y-2.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      {selectedFoodSuggestion.vibe && (
+                      {suggestion.vibe && (
                         <div className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/30 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                          <span>✨</span> {selectedFoodSuggestion.vibe}
+                          <span>✨</span> {suggestion.vibe}
                         </div>
                       )}
-                      {selectedFoodSuggestion.source && (
+                      {suggestion.source && (
                         <div className="inline-flex items-center gap-1 rounded-full bg-sky-100 dark:bg-sky-900/30 px-2.5 py-1 text-[11px] font-bold text-sky-700 dark:text-sky-300">
-                          🔍 {selectedFoodSuggestion.source}
+                          🔍 {suggestion.source}
                         </div>
                       )}
                     </div>
-                    <a
-                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${selectedFoodSuggestion.restaurant} ${selectedFoodSuggestion.location}`)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-                    >
+                    {suggestion.extract && (
+                      <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-4">{suggestion.extract}</p>
+                    )}
+                    {pack.localMap && (
+                      <a href={pack.localMap.url(query)} target="_blank" rel="noopener noreferrer" className={linkClass}>
+                        <MapPin className="w-3.5 h-3.5 text-rose-500" />
+                        Find it on {pack.localMap.name}
+                        <ExternalLink className="w-3 h-3 ml-auto opacity-50" />
+                      </a>
+                    )}
+                    <a href={googleMapsSearchUrl(query)} target="_blank" rel="noopener noreferrer" className={linkClass}>
                       <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                      {selectedFoodSuggestion.location}
+                      Find it on Google Maps
                       <ExternalLink className="w-3 h-3 ml-auto opacity-50" />
                     </a>
-                    <a
-                      href={`https://www.xiaohongshu.com/search_result?keyword=${encodeURIComponent(`${selectedFoodSuggestion.city} ${selectedFoodSuggestion.dish} ${selectedFoodSuggestion.restaurant}`)}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-2 w-full px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-900/20 text-xs font-bold text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/30 transition-colors"
-                    >
-                      🔴 View on Rednote / 小红书
-                    </a>
+                    {pack.foodSearch && (
+                      <a
+                        href={pack.foodSearch.url(query)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 w-full px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-900/20 text-xs font-bold text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/30 transition-colors"
+                      >
+                        {pack.foodSearch.name === 'RedNote' ? '🔴 View on Rednote / 小红书' : `Look it up on ${pack.foodSearch.name}`}
+                        <ExternalLink className="w-3 h-3 ml-auto opacity-50" />
+                      </a>
+                    )}
+                    {suggestion.wikiTitle && (
+                      <a
+                        href={`https://en.wikipedia.org/wiki/${encodeURIComponent(suggestion.wikiTitle.replace(/ /g, '_'))}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-500"
+                      >
+                        Read about it on Wikipedia <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
                   </div>
                 </div>
-              ) : (
+                );
+              })() : (
                 <div className={clsx(
                   "text-xs text-center rounded-2xl p-5",
                   isFoodSpinning 
@@ -2496,6 +2405,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 <ActivityItem 
                   activity={activity} 
                   costSign={costSign}
+                  localMap={tripLocalMap}
                   isEditing={isEditingMode && editingActivityIndex === originalIndex}
                   onEdit={(updated) => handleUpdateActivity(currentDay.day, originalIndex, updated)}
                   onDelete={() => handleDeleteActivity(currentDay.day, originalIndex)}
@@ -2705,6 +2615,17 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                     >
                       <ExternalLink className="w-3.5 h-3.5" /> Preview Map
                     </a>
+                    {tripLocalMap && (
+                      <a
+                        href={tripLocalMap.url(`${newActivity.name} ${newActivity.location || ''}`.trim())}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-colors"
+                        style={{ backgroundColor: 'var(--bg)', color: 'var(--accent)' }}
+                      >
+                        <MapPin className="w-3.5 h-3.5" /> {tripLocalMap.name}
+                      </a>
+                    )}
                     <a 
                       href={`https://www.google.com/search?q=${encodeURIComponent(newActivity.name + ' ' + (newActivity.location || ''))}&tbm=isch`}
                       target="_blank" 

@@ -1,6 +1,7 @@
 import type { Itinerary } from '../data';
 import { countryName, currencyOfCountry } from './countries';
 import { currencyName } from './currency';
+import { packFor, plugAdvice } from './destinationPacks';
 import { tripPlaces } from './trips';
 
 export type ChecklistCategory = 'Packing' | 'Pre-trip' | 'Daily';
@@ -94,6 +95,39 @@ const abroadItems = (destinations: string[], home: string): ChecklistItem[] => {
       .map((code) => `${currencyName(code)} (${code})`),
   );
   const item = (id: string, text: string, category: ChecklistCategory): ChecklistItem => ({ id, text, category, completed: false });
+  const packs = destinations.map(packFor);
+
+  const languages = Array.from(new Set(
+    packs.flatMap((pack) => (pack.language ?? '').split(' / ')).filter((language) => language && language !== 'English'),
+  ));
+  const translation = languages.length
+    ? `Translation app installed with offline ${joinNames(languages)}`
+    : 'Translation app installed (offline packs if available)';
+
+  const localApps = Array.from(new Set(
+    packs.flatMap((pack) => pack.apps.map((app) => app.name)).filter((name) => !name.startsWith('Google ')),
+  )).slice(0, 6);
+  const apps = localApps.length
+    ? `Local apps installed: ${localApps.join(', ')}`
+    : `Local ride-hailing and transit apps for ${places} installed`;
+
+  const numbers = packs
+    .filter((pack) => pack.emergency?.length)
+    .map((pack) => `${countryName(pack.country)} ${Array.from(new Set(pack.emergency!.map((entry) => entry.number))).join(' / ')}`);
+  const emergency = numbers.length
+    ? `Emergency numbers saved (${numbers.join('; ')}) + embassy info offline`
+    : 'Emergency contacts + embassy info saved offline';
+
+  // Plugs: say which countries need an adapter, and which type.
+  const advice = destinations.map((code) => ({ code, ...plugAdvice(home, code) }));
+  const needAdapter = advice.filter((entry) => entry.fit === 'adapter' || entry.fit === 'some');
+  const plug = advice.every((entry) => entry.fit === 'fits')
+    ? `Multi-port USB charger (plugs from ${countryName(home)} fit in ${places})`
+    : needAdapter.length && advice.every((entry) => entry.fit !== 'unknown')
+      ? `Plug adapter for ${joinNames(needAdapter.map(({ code }) => `${countryName(code)} (type ${packFor(code).plugs!.types.join('/')})`))} + multi-port USB`
+      : `Plug adapter for ${places} + multi-port USB`;
+  const voltage = advice.filter((entry) => entry.voltageDiffers).map(({ code }) => `${packFor(code).plugs!.volts} V`);
+
   return [
     item('pre-1', `${places} visa / entry requirements confirmed`, 'Pre-trip'),
     item('pre-2', 'Passport valid for 6+ months', 'Pre-trip'),
@@ -105,16 +139,17 @@ const abroadItems = (destinations: string[], home: string): ChecklistItem[] => {
     ...(moneyNames ? [item('pre-8', `${moneyNames} cash plan (small notes for backup)`, 'Pre-trip')] : []),
     item('pre-9', 'Connectivity plan ready (eSIM / SIM / roaming)', 'Pre-trip'),
     item('pre-10', `Offline maps downloaded for ${places}`, 'Pre-trip'),
-    item('pre-11', 'Translation app installed (offline packs if available)', 'Pre-trip'),
-    item('pre-12', `Local ride-hailing and transit apps for ${places} installed`, 'Pre-trip'),
-    item('pre-13', 'Emergency contacts + embassy info saved offline', 'Pre-trip'),
+    item('pre-11', translation, 'Pre-trip'),
+    item('pre-12', apps, 'Pre-trip'),
+    item('pre-13', emergency, 'Pre-trip'),
     item('pre-14', 'First-night plan ready (arrival transport + check-in time)', 'Pre-trip'),
 
     item('pack-1', 'Passport + visa packed (easy access)', 'Packing'),
     item('pack-2', 'Wallet setup: cards + some cash + spare card stored separately', 'Packing'),
     item('pack-3', 'Phone charger + backup cable', 'Packing'),
     item('pack-4', 'Power bank (carry-on) + charging cable', 'Packing'),
-    item('pack-5', `Plug adapter for ${places} + multi-port USB`, 'Packing'),
+    item('pack-5', plug, 'Packing'),
+    ...(voltage.length ? [item('pack-14', `Hair dryer / straightener works on ${joinNames(Array.from(new Set(voltage)))} (chargers usually do)`, 'Packing')] : []),
     item('pack-6', 'Comfortable walking shoes', 'Packing'),
     item('pack-7', 'Light rain jacket / umbrella', 'Packing'),
     item('pack-8', 'Sunscreen + hat / sunglasses', 'Packing'),

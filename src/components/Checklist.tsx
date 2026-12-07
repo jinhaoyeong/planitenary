@@ -8,6 +8,7 @@ import { hapticTap } from '../lib/haptics';
 import { useAuth } from '../contexts/AuthContext';
 import type { Itinerary } from '../data';
 import { defaultChecklistFor, type ChecklistCategory, type ChecklistItem } from '../lib/checklistPacks';
+import { LocalGuide } from './LocalGuide';
 
 type Category = ChecklistCategory;
 
@@ -210,6 +211,8 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
           Pre-trip chores, daily reminders, and everything that needs to fit in the suitcase.
         </p>
       </div>
+
+      <LocalGuide itinerary={itinerary} />
 
       {/* Progress Bar */}
       <div className="editorial-card p-5 md:p-7 transition-colors duration-300">
