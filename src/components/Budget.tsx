@@ -5,8 +5,11 @@ import type { Itinerary } from '../data';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
 import { clsx } from 'clsx';
-import { useCurrency } from '../contexts/CurrencyContext';
-import { editionWallet } from '../edition';
+import { useTripMoney } from '../hooks/useTripMoney';
+import { convertCurrency, detectCurrency, numbersIn, type CurrencyCode } from '../lib/currency';
+import { LEGACY_BUDGET_CURRENCY, describeTripPlaces, tripCurrencies, tripPlaces } from '../lib/trips';
+import { TripPlacesDialog } from './TripPlacesDialog';
+import { walletFor, type WalletCopy } from '../edition';
 import { useAuth } from '../contexts/AuthContext';
 import { CurrencySelector, CompactCurrencySelector } from './CurrencySelector';
 
@@ -32,14 +35,19 @@ type BudgetCategoryKey = 'flights' | 'accommodation' | 'transportation' | 'food'
 export interface ExpenseRecord {
   id: string;
   description: string;
-  amountMYR: number;
-  amountCNY: number;
+  /** What it came to in each currency when logged, e.g. { CNY: 45, MYR: 28.13 }. */
+  amounts?: Record<CurrencyCode, number>;
+  /** Older records, from when the wallet only knew ringgit and yuan. */
+  amountMYR?: number;
+  amountCNY?: number;
   paidBy: 'You' | 'Travel partner';
   category: BudgetCategoryKey | 'general';
   date: string;
 }
 
 export interface CustomBudget {
+  /** The currency every figure here is in. Older budgets were all ringgit. */
+  currency?: CurrencyCode;
   flights: BudgetCategory;
   accommodation: BudgetCategory;
   transportation: BudgetCategory;
@@ -75,45 +83,66 @@ const normalizeBudget = (budget: CustomBudget | null | undefined): CustomBudget 
   };
 };
 
+/** Every amount a logged expense is known in, old or new format. */
+const expenseAmounts = (expense: ExpenseRecord): Record<CurrencyCode, number> => {
+  if (expense.amounts && Object.keys(expense.amounts).length > 0) return expense.amounts;
+  const legacy: Record<CurrencyCode, number> = {};
+  if (typeof expense.amountMYR === 'number') legacy.MYR = expense.amountMYR;
+  if (typeof expense.amountCNY === 'number') legacy.CNY = expense.amountCNY;
+  return legacy;
+};
+
+/**
+ * A new trip's starting budget, in the travellers' own currency. The
+ * placeholder ranges were written for ringgit, so other currencies start
+ * those at zero instead of guessing.
+ */
 const createDefaultBudget = (
-  transportMYR: number,
-  foodMYR: number,
-  activitiesMYR: number,
+  transport: number,
+  food: number,
+  activities: number,
   costs: {
     transport: { details: BudgetItem[] };
     food: { details: BudgetItem[] };
     activities: { details: BudgetItem[] };
-  }
-): CustomBudget => ({
+  },
+  currency: CurrencyCode,
+  wallet: WalletCopy | undefined,
+): CustomBudget => {
+  const ringgit = currency === 'MYR';
+  const placeholder = (valueInRinggit: number) => (ringgit ? valueInRinggit : 0);
+  return {
+  currency,
   flights: {
-    min: 1200,
-    max: 2000,
-    items: editionWallet?.startingItems.flights.map((item) => ({ ...item })) ?? [
+    min: placeholder(1200),
+    max: placeholder(2000),
+    items: wallet?.startingItems.flights.map((item) => ({ ...item })) ?? [
       { id: 'def-flight-1', label: 'Round-trip transport', cost: 'Add estimate' },
       { id: 'def-flight-2', label: 'Baggage & extras', cost: 'Add estimate' }
     ]
   },
   accommodation: {
-    min: 1500,
-    max: 3000,
-    items: editionWallet?.startingItems.accommodation.map((item) => ({ ...item })) ?? [
+    min: placeholder(1500),
+    max: placeholder(3000),
+    items: wallet?.startingItems.accommodation.map((item) => ({ ...item })) ?? [
       { id: 'def-acc-1', label: 'Average nightly rate', cost: 'Add estimate' },
       { id: 'def-acc-2', label: 'Number of nights', cost: 'Add estimate' }
     ]
   },
-  transportation: { min: transportMYR + 200, max: transportMYR + 500, items: costs.transport.details },
-  food: { min: foodMYR + 500, max: foodMYR + 1000, items: costs.food.details },
-  activities: { min: activitiesMYR, max: activitiesMYR + 300, items: costs.activities.details },
+  transportation: { min: transport + placeholder(200), max: transport + placeholder(500), items: costs.transport.details },
+  food: { min: food + placeholder(500), max: food + placeholder(1000), items: costs.food.details },
+  activities: { min: activities, max: activities + placeholder(300), items: costs.activities.details },
   misc: {
-    min: 500,
-    max: 1000,
+    min: placeholder(500),
+    max: placeholder(1000),
     items: [
-      { id: 'def-misc-1', label: 'eSIM / Roaming', cost: 'RM 80' },
-      { id: 'def-misc-2', label: 'Souvenirs', cost: 'RM 300' }
+      { id: 'def-misc-1', label: 'eSIM / Roaming', cost: ringgit ? 'RM 80' : 'Add estimate' },
+      { id: 'def-misc-2', label: 'Souvenirs', cost: ringgit ? 'RM 300' : 'Add estimate' }
     ]
   },
   expenses: []
-});
+  };
+};
 
 interface BudgetCardProps {
   title: string;
@@ -125,7 +154,10 @@ interface BudgetCardProps {
   details?: BudgetItem[];
   min?: number;
   max?: number;
-  parseCost?: (cost: string) => number;
+  /** An item's amount in its own currency, for editing. */
+  parseCost?: (item: BudgetItem) => number;
+  /** The sign an edited item keeps, so editing never changes its currency. */
+  costPrefix?: (item: BudgetItem) => string;
 }
 
 const BudgetCard = ({
@@ -145,7 +177,8 @@ const BudgetCard = ({
   getDisplayItemCost,
   min,
   max,
-  parseCost
+  parseCost,
+  costPrefix
 }: BudgetCardProps & {
   isEditing: boolean;
   onUpdateRange: (type: 'min' | 'max', value: string) => void;
@@ -157,7 +190,6 @@ const BudgetCard = ({
   getDisplayItemCost: (item: BudgetItem) => string;
   min?: number;
   max?: number;
-  parseCost?: (cost: string) => number;
 }) => {
   const [minInput, setMinInput] = React.useState(min?.toString() ?? '');
   const [maxInput, setMaxInput] = React.useState(max?.toString() ?? '');
@@ -257,10 +289,10 @@ const BudgetCard = ({
               <div className="flex gap-1.5 sm:gap-1 items-center">
                 <input
                   type="number"
-                  value={parseCost?.(detail.cost) || 0}
-                  onChange={(e) => onUpdateItem(detail.id!, 'cost', `${currencySymbol} ${e.target.value}`)}
+                  value={parseCost?.(detail) || 0}
+                  onChange={(e) => onUpdateItem(detail.id!, 'cost', `${costPrefix?.(detail) ?? currencySymbol} ${e.target.value}`)}
                   className="editorial-input is-compact w-full sm:w-20" style={{ textAlign: 'right' }}
-                  placeholder={currencySymbol}
+                  placeholder={costPrefix?.(detail) ?? currencySymbol}
                 />
                 <button onClick={() => onDeleteItem(detail.id!)} className="text-red-400 hover:text-red-600 p-1.5 flex-shrink-0">
                   <X className="w-4 h-4" />
@@ -298,16 +330,28 @@ const BudgetCard = ({
   );
 };
 
-export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
+export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary; onItineraryChange?: (itinerary: Itinerary) => void }) => {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
   const [activeView, setActiveView] = React.useState<'budget' | 'expenses'>('budget');
-  const { currency, convert, rates } = useCurrency();
-  const currencySymbol = currency === 'MYR' ? 'RM' : '¥';
-  const [customBudget, setCustomBudget] = React.useState<CustomBudget>(createDefaultBudget(0, 0, 0, {
+  const [showPlaces, setShowPlaces] = React.useState(false);
+  const places = tripPlaces(itinerary);
+  const wallet = walletFor(itinerary.id);
+  const { home: homeCurrency, local: localCurrencies } = tripCurrencies(itinerary);
+  /** What the trip's own plans are priced in when they name no currency. */
+  const localCurrency = localCurrencies[0] ?? homeCurrency;
+  const [customBudget, setCustomBudget] = React.useState<CustomBudget>(() => createDefaultBudget(0, 0, 0, {
     transport: { details: [] },
     food: { details: [] },
     activities: { details: [] }
-  }));
+  }, homeCurrency, wallet));
+  /** Saved figures stay in the currency they were written in, whatever is showing. */
+  const budgetCurrency = customBudget.currency ?? LEGACY_BUDGET_CURRENCY;
+  const money = useTripMoney(itinerary, [budgetCurrency]);
+  const { display, rates } = money;
+  const currencySymbol = money.label(display);
+  /** Every currency a cost on this page might be written in, likeliest first. */
+  const knownCurrencies = Array.from(new Set([budgetCurrency, ...money.options, localCurrency]));
+  const toDisplay = (valueInBudgetCurrency: number) => money.convert(valueInBudgetCurrency, budgetCurrency, display);
 
   const [isEditing, setIsEditing] = React.useState(false);
   const [showAddItemModal, setShowAddItemModal] = React.useState(false);
@@ -325,25 +369,26 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     const foodDetails: BudgetItem[] = [];
     const activityDetails: BudgetItem[] = [];
 
+    const tripCurrenciesList = [localCurrency, homeCurrency, ...localCurrencies];
     itinerary.days.forEach(day => {
       day.activities.forEach((activity, i) => {
         if (activity.cost) {
-          const matches = activity.cost.match(/(\d+(\.\d+)?)/g);
-          if (matches && matches.length > 0) {
-            const values = matches.map(parseFloat);
-            // Cost in itinerary is in RMB
-            const costInRMB = values.reduce((a, b) => a + b, 0) / values.length;
-            const costInMYR = convert(costInRMB, 'MYR');
+          const values = numbersIn(activity.cost);
+          if (values.length > 0) {
+            // "50-80" means about 65. Plans are priced in the local money unless they say otherwise.
+            const costAsWritten = values.reduce((a, b) => a + b, 0) / values.length;
+            const writtenIn = detectCurrency(activity.cost, tripCurrenciesList) ?? localCurrency;
+            const costAtHome = convertCurrency(costAsWritten, writtenIn, homeCurrency, rates) ?? 0;
 
             const item = { id: `auto-${day.day}-${i}`, label: activity.name, cost: activity.cost };
             if (activity.type === 'travel') {
-              transportCost += costInMYR;
+              transportCost += costAtHome;
               transportDetails.push(item);
             } else if (activity.type === 'food') {
-              foodCost += costInMYR;
+              foodCost += costAtHome;
               foodDetails.push(item);
             } else if (activity.type === 'sight' || activity.type === 'culture' || activity.type === 'nature') {
-              activityCost += costInMYR;
+              activityCost += costAtHome;
               activityDetails.push(item);
             }
           }
@@ -356,11 +401,13 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
       food: { total: foodCost, details: foodDetails },
       activities: { total: activityCost, details: activityDetails }
     };
-  }, [itinerary, convert]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itinerary, rates, homeCurrency, localCurrency, localCurrencies.join(',')]);
 
-  const transportMYR = Math.ceil(costs.transport.total);
-  const foodMYR = Math.ceil(costs.food.total);
-  const activitiesMYR = Math.ceil(costs.activities.total);
+  // The trip's own plans, added up in the home currency.
+  const transportAtHome = Math.ceil(costs.transport.total);
+  const foodAtHome = Math.ceil(costs.food.total);
+  const activitiesAtHome = Math.ceil(costs.activities.total);
 
   useEffect(() => {
     budgetSyncReadyRef.current = false;
@@ -369,7 +416,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     const saved = normalizeBudget(loadFromStorage<CustomBudget>(storageKey));
     const savedMeta = loadFromStorage<BudgetStorageMeta>(getBudgetMetaStorageKey(itinerary.id));
     const localUpdatedAt = savedMeta?.updatedAt;
-    const defaultBudget = createDefaultBudget(transportMYR, foodMYR, activitiesMYR, costs);
+    const defaultBudget = createDefaultBudget(transportAtHome, foodAtHome, activitiesAtHome, costs, homeCurrency, wallet);
     const initialBudget = saved || defaultBudget;
     
     // Set initial budget immediately
@@ -457,7 +504,8 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     setTimeout(() => {
       budgetSyncReadyRef.current = true;
     }, 100);
-  }, [itinerary.id, transportMYR, foodMYR, activitiesMYR, costs, user?.id, isDemoUser, isLocalTestUser]); // Explicitly include dependencies
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [itinerary.id, transportAtHome, foodAtHome, activitiesAtHome, costs, homeCurrency, user?.id, isDemoUser, isLocalTestUser]); // Explicitly include dependencies
 
   useEffect(() => {
     if (!budgetSyncReadyRef.current) return;
@@ -487,13 +535,13 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
 
   const updateRange = (category: BudgetCategoryKey, type: 'min' | 'max', value: string) => {
     const numValue = parseInt(value) || 0;
-    // Convert from selected currency back to MYR for storage
-    const valueInMYR = currency === 'CNY' ? Math.round(numValue / rates.CNY) : numValue;
+    // Typed in the currency on screen, stored in the budget's own.
+    const stored = display === budgetCurrency ? numValue : Math.round(money.convert(numValue, display, budgetCurrency));
     setCustomBudget(prev => ({
       ...prev,
       [category]: {
         ...prev[category],
-        [type]: valueInMYR
+        [type]: stored
       }
     }));
   };
@@ -511,21 +559,23 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
   };
 
   const [showAddExpenseModal, setShowAddExpenseModal] = React.useState(false);
-  const [expenseDraft, setExpenseDraft] = React.useState<Partial<ExpenseRecord>>({
+  /** `amount` is in whichever currency is showing while it is typed. */
+  const [expenseDraft, setExpenseDraft] = React.useState<Partial<ExpenseRecord> & { amount?: number }>({
     description: '',
-    amountMYR: 0,
+    amount: 0,
     paidBy: 'You',
     category: 'general',
   });
   
   const handleAddExpense = () => {
-    if (!expenseDraft.description || !expenseDraft.amountMYR) return;
-    
+    if (!expenseDraft.description || !expenseDraft.amount) return;
+
+    const amounts: Record<CurrencyCode, number> = { [display]: expenseDraft.amount };
+    if (budgetCurrency !== display) amounts[budgetCurrency] = money.convert(expenseDraft.amount, display, budgetCurrency);
     const newExpense: ExpenseRecord = {
       id: Date.now().toString(),
       description: expenseDraft.description,
-      amountMYR: expenseDraft.amountMYR,
-      amountCNY: expenseDraft.amountMYR * rates.CNY,
+      amounts,
       paidBy: expenseDraft.paidBy as 'You' | 'Travel partner',
       category: expenseDraft.category as BudgetCategoryKey | 'general',
       date: new Date().toISOString(),
@@ -539,7 +589,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     setShowAddExpenseModal(false);
     setExpenseDraft({
       description: '',
-      amountMYR: 0,
+      amount: 0,
       paidBy: 'You',
       category: 'general',
     });
@@ -552,9 +602,17 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     }));
   };
 
+  /** An expense in the currency on screen: exactly as logged when it was logged in it. */
+  const expenseInDisplay = (expense: ExpenseRecord) => {
+    const amounts = expenseAmounts(expense);
+    if (typeof amounts[display] === 'number') return amounts[display];
+    const from = typeof amounts[budgetCurrency] === 'number' ? budgetCurrency : Object.keys(amounts)[0];
+    return from ? money.convert(amounts[from], from, display) : 0;
+  };
+
   const getExpensesTotal = () => {
     const expenses = customBudget.expenses || [];
-    return expenses.reduce((sum, e) => sum + (currency === 'CNY' ? e.amountCNY : e.amountMYR), 0);
+    return expenses.reduce((sum, e) => sum + expenseInDisplay(e), 0);
   };
 
   const deleteCustomItem = (category: BudgetCategoryKey, id: string) => {
@@ -596,38 +654,51 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
     return customBudget[category]?.items || [];
   };
 
-  const parseBudgetItemCost = (value: string) => {
-    if (!value) return 0;
+  /**
+   * An item's amount and the currency it is written in. A bare number is in
+   * the budget's currency, except items copied from the itinerary, which are
+   * in the local money. Text with no amount ("Add estimate", "10 Nights")
+   * reads as nothing.
+   */
+  const readItemCost = (item: BudgetItem): { amount: number; currency: CurrencyCode } | null => {
+    const value = item.cost;
+    if (!value) return null;
+    const plainCurrency = item.id.startsWith('auto-') ? localCurrency : budgetCurrency;
     const normalized = value.replace(/,/g, '').trim();
-    if (/^\d+(\.\d+)?$/.test(normalized)) return Number(normalized);
-    if (!/rm/i.test(normalized)) return 0;
-    const match = normalized.match(/(\d+(\.\d+)?)/);
-    if (!match) return 0;
-    return Number(match[1]) || 0;
+    if (/^\d+(\.\d+)?$/.test(normalized)) return { amount: Number(normalized), currency: plainCurrency };
+    const currency = detectCurrency(value, item.id.startsWith('auto-') ? [localCurrency, ...knownCurrencies] : knownCurrencies);
+    const [first] = numbersIn(value);
+    if (!currency || first === undefined) return null;
+    return { amount: first, currency };
   };
 
   const getItemsTotal = (items: BudgetItem[]) => {
-    return items.reduce((sum, item) => sum + parseBudgetItemCost(item.cost), 0);
+    return items.reduce((sum, item) => {
+      const cost = readItemCost(item);
+      return cost ? sum + money.convert(cost.amount, cost.currency, budgetCurrency) : sum;
+    }, 0);
   };
 
-  // Helper to convert budget item cost to selected currency for display
-  const getDisplayCost = (cost: string): string => {
-    const costValue = parseBudgetItemCost(cost);
-    // Budget items are stored in MYR format, so we convert to selected currency
-    const convertedValue = convert(costValue, 'MYR');
+  /** An item's cost in the currency on screen. */
+  const getDisplayItemCost = (item: BudgetItem): string => {
+    const cost = item.cost;
+    const read = readItemCost(item);
+    const convertedValue = read ? Math.round(money.convert(read.amount, read.currency, display)) : 0;
     if (cost.includes('/ pax')) {
       return `${currencySymbol} ${convertedValue.toLocaleString()} / pax`;
     }
     if (cost.includes('Nights')) {
       return `${cost.replace('RM ', '').replace('RM', '')} Nights`;
     }
+    if (!read) return cost;
     return `${currencySymbol} ${convertedValue.toLocaleString()}`;
   };
 
-  // Helper to get raw cost for display in non-editing mode
-  const getDisplayItemCost = (item: BudgetItem): string => {
-    return getDisplayCost(item.cost);
-  };
+  const getItemEditAmount = (item: BudgetItem) => readItemCost(item)?.amount ?? 0;
+  const getItemEditPrefix = (item: BudgetItem) => money.label(readItemCost(item)?.currency ?? display);
+
+  /** The trip's own plan totals are kept in the home currency; the budget may be in another. */
+  const fromHome = (valueAtHome: number) => homeCurrency === budgetCurrency ? valueAtHome : Math.round(money.convert(valueAtHome, homeCurrency, budgetCurrency));
 
   const getCategoryRange = (category: BudgetCategoryKey, fallbackMin: number, fallbackMax: number): BudgetRange => {
     const categoryData = customBudget[category];
@@ -643,18 +714,18 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
   const accommodationRange = getCategoryRange('accommodation', customBudget.accommodation.min, customBudget.accommodation.max);
   const transportationRange = getCategoryRange(
     'transportation',
-    customBudget.transportation?.min || transportMYR,
-    customBudget.transportation?.max || (transportMYR + 300)
+    customBudget.transportation?.min || fromHome(transportAtHome),
+    customBudget.transportation?.max || fromHome(transportAtHome + (homeCurrency === 'MYR' ? 300 : 0))
   );
   const foodRange = getCategoryRange(
     'food',
-    customBudget.food?.min || foodMYR,
-    customBudget.food?.max || (foodMYR + 500)
+    customBudget.food?.min || fromHome(foodAtHome),
+    customBudget.food?.max || fromHome(foodAtHome + (homeCurrency === 'MYR' ? 500 : 0))
   );
   const activitiesRange = getCategoryRange(
     'activities',
-    customBudget.activities?.min || activitiesMYR,
-    customBudget.activities?.max || (activitiesMYR + 200)
+    customBudget.activities?.min || fromHome(activitiesAtHome),
+    customBudget.activities?.max || fromHome(activitiesAtHome + (homeCurrency === 'MYR' ? 200 : 0))
   );
   const miscRange = getCategoryRange('misc', customBudget.misc.min, customBudget.misc.max);
 
@@ -686,13 +757,26 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
           <p className="mt-5 max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
             {activeView === 'budget'
               ? (itinerary.cities.length > 0
-                ? `A gentle estimate for ${editionWallet ? `${editionWallet.audience} in ` : ''}${itinerary.cities.join(' & ')}.`
+                ? `A gentle estimate for ${wallet ? `${wallet.audience} in ` : ''}${itinerary.cities.join(' & ')}.`
                 : 'Add destinations to shape your first estimate.')
               : "Real-time expense tracking while we're on the road."}
             <span className="block text-sm mt-1 font-display-italic">
-              {currency === 'CNY' ? 'shown in ¥ (CNY)' : 'shown in RM (MYR)'}
+              shown in {currencySymbol} ({display})
             </span>
           </p>
+          <div className="mt-3 mb-6 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm" style={{ color: 'var(--ink-muted)' }}>
+            <span>{describeTripPlaces(places.home, places.destinations)}</span>
+            {onItineraryChange && (
+              <button
+                type="button"
+                onClick={() => setShowPlaces(true)}
+                className="font-semibold underline underline-offset-4"
+                style={{ color: 'var(--accent)' }}
+              >
+                Change
+              </button>
+            )}
+          </div>
 
           {/* Segmented Control for Views */}
           <div className="flex justify-center mb-6">
@@ -728,10 +812,10 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
           <div className="flex flex-col sm:flex-row justify-center items-stretch sm:items-center gap-3 sm:gap-4 w-full">
             {/* Mobile: Compact Selector | Desktop: Full Selector */}
             <div className="sm:hidden w-full flex justify-center">
-              <CompactCurrencySelector />
+              <CompactCurrencySelector money={money} />
             </div>
             <div className="hidden sm:block max-w-full overflow-x-auto">
-              <CurrencySelector />
+              <CurrencySelector money={money} />
             </div>
             {/* Edit Button */}
             {activeView === 'budget' && (
@@ -756,17 +840,17 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
       {activeView === 'budget' && (
         <div className="editorial-card p-6 md:p-12 text-center relative overflow-hidden">
           <div className="relative z-10">
-            <div className="eyebrow justify-center mb-4">{editionWallet?.totalEyebrow ?? 'Total estimate'}</div>
+            <div className="eyebrow justify-center mb-4">{wallet?.totalEyebrow ?? 'Total estimate'}</div>
             <div
               className="font-display text-5xl sm:text-6xl md:text-[7rem] leading-[0.92] break-words tracking-tight"
               style={{ color: 'var(--ink)' }}
             >
-              {currencySymbol}{convert(totalMin, 'MYR').toLocaleString()}
+              {currencySymbol}{Math.round(toDisplay(totalMin)).toLocaleString()}
               <span className="font-display-italic mx-2 md:mx-4" style={{ color: 'var(--accent)' }}>—</span>
-              {currencySymbol}{convert(totalMax, 'MYR').toLocaleString()}
+              {currencySymbol}{Math.round(toDisplay(totalMax)).toLocaleString()}
             </div>
             <div className="text-base md:text-lg mt-6 mb-8" style={{ color: 'var(--ink-muted)' }}>
-              {editionWallet?.rangeNote ?? 'A flexible range that adapts as you add destinations and plans.'}
+              {wallet?.rangeNote ?? 'A flexible range that adapts as you add destinations and plans.'}
             </div>
 
             <div className="flex flex-col sm:flex-row justify-center gap-3 md:gap-4 text-xs md:text-sm font-medium">
@@ -807,7 +891,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50 text-center">
               <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Total Spent</div>
               <div className="text-xl font-bold text-slate-900 dark:text-white">
-                {currencySymbol} {getExpensesTotal().toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {currencySymbol} {money.amount(getExpensesTotal(), display, 2)}
               </div>
             </div>
           </div>
@@ -832,7 +916,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
                   <div className="flex items-center gap-3 sm:gap-4 shrink-0">
                     <div className="text-right">
                       <div className="font-bold text-slate-900 dark:text-white text-sm sm:text-base">
-                        {currencySymbol} {(currency === 'CNY' ? expense.amountCNY : expense.amountMYR).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        {currencySymbol} {money.amount(expenseInDisplay(expense), display, 2)}
                       </div>
                     </div>
                     <button 
@@ -864,8 +948,8 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
         <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Flights"
-            range={`${currencySymbol} ${convert(flightsRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(flightsRange.max, 'MYR').toLocaleString()}`}
-            description={editionWallet?.descriptions.flights ?? 'Add your own transport estimate and adjust it as your plans become clearer.'}
+            range={`${currencySymbol} ${Math.round(toDisplay(flightsRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(flightsRange.max)).toLocaleString()}`}
+            description={wallet?.descriptions.flights ?? 'Add your own transport estimate and adjust it as your plans become clearer.'}
             icon={Plane}
             color="text-slate-900"
             percentage={35}
@@ -878,17 +962,18 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             categoryKey="flights"
             currencySymbol={currencySymbol}
             getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.flights.min, 'MYR'))}
-            max={Math.round(convert(customBudget.flights.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
+            min={Math.round(toDisplay(customBudget.flights.min))}
+            max={Math.round(toDisplay(customBudget.flights.max))}
+            parseCost={getItemEditAmount}
+            costPrefix={getItemEditPrefix}
           />
         </motion.div>
 
         <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Accommodation"
-            range={`${currencySymbol} ${convert(accommodationRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(accommodationRange.max, 'MYR').toLocaleString()}`}
-            description={editionWallet?.descriptions.accommodation ?? 'Add lodging estimates for hotels, rentals, or any other stay.'}
+            range={`${currencySymbol} ${Math.round(toDisplay(accommodationRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(accommodationRange.max)).toLocaleString()}`}
+            description={wallet?.descriptions.accommodation ?? 'Add lodging estimates for hotels, rentals, or any other stay.'}
             icon={Hotel}
             color="text-slate-900"
             percentage={25}
@@ -901,17 +986,18 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             categoryKey="accommodation"
             currencySymbol={currencySymbol}
             getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.accommodation.min, 'MYR'))}
-            max={Math.round(convert(customBudget.accommodation.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
+            min={Math.round(toDisplay(customBudget.accommodation.min))}
+            max={Math.round(toDisplay(customBudget.accommodation.max))}
+            parseCost={getItemEditAmount}
+            costPrefix={getItemEditPrefix}
           />
         </motion.div>
 
         <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Transportation"
-            range={`${currencySymbol} ${convert(transportationRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(transportationRange.max, 'MYR').toLocaleString()}`}
-            description={editionWallet?.descriptions.transportation ?? 'Add transfers, local transit, rides, or other transport costs.'}
+            range={`${currencySymbol} ${Math.round(toDisplay(transportationRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(transportationRange.max)).toLocaleString()}`}
+            description={wallet?.descriptions.transportation ?? 'Add transfers, local transit, rides, or other transport costs.'}
             icon={Train}
             color="text-slate-900"
             percentage={15}
@@ -924,16 +1010,17 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             categoryKey="transportation"
             currencySymbol={currencySymbol}
             getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.transportation.min, 'MYR'))}
-            max={Math.round(convert(customBudget.transportation.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
+            min={Math.round(toDisplay(customBudget.transportation.min))}
+            max={Math.round(toDisplay(customBudget.transportation.max))}
+            parseCost={getItemEditAmount}
+            costPrefix={getItemEditPrefix}
           />
         </motion.div>
 
         <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Food & Dining"
-            range={`${currencySymbol} ${convert(foodRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(foodRange.max, 'MYR').toLocaleString()}`}
+            range={`${currencySymbol} ${Math.round(toDisplay(foodRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(foodRange.max)).toLocaleString()}`}
             description="Daily meals including street food, casual dining, and a few nice dinners."
             icon={Utensils}
             color="text-slate-900"
@@ -947,16 +1034,17 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             categoryKey="food"
             currencySymbol={currencySymbol}
             getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.food.min, 'MYR'))}
-            max={Math.round(convert(customBudget.food.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
+            min={Math.round(toDisplay(customBudget.food.min))}
+            max={Math.round(toDisplay(customBudget.food.max))}
+            parseCost={getItemEditAmount}
+            costPrefix={getItemEditPrefix}
           />
         </motion.div>
 
         <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Activities"
-            range={`${currencySymbol} ${convert(activitiesRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(activitiesRange.max, 'MYR').toLocaleString()}`}
+            range={`${currencySymbol} ${Math.round(toDisplay(activitiesRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(activitiesRange.max)).toLocaleString()}`}
             description="Entrance fees to parks, museums, and cultural experiences."
             icon={Ticket}
             color="text-slate-900"
@@ -970,16 +1058,17 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             categoryKey="activities"
             currencySymbol={currencySymbol}
             getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.activities.min, 'MYR'))}
-            max={Math.round(convert(customBudget.activities.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
+            min={Math.round(toDisplay(customBudget.activities.min))}
+            max={Math.round(toDisplay(customBudget.activities.max))}
+            parseCost={getItemEditAmount}
+            costPrefix={getItemEditPrefix}
           />
         </motion.div>
 
         <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
             title="Misc & Shopping"
-            range={`${currencySymbol} ${convert(miscRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(miscRange.max, 'MYR').toLocaleString()}`}
+            range={`${currencySymbol} ${Math.round(toDisplay(miscRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(miscRange.max)).toLocaleString()}`}
             description="Souvenirs, snacks, SIM cards, and unexpected expenses."
             icon={CreditCard}
             color="text-slate-900"
@@ -993,13 +1082,27 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
             categoryKey="misc"
             currencySymbol={currencySymbol}
             getDisplayItemCost={getDisplayItemCost}
-            min={Math.round(convert(customBudget.misc.min, 'MYR'))}
-            max={Math.round(convert(customBudget.misc.max, 'MYR'))}
-            parseCost={parseBudgetItemCost}
+            min={Math.round(toDisplay(customBudget.misc.min))}
+            max={Math.round(toDisplay(customBudget.misc.max))}
+            parseCost={getItemEditAmount}
+            costPrefix={getItemEditPrefix}
           />
         </motion.div>
       </motion.div>
       )}
+
+      <TripPlacesDialog
+        open={showPlaces}
+        initial={{ homeCountry: places.home, destinationCountries: places.destinations }}
+        title="Where is this trip?"
+        intro="Home sets the money your budget is kept in. Figures you've already saved keep their own currency and convert at today's rate."
+        confirmLabel="Save countries"
+        onClose={() => setShowPlaces(false)}
+        onConfirm={(value) => {
+          onItineraryChange?.({ ...itinerary, ...value });
+          setShowPlaces(false);
+        }}
+      />
 
       <AnimatePresence>
         {showAddItemModal && addItemCategory && (
@@ -1044,7 +1147,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
                   <input
                     value={draftItem.cost}
                     onChange={(e) => setDraftItem(prev => ({ ...prev, cost: e.target.value }))}
-                    placeholder={`Example: ${currency === 'MYR' ? '30' : '45'}`}
+                    placeholder={`Amount in ${display}`}
                     className="editorial-input"
                   />
                 </div>
@@ -1104,12 +1207,10 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
                   <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Amount ({currencySymbol})</label>
                   <input
                     type="number"
-                    value={expenseDraft.amountMYR || ''}
+                    value={expenseDraft.amount || ''}
                     onChange={(e) => {
-                      const val = parseFloat(e.target.value) || 0;
-                      // If user is in CNY mode, convert input back to MYR for storage
-                      const amountMYR = currency === 'CNY' ? val / rates.CNY : val;
-                      setExpenseDraft(prev => ({ ...prev, amountMYR }));
+                      const amount = parseFloat(e.target.value) || 0;
+                      setExpenseDraft(prev => ({ ...prev, amount }));
                     }}
                     placeholder="0.00"
                     className="editorial-input"
@@ -1118,7 +1219,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
 
                 <button
                   onClick={handleAddExpense}
-                  disabled={!expenseDraft.description || !expenseDraft.amountMYR}
+                  disabled={!expenseDraft.description || !expenseDraft.amount}
                   className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 disabled:hover:bg-emerald-500 text-white font-bold py-3.5 rounded-3xl transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 mt-4"
                 >
                   <Save className="w-5 h-5" />

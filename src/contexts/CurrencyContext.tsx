@@ -1,65 +1,50 @@
-import { createContext, useContext, useState, useEffect, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { Currency, ExchangeRates } from '../lib/currency';
-import { fetchExchangeRates, formatCurrency, convertCurrency } from '../lib/currency';
+import type { CurrencyCode, ExchangeRates } from '../lib/currency';
+import { fetchExchangeRates, initialRates } from '../lib/currency';
 import { useAuth } from './AuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 interface CurrencyContextType {
-  currency: Currency;
-  setCurrency: (currency: Currency) => void;
   rates: ExchangeRates;
   refreshRates: () => Promise<void>;
-  format: (amount: number) => string;
-  convert: (amount: number, fromCurrency?: Currency) => number;
-  toBase: (amount: number, fromCurrency?: Currency) => number;
+  /** The currency last picked in any wallet; each trip uses it when it can. */
+  preferredCurrency: CurrencyCode | null;
+  setPreferredCurrency: (code: CurrencyCode) => void;
 }
 
 const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
 
 const CURRENCY_STORAGE_KEY = 'selected-currency';
-const SUPPORTED_CURRENCIES: Array<{ code: Currency }> = [{ code: 'MYR' }, { code: 'CNY' }];
-const createInitialRates = (): ExchangeRates => ({ MYR: 1, CNY: 1.51, lastUpdated: 0, isLoading: true });
+const isCurrencyCode = (value: unknown): value is CurrencyCode => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
 
 export function CurrencyProvider({ children }: { children: ReactNode }) {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
   const cloudReadyRef = useRef(false);
-  const [currency, setCurrencyState] = useState<Currency>(() => {
+  const [preferredCurrency, setPreferredState] = useState<CurrencyCode | null>(() => {
     const saved = localStorage.getItem(CURRENCY_STORAGE_KEY);
-    return SUPPORTED_CURRENCIES.some(({ code }) => code === saved) ? saved as Currency : 'MYR';
+    return isCurrencyCode(saved) ? saved : null;
   });
+  const [rates, setRates] = useState<ExchangeRates>(initialRates);
 
-  const [rates, setRates] = useState<ExchangeRates>(createInitialRates);
+  const setPreferredCurrency = useCallback((code: CurrencyCode) => {
+    setPreferredState(code);
+    localStorage.setItem(CURRENCY_STORAGE_KEY, code);
+  }, []);
 
-  // Save currency preference
-  const setCurrency = (newCurrency: Currency) => {
-    setCurrencyState(newCurrency);
-    localStorage.setItem(CURRENCY_STORAGE_KEY, newCurrency);
-  };
-
-  // Fetch exchange rates on mount
   useEffect(() => {
     let mounted = true;
-
     const loadRates = async () => {
-      if (!mounted) return;
-      const newRates = await fetchExchangeRates();
-      if (mounted) {
-        setRates(newRates);
-      }
+      const next = await fetchExchangeRates();
+      if (mounted) setRates(next);
     };
 
-    loadRates();
-
+    void loadRates();
     const intervalId = setInterval(loadRates, 15 * 60 * 1000);
-    const handleFocus = () => {
-      void loadRates();
-    };
+    const handleFocus = () => { void loadRates(); };
+    const handleVisibility = () => { if (document.visibilityState === 'visible') void loadRates(); };
     window.addEventListener('focus', handleFocus);
     window.addEventListener('online', handleFocus);
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') void loadRates();
-    };
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
@@ -71,27 +56,17 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const refreshRates = async () => {
-    const newRates = await fetchExchangeRates();
-    setRates(newRates);
-  };
-
-  const format = (amount: number): string => {
-    return formatCurrency(amount, currency);
-  };
-
-  const convert = (amount: number, fromCurrency?: Currency): number => {
-    return convertCurrency(amount, fromCurrency || 'MYR', currency, rates);
-  };
+  const refreshRates = useCallback(async () => {
+    setRates((current) => ({ ...current, isLoading: true }));
+    setRates(await fetchExchangeRates(true));
+  }, []);
 
   useEffect(() => {
     cloudReadyRef.current = false;
     if (!user) return;
     const accountKey = `selected-currency-${user.id}`;
     const accountCurrency = localStorage.getItem(accountKey);
-    if (SUPPORTED_CURRENCIES.some(({ code }) => code === accountCurrency)) {
-      setCurrencyState(accountCurrency as Currency);
-    }
+    if (isCurrencyCode(accountCurrency)) setPreferredState(accountCurrency);
     if (!isSupabaseConfigured() || isDemoUser || isLocalTestUser) {
       cloudReadyRef.current = true;
       return;
@@ -100,11 +75,10 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
     void supabase.from('user_preferences').select('currency').eq('user_id', user.id).maybeSingle().then(({ data, error }) => {
       if (!mounted) return;
       if (error) console.error('Failed to load cloud currency preference:', error);
-      if (SUPPORTED_CURRENCIES.some(({ code }) => code === data?.currency)) {
-        const cloudCurrency = data!.currency as Currency;
-        setCurrencyState(cloudCurrency);
-        localStorage.setItem(accountKey, cloudCurrency);
-        localStorage.setItem(CURRENCY_STORAGE_KEY, cloudCurrency);
+      if (isCurrencyCode(data?.currency)) {
+        setPreferredState(data.currency);
+        localStorage.setItem(accountKey, data.currency);
+        localStorage.setItem(CURRENCY_STORAGE_KEY, data.currency);
       }
       cloudReadyRef.current = true;
     });
@@ -112,26 +86,22 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
   }, [user?.id, isDemoUser, isLocalTestUser]);
 
   useEffect(() => {
-    if (!user || !cloudReadyRef.current) return;
-    localStorage.setItem(`selected-currency-${user.id}`, currency);
+    if (!user || !cloudReadyRef.current || !preferredCurrency) return;
+    localStorage.setItem(`selected-currency-${user.id}`, preferredCurrency);
     if (!isSupabaseConfigured() || isDemoUser || isLocalTestUser) return;
     const timeoutId = window.setTimeout(async () => {
       const { error } = await supabase.from('user_preferences').upsert({
         user_id: user.id,
-        currency,
+        currency: preferredCurrency,
         updated_at: new Date().toISOString(),
       });
       if (error) console.error('Failed to save cloud currency preference:', error);
     }, 500);
     return () => window.clearTimeout(timeoutId);
-  }, [currency, user?.id, isDemoUser, isLocalTestUser]);
-
-  const toBase = (amount: number, fromCurrency: Currency = currency): number => {
-    return convertCurrency(amount, fromCurrency, 'MYR', rates);
-  };
+  }, [preferredCurrency, user?.id, isDemoUser, isLocalTestUser]);
 
   return (
-    <CurrencyContext.Provider value={{ currency, setCurrency, rates, refreshRates, format, convert, toBase }}>
+    <CurrencyContext.Provider value={{ rates, refreshRates, preferredCurrency, setPreferredCurrency }}>
       {children}
     </CurrencyContext.Provider>
   );

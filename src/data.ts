@@ -6,7 +6,11 @@ export interface Activity {
   description: string;
   type: ActivityType;
   location?: string;
-  cost?: string; // Estimate in RMB
+  /**
+   * Free-text estimate such as "150 RMB" or "Metro: 6". Written in the money
+   * of the country being visited unless the text names another currency.
+   */
+  cost?: string;
   rating?: number;
   coordinates?: [number, number]; // [lat, lng] for manual location search
   moodVotes?: {
@@ -44,6 +48,17 @@ export interface Itinerary {
   cities: string[];
   description: string;
   /**
+   * Where the travellers live (ISO country code, e.g. "MY"). Budgets are kept
+   * in this country's currency. Trips saved before this existed were all
+   * planned from Malaysia, so a missing value means "MY".
+   */
+  homeCountry?: string;
+  /**
+   * The countries the trip visits (ISO codes), main one first. Missing on
+   * older trips, which were all to China.
+   */
+  destinationCountries?: string[];
+  /**
    * The big home-page heading, when it should differ from the trip name.
    * Wrap words in *stars* to set them in the accent italic; a line break
    * starts a new line.
@@ -68,6 +83,8 @@ export const itineraries: Itinerary[] = [
     id: 'gz-sz',
     name: 'Lingnan Modern & History',
     cities: ['Guangzhou', 'Shenzhen'],
+    homeCountry: 'MY',
+    destinationCountries: ['CN'],
     description: 'A journey through the heart of Cantonese culture, from the historical streets of Guangzhou to the futuristic skyline of Shenzhen. Perfect for foodies and urban explorers.',
     days: [
       {
@@ -199,6 +216,8 @@ export const itineraries: Itinerary[] = [
     id: 'cq-cd',
     name: 'Spicy Cyberpunk & Pandas',
     cities: ['Chongqing', 'Chengdu'],
+    homeCountry: 'MY',
+    destinationCountries: ['CN'],
     description: 'Experience the 8D magic of Chongqing and the laid-back teahouse culture of Chengdu. Famous for hotpot, pandas, and stunning landscapes.',
     heroEyebrow: 'A generic trip guide',
     heroHeadline: 'Our little *Travel*\nfield guide.',

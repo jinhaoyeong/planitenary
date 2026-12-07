@@ -53,13 +53,19 @@ export interface Edition {
   wallet?: WalletCopy;
 }
 
+/**
+ * Set VITE_OPEN_EDITION=true when building or running to get the open
+ * edition from this same code, without touching the private settings below.
+ */
+const forceOpenEdition = import.meta.env.VITE_OPEN_EDITION === 'true';
+
 export const EDITION: Edition = {
   brand: { first: 'ahhao', second: 'belle' },
   travellers: [
     { id: 'ahhao', name: 'Ah Hao' },
     { id: 'belle', name: 'Belle' },
   ],
-  passcodeHash: '66be2f269f74cc3fc0e1da335772e1cffd29b85e7cad9d296f23323aaab41b82',
+  passcodeHash: forceOpenEdition ? null : '66be2f269f74cc3fc0e1da335772e1cffd29b85e7cad9d296f23323aaab41b82',
   sharedTripId: 'cq-cd',
   welcome: {
     eyebrow: 'Spring 2026 · A little field guide',
@@ -91,8 +97,13 @@ export const EDITION: Edition = {
 
 export const isPrivateEdition = EDITION.passcodeHash !== null;
 
-/** The private edition's own wallet wording, or undefined for the general text. */
-export const editionWallet = isPrivateEdition ? EDITION.wallet : undefined;
+/**
+ * The private edition's own wallet wording for its shared trip, or undefined
+ * for the general text. Other trips get the general text, so a trip to Japan
+ * never talks about flights to China.
+ */
+export const walletFor = (tripId: string) =>
+  isPrivateEdition && tripId === EDITION.sharedTripId ? EDITION.wallet : undefined;
 
 export const travellerName = (id: Traveller['id']) =>
   EDITION.travellers.find((traveller) => traveller.id === id)?.name ?? id;

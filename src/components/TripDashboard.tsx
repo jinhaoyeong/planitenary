@@ -4,8 +4,9 @@ import { Archive, ArrowRight, CalendarDays, MapPin, Pencil, Plus, RefreshCw, Spa
 import { motion } from 'framer-motion';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
-import { createBlankItinerary, toTripSummary, type TripSummary } from '../lib/trips';
+import { createBlankItinerary, defaultHomeCountry, toTripSummary, type TripSummary } from '../lib/trips';
 import type { Itinerary } from '../data';
+import { TripPlacesDialog, type TripPlacesValue } from './TripPlacesDialog';
 
 interface TripDashboardProps {
   onOpenTrip: (trip: Itinerary) => void;
@@ -27,6 +28,7 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
   const [trips, setTrips] = useState<TripSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [askingPlaces, setAskingPlaces] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const localOnly = isDemoUser || isLocalTestUser || !isSupabaseConfigured();
@@ -92,11 +94,12 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
     onOpenTrip(data?.data as Itinerary || createBlankItinerary(summary.id));
   };
 
-  const createTrip = async () => {
+  const createTrip = async (places: TripPlacesValue) => {
     if (!user || creating) return;
+    setAskingPlaces(false);
     setCreating(true);
     setError(null);
-    const itinerary = createBlankItinerary();
+    const itinerary = createBlankItinerary(undefined, places);
     const summary = toTripSummary(itinerary);
 
     if (localOnly) {
@@ -187,7 +190,7 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
             Keep each journey in its own handbook, then shape the details at your own pace.
           </p>
         </div>
-        <button className="pill-btn pill-primary inline-flex items-center justify-center gap-2" onClick={() => void createTrip()} disabled={creating}>
+        <button className="pill-btn pill-primary inline-flex items-center justify-center gap-2" onClick={() => setAskingPlaces(true)} disabled={creating}>
           {creating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
           Create new trip
         </button>
@@ -202,7 +205,7 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
           <Sparkles className="mx-auto w-8 h-8 mb-4" style={{ color: 'var(--accent)' }} />
           <h2 className="font-display text-3xl">Your first trip starts here.</h2>
           <p className="max-w-md mx-auto mt-3" style={{ color: 'var(--ink-muted)' }}>Create a blank handbook for dates, places, ideas, costs, and memories.</p>
-          <button className="pill-btn pill-primary mt-6" onClick={() => void createTrip()}>Create a blank trip</button>
+          <button className="pill-btn pill-primary mt-6" onClick={() => setAskingPlaces(true)}>Create a blank trip</button>
         </div>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -232,6 +235,16 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
           ))}
         </div>
       )}
+
+      <TripPlacesDialog
+        open={askingPlaces}
+        initial={{ homeCountry: defaultHomeCountry(), destinationCountries: [] }}
+        title="Where to?"
+        intro="Pick where you live and where you're going. The wallet, checklist and costs follow these, and you can change them later."
+        confirmLabel="Create trip"
+        onClose={() => setAskingPlaces(false)}
+        onConfirm={(places) => void createTrip(places)}
+      />
 
       <div className="mt-10 flex items-center gap-2 text-xs" style={{ color: 'var(--ink-muted)' }}>
         <Archive className="w-4 h-4" /> Legacy trips remain preserved separately until you choose to import them.

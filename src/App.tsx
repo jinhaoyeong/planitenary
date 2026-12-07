@@ -33,6 +33,7 @@ import { usePullToRefresh } from './hooks/usePullToRefresh';
 import cqCdHero from './assets/6-DayIn-DepthPureTourofChongqingChengdu.jpg';
 import { AccentText } from './components/ui/AccentText';
 import { EDITION, isPrivateEdition } from './edition';
+import { sanitizeTripPlaces } from './lib/trips';
 
 // The sample trip in Demo Mode, and the one trip the private edition opens.
 const SHARED_TRIP_ID = EDITION.sharedTripId;
@@ -197,6 +198,7 @@ const sanitizeItinerary = (value: unknown, fallback: Itinerary): Itinerary => {
     name: typeof source.name === 'string' && source.name.trim() ? source.name : fallback.name,
     description: typeof source.description === 'string' && source.description.trim() ? source.description : fallback.description,
     heroHeadline: typeof source.heroHeadline === 'string' && source.heroHeadline.trim() ? source.heroHeadline : fallback.heroHeadline,
+    ...sanitizeTripPlaces(source, fallback),
     marqueeItems: sanitizedMarqueeItems?.length ? sanitizedMarqueeItems : (fallback.marqueeItems || DEFAULT_MARQUEE_ITEMS),
     heroEyebrow: typeof source.heroEyebrow === 'string' && source.heroEyebrow.trim() ? source.heroEyebrow.trim() : (fallback.heroEyebrow || 'A personalized travel starter'),
     primaryButtonLabel: typeof source.primaryButtonLabel === 'string' && source.primaryButtonLabel.trim() ? source.primaryButtonLabel.trim() : (fallback.primaryButtonLabel || 'Open the itinerary'),
@@ -1271,8 +1273,8 @@ function App() {
                 onItineraryChange={handleItineraryChange}
               />
             )}
-            {activeTab === 'budget' && <Budget itinerary={customItinerary || activeItinerary} />}
-            {activeTab === 'checklist' && <Checklist itineraryId={activeItineraryId} />}
+            {activeTab === 'budget' && <Budget itinerary={customItinerary || activeItinerary} onItineraryChange={handleItineraryChange} />}
+            {activeTab === 'checklist' && <Checklist itineraryId={activeItineraryId} itinerary={customItinerary || activeItinerary} />}
             {activeTab === 'documents' && <Documents itineraryId={activeItineraryId} />}
             {activeTab === 'photos' && <PhotoWall itinerary={customItinerary || activeItinerary} />}
             {activeTab === 'profile' && <ProfilePanel onEditHomeHero={beginHomeHeroEditing} />}

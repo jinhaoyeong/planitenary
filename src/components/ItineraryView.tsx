@@ -1,5 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { voterLabel } from '../edition';
+import { currencyLabels, detectCurrency, distinctSymbol } from '../lib/currency';
+import { tripCurrencies } from '../lib/trips';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Shuffle, Star } from 'lucide-react';
@@ -323,11 +325,27 @@ const ActivityIcon = ({ type }: { type: string }) => {
   }
 };
 
-const ActivityItem = ({ activity, isEditing, onEdit, onDelete }: { 
+/**
+ * The money sign for a cost written on a trip: the currency the text names,
+ * else the main destination's ("150 RMB" → ¥, "Metro: 6" in Tokyo → ¥).
+ */
+const tripCostSign = (itinerary: Pick<Itinerary, 'homeCountry' | 'destinationCountries'>) => {
+  const { home, local } = tripCurrencies(itinerary);
+  const main = local[0] ?? home;
+  const candidates = [main, ...local, home];
+  const labels = currencyLabels(candidates);
+  return (cost: string) => {
+    const code = detectCurrency(cost, candidates) ?? main;
+    return labels[code] ?? distinctSymbol(code);
+  };
+};
+
+const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => '¥' }: { 
   activity: Activity; 
   isEditing: boolean;
   onEdit?: (updated: Activity) => void;
   onDelete?: () => void;
+  costSign?: (cost: string) => string;
 }) => {
   const [editedActivity, setEditedActivity] = useState(activity);
   const [showIconPicker, setShowIconPicker] = useState(false);
@@ -985,7 +1003,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete }: {
           )}
           {activity.cost && (
             <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-100/50 dark:border-emerald-800/50">
-              ¥ {activity.cost}
+              {costSign(activity.cost)} {activity.cost}
             </span>
           )}
         </div>
@@ -1205,6 +1223,11 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   // Use the prop as the source of truth; parent handles persistence and Supabase sync
   const [customItinerary, setCustomItinerary] = useState<Itinerary>(initialItinerary);
+  const costSign = useMemo(
+    () => tripCostSign(initialItinerary),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [initialItinerary.homeCountry, initialItinerary.destinationCountries?.join(',')],
+  );
 
   // Sync internal state when parent prop changes (from Supabase realtime or other sources)
   useEffect(() => {
@@ -2472,6 +2495,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               >
                 <ActivityItem 
                   activity={activity} 
+                  costSign={costSign}
                   isEditing={isEditingMode && editingActivityIndex === originalIndex}
                   onEdit={(updated) => handleUpdateActivity(currentDay.day, originalIndex, updated)}
                   onDelete={() => handleDeleteActivity(currentDay.day, originalIndex)}

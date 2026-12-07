@@ -6,16 +6,10 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
 import { hapticTap } from '../lib/haptics';
 import { useAuth } from '../contexts/AuthContext';
+import type { Itinerary } from '../data';
+import { defaultChecklistFor, type ChecklistCategory, type ChecklistItem } from '../lib/checklistPacks';
 
-type Category = 'Packing' | 'Pre-trip' | 'Daily';
-
-interface ChecklistItem {
-  id: string;
-  text: string;
-  category: Category;
-  completed: boolean;
-  isCustom?: boolean;
-}
+type Category = ChecklistCategory;
 
 const CategoryIcon = ({ category, className }: { category: Category | 'All', className?: string }) => {
   switch (category) {
@@ -26,74 +20,11 @@ const CategoryIcon = ({ category, className }: { category: Category | 'All', cla
   }
 };
 
-const initialItems: ChecklistItem[] = [
-  { id: 'pre-1', text: 'China visa / entry requirements confirmed', category: 'Pre-trip', completed: false },
-  { id: 'pre-2', text: 'Passport valid for 6+ months', category: 'Pre-trip', completed: false },
-  { id: 'pre-3', text: 'Passport scan + printed copies packed separately', category: 'Pre-trip', completed: false },
-  { id: 'pre-4', text: 'Travel insurance purchased (policy saved offline)', category: 'Pre-trip', completed: false },
-  { id: 'pre-5', text: 'Flights booked + itinerary saved offline', category: 'Pre-trip', completed: false },
-  { id: 'pre-6', text: 'Hotel bookings confirmed (address in Chinese saved)', category: 'Pre-trip', completed: false },
-  { id: 'pre-7', text: 'Bank notified + cards enabled for overseas use', category: 'Pre-trip', completed: false },
-  { id: 'pre-8', text: 'RMB cash plan (small notes for backup)', category: 'Pre-trip', completed: false },
-  { id: 'pre-9', text: 'Alipay set up + card linked', category: 'Pre-trip', completed: false },
-  { id: 'pre-10', text: 'WeChat installed + WeChat Pay set up', category: 'Pre-trip', completed: false },
-  { id: 'pre-11', text: 'Didi installed for rides', category: 'Pre-trip', completed: false },
-  { id: 'pre-12', text: 'Amap installed + offline maps downloaded', category: 'Pre-trip', completed: false },
-  { id: 'pre-13', text: 'MetroMan installed for subway planning', category: 'Pre-trip', completed: false },
-  { id: 'pre-14', text: 'Translation tool installed (offline packs if available)', category: 'Pre-trip', completed: false },
-  { id: 'pre-15', text: 'Pleco installed (offline dictionary)', category: 'Pre-trip', completed: false },
-  { id: 'pre-16', text: 'Trip.com installed (hotels/tickets)', category: 'Pre-trip', completed: false },
-  { id: 'pre-17', text: 'Train planning set (12306 / tickets / ID details)', category: 'Pre-trip', completed: false },
-  { id: 'pre-18', text: 'Connectivity plan ready (eSIM / SIM / roaming)', category: 'Pre-trip', completed: false },
-  { id: 'pre-19', text: 'Plan for Great Firewall (VPN/roaming/offline access)', category: 'Pre-trip', completed: false },
-  { id: 'pre-20', text: 'Emergency contacts + embassy info saved offline', category: 'Pre-trip', completed: false },
-  { id: 'pre-21', text: 'First-night plan ready (arrival transport + check-in time)', category: 'Pre-trip', completed: false },
-
-  { id: 'pack-1', text: 'Passport + visa packed (easy access)', category: 'Packing', completed: false },
-  { id: 'pack-2', text: 'Wallet setup: cards + some cash + spare card stored separately', category: 'Packing', completed: false },
-  { id: 'pack-3', text: 'Phone charger + backup cable', category: 'Packing', completed: false },
-  { id: 'pack-4', text: 'Power bank (carry-on) + charging cable', category: 'Packing', completed: false },
-  { id: 'pack-5', text: 'Universal adapter (Type A/C/I) + multi-port USB', category: 'Packing', completed: false },
-  { id: 'pack-6', text: 'Comfortable walking shoes', category: 'Packing', completed: false },
-  { id: 'pack-7', text: 'Light rain jacket / umbrella', category: 'Packing', completed: false },
-  { id: 'pack-8', text: 'Sunscreen + hat / sunglasses', category: 'Packing', completed: false },
-  { id: 'pack-9', text: 'Basic meds (pain relief, stomach, allergy)', category: 'Packing', completed: false },
-  { id: 'pack-10', text: 'Prescription meds + prescription note', category: 'Packing', completed: false },
-  { id: 'pack-11', text: 'Tissues + wet wipes + hand sanitizer', category: 'Packing', completed: false },
-  { id: 'pack-12', text: 'Reusable water bottle', category: 'Packing', completed: false },
-  { id: 'pack-13', text: 'Deodorant / toiletries (harder to find some brands)', category: 'Packing', completed: false },
-  { id: 'pack-14', text: 'Small day bag + comfortable outfit for flights', category: 'Packing', completed: false },
-  { id: 'pack-15', text: 'Earplugs / sleep mask (hotels + trains)', category: 'Packing', completed: false },
-  { id: 'pack-16', text: 'Spare passport photo (useful for SIM/permits)', category: 'Packing', completed: false },
-
-  { id: 'day-1', text: 'Carry hotel name/address in Chinese (screenshot)', category: 'Daily', completed: false },
-  { id: 'day-2', text: 'Carry passport (or keep it safely stored if not needed)', category: 'Daily', completed: false },
-  { id: 'day-3', text: 'Check weather + AQI', category: 'Daily', completed: false },
-  { id: 'day-4', text: 'Charge devices overnight', category: 'Daily', completed: false },
-  { id: 'day-5', text: 'Top up / confirm Alipay & WeChat Pay working', category: 'Daily', completed: false },
-  { id: 'day-6', text: 'Bring tissues + hand sanitizer', category: 'Daily', completed: false },
-  { id: 'day-7', text: 'Screenshot tickets/reservations (attractions, trains)', category: 'Daily', completed: false },
-  { id: 'day-8', text: 'Plan the first/last metro ride (service end time)', category: 'Daily', completed: false },
-  { id: 'day-9', text: 'Hydrate + carry a small snack', category: 'Daily', completed: false },
-  { id: 'day-10', text: 'Back up photos/videos (cloud or external)', category: 'Daily', completed: false },
-];
-
-const genericInitialItems: ChecklistItem[] = [
-  { id: 'pre-1', text: 'Confirm travel documents and entry requirements', category: 'Pre-trip', completed: false },
-  { id: 'pre-2', text: 'Save bookings and important addresses offline', category: 'Pre-trip', completed: false },
-  { id: 'pre-3', text: 'Review transport and accommodation details', category: 'Pre-trip', completed: false },
-  { id: 'pre-4', text: 'Set a budget and payment plan', category: 'Pre-trip', completed: false },
-  { id: 'pack-1', text: 'Pack chargers, adapters, and backup power', category: 'Packing', completed: false },
-  { id: 'pack-2', text: 'Pack comfortable shoes and weather layers', category: 'Packing', completed: false },
-  { id: 'pack-3', text: 'Pack medication and everyday essentials', category: 'Packing', completed: false },
-  { id: 'day-1', text: 'Check today’s weather and opening hours', category: 'Daily', completed: false },
-  { id: 'day-2', text: 'Keep today’s tickets and directions accessible', category: 'Daily', completed: false },
-  { id: 'day-3', text: 'Back up photos and review tomorrow’s plan', category: 'Daily', completed: false },
-];
-
-export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string }) => {
+export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?: string; itinerary: Pick<Itinerary, 'homeCountry' | 'destinationCountries'> }) => {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
-  const defaultItems = useMemo(() => isDemoUser ? initialItems : genericInitialItems, [isDemoUser]);
+  const placesKey = `${itinerary.homeCountry ?? ''}>${(itinerary.destinationCountries ?? []).join(',')}`;
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const defaultItems = useMemo(() => defaultChecklistFor(itinerary), [placesKey]);
   const [items, setItems] = useState<ChecklistItem[]>(defaultItems);
   const [activeCategory, setActiveCategory] = useState<Category | 'All'>('All');
   const [newItemText, setNewItemText] = useState('');
@@ -115,6 +46,9 @@ export const Checklist = ({ itineraryId = 'default' }: { itineraryId?: string })
     if (saved) {
       setItems(saved);
       hasLocalChecklistRef.current = true;
+    } else {
+      // A trip with no list yet starts from its own defaults, not the last trip's list.
+      setItems(defaultItems);
     }
 
     // 2. Sync with Supabase if configured
