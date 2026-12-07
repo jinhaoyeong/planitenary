@@ -128,20 +128,19 @@ export function ProfilePanel({ onEditHomeHero }: { onEditHomeHero?: () => void }
         {onEditHomeHero && (
           <div className="mb-6 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--border)' }}>
             <div>
-              <p className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>Home hero banner</p>
-              <p className="text-xs mt-1" style={{ color: 'var(--ink-muted)' }}>Edit the banner copy, buttons, cover text, day badge, and marquee directly on the home view.</p>
+              <p className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>Trip home page</p>
+              <p className="text-xs mt-1" style={{ color: 'var(--ink-muted)' }}>Change the title, text, buttons and cover caption at the top of the trip.</p>
             </div>
-            <button type="button" onClick={onEditHomeHero} className="pill-btn pill-primary shrink-0 justify-center"><Edit3 className="w-4 h-4" /> Edit home hero</button>
+            <button type="button" onClick={onEditHomeHero} className="pill-btn pill-primary shrink-0 justify-center"><Edit3 className="w-4 h-4" /> Edit home page</button>
           </div>
         )}
         <div className="flex flex-col sm:flex-row items-start sm:items-start justify-between gap-4">
           <div>
-            <div className="eyebrow">Profile</div>
-            <h2 className="font-display text-3xl sm:text-4xl md:text-5xl mt-4 leading-[0.95]" style={{ color: 'var(--ink)' }}>
-              Edit your personal details.
+            <h2 className="font-display text-3xl md:text-4xl tracking-tight" style={{ color: 'var(--ink)' }}>
+              Profile
             </h2>
-            <p className="mt-3 max-w-2xl text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
-              Update the information attached to your account. Your email stays read-only here, but your profile details can be changed anytime.
+            <p className="mt-1.5 max-w-2xl text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
+              Your name and photo. Your email can’t be changed here.
             </p>
           </div>
 

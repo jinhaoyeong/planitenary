@@ -37,6 +37,11 @@ export interface DayPlan {
   day: number;
   date: string;
   city: string;
+  /**
+   * The country the day is spent in (ISO code), when the trip visits more
+   * than one. Missing means it is worked out from the city.
+   */
+  country?: string;
   title: string;
   activities: Activity[];
   photos?: DayPhoto[];
@@ -75,6 +80,11 @@ export interface Itinerary {
   coverLabel?: string;
   coverYear?: string;
   heroDayBadge?: string;
+  /**
+   * The first day's date (YYYY-MM-DD), written when the days are planned from
+   * a start date. Day dates carry no year; this says which one they are in.
+   */
+  startDate?: string;
   days: DayPlan[];
 }
 
@@ -85,7 +95,7 @@ export const itineraries: Itinerary[] = [
     cities: ['Guangzhou', 'Shenzhen'],
     homeCountry: 'MY',
     destinationCountries: ['CN'],
-    description: 'A journey through the heart of Cantonese culture, from the historical streets of Guangzhou to the futuristic skyline of Shenzhen. Perfect for foodies and urban explorers.',
+    description: 'Dim sum and old streets in Guangzhou, then modern Shenzhen.',
     days: [
       {
         day: 1,
@@ -218,9 +228,8 @@ export const itineraries: Itinerary[] = [
     cities: ['Chongqing', 'Chengdu'],
     homeCountry: 'MY',
     destinationCountries: ['CN'],
-    description: 'Experience the 8D magic of Chongqing and the laid-back teahouse culture of Chengdu. Famous for hotpot, pandas, and stunning landscapes.',
+    description: 'Hotpot, pandas and teahouses in Chongqing and Chengdu.',
     heroEyebrow: 'A generic trip guide',
-    heroHeadline: 'Our little *Travel*\nfield guide.',
     marqueeItems: ['Chongqing', 'Chengdu', 'Hotpot', 'Pandas', 'Tea houses', 'Night markets'],
     coverLabel: 'Chongqing · Chengdu',
     coverYear: '2026',

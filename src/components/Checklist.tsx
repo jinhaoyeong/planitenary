@@ -9,6 +9,7 @@ import { useAuth } from '../contexts/AuthContext';
 import type { Itinerary } from '../data';
 import { defaultChecklistFor, type ChecklistCategory, type ChecklistItem } from '../lib/checklistPacks';
 import { LocalGuide } from './LocalGuide';
+import { PageHeader } from './ui/PageHeader';
 
 type Category = ChecklistCategory;
 
@@ -199,18 +200,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
 
   return (
     <div className="space-y-8">
-      <div className="text-center space-y-4 mb-6 md:mb-10">
-        <span className="eyebrow">The checklist · small things to remember</span>
-        <h2
-          className="font-display text-5xl md:text-7xl leading-[0.95] tracking-tight"
-          style={{ color: 'var(--ink)' }}
-        >
-          Bits to <span className="font-display-italic" style={{ color: 'var(--accent)' }}>pack.</span>
-        </h2>
-        <p className="max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-          Pre-trip chores, daily reminders, and everything that needs to fit in the suitcase.
-        </p>
-      </div>
+      <PageHeader title="Checklist" subtitle="What to sort out before you go, what to pack, and daily reminders." />
 
       <LocalGuide itinerary={itinerary} />
 

@@ -1,25 +1,14 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
 import { itineraries } from './data';
 import type { Itinerary, DayPhoto, Activity, ActivityType, DayPlan } from './data';
 import { ItineraryView } from './components/ItineraryView';
-import { Draft } from './components/Handbook';
-import { Budget } from './components/Budget';
-import { Maps } from './components/Maps';
-import { Checklist } from './components/Checklist';
-import { Documents } from './components/Documents';
-import { PhotoWall } from './components/PhotoWall';
-import { ProfilePanel } from './components/ProfilePanel';
 import { TripDashboard } from './components/TripDashboard';
 import { InstallPrompt } from './components/InstallPrompt';
 import { WelcomeScreen } from './components/WelcomeScreen';
-import { Auth } from './components/Auth';
-import { PasswordResetScreen } from './components/PasswordResetScreen';
 import { ReloadPrompt } from './components/ReloadPrompt';
-import { Map, BookOpen, Calendar, Wallet, Menu, X, CheckSquare, Moon, Sun, RefreshCw, Shuffle, PawPrint, FileText, Image as ImageIcon, LogOut, LayoutDashboard, UserRound, Save } from 'lucide-react';
-import { motion, AnimatePresence, animate, useScroll, useSpring } from 'framer-motion';
+import { Map, BookOpen, Calendar, Wallet, Menu, X, CheckSquare, Moon, Sun, RefreshCw, FileText, Image as ImageIcon, LogOut, LayoutDashboard, UserRound, Save, Settings as SettingsIcon } from 'lucide-react';
+import { motion, AnimatePresence, animate } from 'framer-motion';
 import { clsx } from 'clsx';
-import { CustomCursor } from './components/motion/CustomCursor';
-import { GrainOverlay } from './components/motion/GrainOverlay';
 import { useTheme } from './contexts/ThemeContext';
 import { hasAuthCallbackUrl, useAuth } from './contexts/AuthContext';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
@@ -27,19 +16,89 @@ import { loadFromStorage, saveToStorage, writeRawToStorage, getRestorePreview, r
 import type { RestoreDatasetId, RestoreDatasetPreview } from './lib/storageResilience';
 import { getAllPhotosForItinerary, restorePhotosForItinerary } from './lib/photoStorage';
 import { Marquee } from './components/ui/Marquee';
-import { Pets } from './components/Pets';
 import { hapticMedium } from './lib/haptics';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
 import cqCdHero from './assets/6-DayIn-DepthPureTourofChongqingChengdu.jpg';
 import { AccentText } from './components/ui/AccentText';
 import { EDITION, isPrivateEdition } from './edition';
-import { sanitizeTripPlaces } from './lib/trips';
+import { BLANK_TRIP_DESCRIPTION, coverPlacesOf, currentDescription, sanitizeTripPlaces, stripWords, tripDescription, tripPlaces } from './lib/trips';
+import { tripMoment, tripWhen } from './lib/tripCalendar';
+import { usePlacePhoto } from './hooks/usePlacePhoto';
+import { countryName } from './lib/countries';
 
 // The sample trip in Demo Mode, and the one trip the private edition opens.
+// Each tab's code loads the first time it's opened, so the trip itself shows sooner.
+const Draft = lazy(() => import('./components/Handbook').then((module) => ({ default: module.Draft })));
+const Budget = lazy(() => import('./components/Budget').then((module) => ({ default: module.Budget })));
+const Maps = lazy(() => import('./components/Maps').then((module) => ({ default: module.Maps })));
+const Checklist = lazy(() => import('./components/Checklist').then((module) => ({ default: module.Checklist })));
+const Documents = lazy(() => import('./components/Documents').then((module) => ({ default: module.Documents })));
+const PhotoWall = lazy(() => import('./components/PhotoWall').then((module) => ({ default: module.PhotoWall })));
+const ProfilePanel = lazy(() => import('./components/ProfilePanel').then((module) => ({ default: module.ProfilePanel })));
+const SettingsPage = lazy(() => import('./components/SettingsPage').then((module) => ({ default: module.SettingsPage })));
+const Auth = lazy(() => import('./components/Auth').then((module) => ({ default: module.Auth })));
+const PasswordResetScreen = lazy(() => import('./components/PasswordResetScreen').then((module) => ({ default: module.PasswordResetScreen })));
+const Pets = lazy(() => import('./components/Pets').then((module) => ({ default: module.Pets })));
+
+/** Shown for the moment a tab's code is loading. */
+const TabLoading = () => (
+  <div className="flex justify-center py-24" role="status" aria-label="Loading">
+    <div className="w-7 h-7 rounded-full border-[3px] animate-spin" style={{ borderColor: 'var(--border)', borderTopColor: 'var(--accent)' }} />
+  </div>
+);
+
 const SHARED_TRIP_ID = EDITION.sharedTripId;
 
-const heroImages = {
+const heroImages: Record<string, string> = {
   'cq-cd': cqCdHero
+};
+
+/** Eyebrows that came with a template rather than from the travellers; the trip's own dates and places show instead. */
+const TEMPLATE_EYEBROWS = ['A personalized travel starter', 'A generic trip guide'];
+/** The cover caption new trips start with, replaced by the trip's places until someone writes their own. */
+const TEMPLATE_COVER_LABELS = ['Custom cover'];
+/** What the cover says with no photo; older trips saved a longer line that is shown as this too. */
+const NO_COVER_TEXT = 'No cover photo yet';
+const coverText = (text: string | undefined) => (!text || text === 'Add a cover when your story takes shape.' ? NO_COVER_TEXT : text);
+
+/** The app's name in the browser tab and on the home screen. */
+const APP_NAME = EDITION.appName;
+
+/** The private edition remembers the trip last opened on this device. */
+const LAST_TRIP_KEY = 'private-last-trip';
+
+/** Where the private edition keeps a trip on this device. */
+const privateTripKey = (tripId: string) => `itinerary-demo-${tripId}`;
+
+const readPrivateTrip = (tripId: string): Itinerary | null => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(privateTripKey(tripId)) || 'null') as Itinerary | null;
+    return stored && Array.isArray(stored.days) ? stored : itineraries.find((trip) => trip.id === tripId) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The trip the private edition opens into: one happening today, else the
+ * last one opened, else the shared trip.
+ */
+const privateOpeningTripId = (): string => {
+  let listed: string[] = [];
+  try {
+    const registry = JSON.parse(localStorage.getItem('trip-registry-demo-user') || '[]') as { id?: unknown }[];
+    listed = Array.isArray(registry) ? registry.map((trip) => trip.id).filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    listed = [];
+  }
+  const known = [SHARED_TRIP_ID, ...listed];
+  const happeningNow = known.find((id) => {
+    const trip = readPrivateTrip(id);
+    return trip ? tripMoment(trip).phase === 'during' : false;
+  });
+  if (happeningNow) return happeningNow;
+  const last = localStorage.getItem(LAST_TRIP_KEY);
+  return last && known.includes(last) ? last : SHARED_TRIP_ID;
 };
 
 // Regular accounts start from a genuinely blank handbook. Demo Mode alone
@@ -48,21 +107,20 @@ const emptyItinerary: Itinerary = {
   id: 'pending-trip',
   name: 'New Trip',
   cities: [],
-  description: 'Start with a blank travel handbook and shape every day your way.',
-  marqueeItems: ['Travel Handbook', 'Plans', 'Notes', 'Maps', 'Photos'],
+  description: BLANK_TRIP_DESCRIPTION,
+  marqueeItems: [],
   heroEyebrow: 'A personalized travel starter',
   primaryButtonLabel: 'Open the itinerary',
   primaryButtonTab: 'itinerary',
   secondaryButtonLabel: 'See the map',
   secondaryButtonTab: 'maps',
-  coverHeadline: 'Add a cover when your story takes shape.',
+  coverHeadline: NO_COVER_TEXT,
   coverLabel: 'Custom cover',
   coverYear: String(new Date().getFullYear()),
   heroDayBadge: '0',
   days: [],
 };
 
-const DEFAULT_MARQUEE_ITEMS = ['Travel Handbook', 'Plans', 'Notes', 'Maps', 'Photos'];
 const VALID_HOME_TABS = ['itinerary', 'maps', 'draft', 'budget', 'checklist', 'documents', 'photos', 'profile'] as const;
 
 interface CloudBackupSnapshot {
@@ -155,19 +213,22 @@ const sanitizeActivity = (value: unknown, fallback: Activity): Activity => {
   };
 };
 
-const sanitizeDay = (value: unknown, fallback: DayPlan, index: number): DayPlan => {
+const sanitizeDay = (value: unknown, givenFallback: DayPlan | undefined, index: number): DayPlan => {
   const source = value && typeof value === 'object' ? value as Partial<DayPlan> : {};
+  // A trip that started blank has no built-in days to fall back on.
+  const fallback: DayPlan = givenFallback ?? { day: index + 1, date: '', city: '', title: `Day ${index + 1}`, activities: [] };
   const activityFallbacks = fallback.activities.length > 0
     ? fallback.activities
     : [{ time: '09:00', name: 'Untitled activity', description: '', type: 'other' as ActivityType }];
-  const sourceActivities = Array.isArray(source.activities) && source.activities.length > 0
-    ? source.activities
-    : activityFallbacks;
+  // A day with nothing planned yet stays empty; only a missing list falls back.
+  const sourceActivities = Array.isArray(source.activities) ? source.activities : fallback.activities;
 
   return {
     day: index + 1,
-    date: typeof source.date === 'string' && source.date.trim() ? source.date : fallback.date,
+    // An empty date means "not decided yet", not "use the built-in one".
+    date: typeof source.date === 'string' ? source.date : fallback.date,
     city: typeof source.city === 'string' && source.city.trim() ? source.city : fallback.city,
+    ...(typeof source.country === 'string' && /^[A-Z]{2}$/.test(source.country) ? { country: source.country } : {}),
     title: typeof source.title === 'string' && source.title.trim() ? source.title : fallback.title,
     activities: sourceActivities.map((activity, activityIndex) =>
       sanitizeActivity(activity, activityFallbacks[activityIndex] || activityFallbacks[activityFallbacks.length - 1])
@@ -196,19 +257,21 @@ const sanitizeItinerary = (value: unknown, fallback: Itinerary): Itinerary => {
   return {
     id: fallback.id,
     name: typeof source.name === 'string' && source.name.trim() ? source.name : fallback.name,
-    description: typeof source.description === 'string' && source.description.trim() ? source.description : fallback.description,
-    heroHeadline: typeof source.heroHeadline === 'string' && source.heroHeadline.trim() ? source.heroHeadline : fallback.heroHeadline,
+    description: typeof source.description === 'string' && source.description.trim() ? currentDescription(source.description) : fallback.description,
+    // The old "field guide" headline came with the app, not from the travellers; the trip's name shows instead.
+    heroHeadline: typeof source.heroHeadline === 'string' && source.heroHeadline.trim() && !source.heroHeadline.includes('field guide') ? source.heroHeadline : fallback.heroHeadline,
     ...sanitizeTripPlaces(source, fallback),
-    marqueeItems: sanitizedMarqueeItems?.length ? sanitizedMarqueeItems : (fallback.marqueeItems || DEFAULT_MARQUEE_ITEMS),
+    marqueeItems: sanitizedMarqueeItems ?? fallback.marqueeItems ?? [],
     heroEyebrow: typeof source.heroEyebrow === 'string' && source.heroEyebrow.trim() ? source.heroEyebrow.trim() : (fallback.heroEyebrow || 'A personalized travel starter'),
     primaryButtonLabel: typeof source.primaryButtonLabel === 'string' && source.primaryButtonLabel.trim() ? source.primaryButtonLabel.trim() : (fallback.primaryButtonLabel || 'Open the itinerary'),
     primaryButtonTab,
     secondaryButtonLabel: typeof source.secondaryButtonLabel === 'string' && source.secondaryButtonLabel.trim() ? source.secondaryButtonLabel.trim() : (fallback.secondaryButtonLabel || 'See the map'),
     secondaryButtonTab,
-    coverHeadline: typeof source.coverHeadline === 'string' && source.coverHeadline.trim() ? source.coverHeadline.trim() : (fallback.coverHeadline || 'Add a cover when your story takes shape.'),
+    coverHeadline: typeof source.coverHeadline === 'string' && source.coverHeadline.trim() ? source.coverHeadline.trim() : (fallback.coverHeadline || NO_COVER_TEXT),
     coverLabel: typeof source.coverLabel === 'string' && source.coverLabel.trim() ? source.coverLabel.trim() : (fallback.coverLabel || 'Custom cover'),
     coverYear: typeof source.coverYear === 'string' && source.coverYear.trim() ? source.coverYear.trim() : (fallback.coverYear || String(new Date().getFullYear())),
     heroDayBadge: typeof source.heroDayBadge === 'string' && source.heroDayBadge.trim() ? source.heroDayBadge.trim() : (fallback.heroDayBadge || String(sanitizedDays.length)),
+    ...(typeof source.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(source.startDate) ? { startDate: source.startDate } : {}),
     cities: sanitizedCities.length > 0 ? Array.from(new Set(sanitizedCities)) : Array.from(new Set(sanitizedDays.map((day) => day.city).filter(Boolean))),
     days: sanitizedDays,
   };
@@ -226,9 +289,13 @@ function App() {
     signInDemo,
     signOut,
   } = useAuth();
-  const [selectedTripId, setSelectedTripId] = useState<string | null>(() => isDemoUser ? SHARED_TRIP_ID : null);
-  const activeItineraryId = isDemoUser ? SHARED_TRIP_ID : (selectedTripId ?? 'pending-trip');
-  const [activeTab, setActiveTab] = useState<'itinerary' | 'draft' | 'budget' | 'maps' | 'checklist' | 'documents' | 'photos' | 'profile'>('itinerary');
+  // The demo of the open edition shows only the sample trip; the private
+  // edition and accounts keep a list of trips.
+  const hasTripList = !isDemoUser || isPrivateEdition;
+  const openingTripId = () => (isDemoUser ? (isPrivateEdition ? privateOpeningTripId() : SHARED_TRIP_ID) : null);
+  const [selectedTripId, setSelectedTripId] = useState<string | null>(openingTripId);
+  const activeItineraryId = hasTripList ? (selectedTripId ?? 'pending-trip') : SHARED_TRIP_ID;
+  const [activeTab, setActiveTab] = useState<'itinerary' | 'draft' | 'budget' | 'maps' | 'checklist' | 'documents' | 'photos' | 'profile' | 'settings'>('itinerary');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState(() => !localStorage.getItem('hasVisited'));
   const [showPets, setShowPets] = useState(() => {
@@ -256,10 +323,6 @@ function App() {
 
   const { theme, toggleTheme } = useTheme();
 
-  useEffect(() => {
-    setSelectedTripId(isDemoUser ? SHARED_TRIP_ID : null);
-    setCustomItinerary(null);
-  }, [user?.id, isDemoUser]);
 
   // The private edition has no sign-in. Past the passcode and the welcome
   // page, it opens the shared trip, kept on this device.
@@ -281,19 +344,54 @@ function App() {
   };
 
   const [customItinerary, setCustomItinerary] = useState<Itinerary | null>(null);
+
+  // Whoever is signed in decides which trip opens. Settled while rendering,
+  // so there is never a moment with no trip chosen.
+  const signedInAs = `${user?.id ?? ''}|${isDemoUser}`;
+  const [tripsChosenFor, setTripsChosenFor] = useState(signedInAs);
+  if (tripsChosenFor !== signedInAs) {
+    setTripsChosenFor(signedInAs);
+    setSelectedTripId(openingTripId());
+    setCustomItinerary(null);
+  }
   const itinerarySyncReadyRef = useRef(false);
   const hasLocalItineraryRef = useRef(false);
   const remoteItineraryLoadedRef = useRef(false);
 
-  const demoItinerary = itineraries.find((i) => i.id === activeItineraryId) ?? itineraries[0];
+  // The sample trips in data.ts belong to the demo and the private edition;
+  // every other trip starts blank.
+  const builtInItinerary = isDemoUser ? itineraries.find((i) => i.id === activeItineraryId) : undefined;
   const activeItinerary = useMemo(
-    () => isDemoUser ? demoItinerary : { ...emptyItinerary, id: activeItineraryId },
-    [isDemoUser, demoItinerary, activeItineraryId],
+    () => builtInItinerary ?? { ...emptyItinerary, id: activeItineraryId },
+    [builtInItinerary, activeItineraryId],
   );
   const displayItinerary = customItinerary || activeItinerary;
-  const itineraryStorageKey = isDemoUser
-    ? `itinerary-demo-${activeItineraryId}`
-    : `itinerary-${user?.id ?? 'account'}-${activeItineraryId}`;
+
+  // A trip without a photo of its own gets one of its first place, else of its main country.
+  const builtInCover = heroImages[activeItineraryId];
+  const coverPlaces = builtInCover ? [] : coverPlacesOf(displayItinerary);
+  const placeCover = usePlacePhoto(coverPlaces);
+
+  /** "Dec 8 – 14, 2026 · Japan · South Korea": when and where, for the top of the home page. */
+  const tripLine = (() => {
+    const { home, destinations } = tripPlaces(displayItinerary);
+    const away = destinations.filter((code) => code !== home);
+    const where = (away.length ? away : [home]).map(countryName).join(' · ');
+    return [tripWhen(displayItinerary)?.label, where].filter(Boolean).join(' · ');
+  })();
+  const heroEyebrow = !displayItinerary.heroEyebrow || TEMPLATE_EYEBROWS.includes(displayItinerary.heroEyebrow)
+    ? tripLine
+    : displayItinerary.heroEyebrow;
+  const coverCaption = !displayItinerary.coverLabel || TEMPLATE_COVER_LABELS.includes(displayItinerary.coverLabel)
+    ? Array.from(new Set(displayItinerary.days.map((day) => day.city.trim()).filter(Boolean))).slice(0, 3).join(' · ') || displayItinerary.cities.slice(0, 3).join(' · ')
+    : displayItinerary.coverLabel;
+
+  useEffect(() => {
+    document.title = selectedTripId && displayItinerary.name ? `${displayItinerary.name} · ${APP_NAME}` : APP_NAME;
+  }, [selectedTripId, displayItinerary.name]);
+
+  const tripStorageKey = (tripId: string) => (isDemoUser ? privateTripKey(tripId) : `itinerary-${user?.id ?? 'account'}-${tripId}`);
+  const itineraryStorageKey = tripStorageKey(activeItineraryId);
   const handleItineraryChange = (nextItinerary: Itinerary) => {
     setCustomItinerary(sanitizeItinerary(nextItinerary, activeItinerary));
   };
@@ -317,12 +415,12 @@ function App() {
       headline: displayItinerary.name,
       heroHeadline: displayItinerary.heroHeadline || '',
       description: displayItinerary.description,
-      marqueeItems: [...(displayItinerary.marqueeItems || DEFAULT_MARQUEE_ITEMS)],
+      marqueeItems: stripWords(displayItinerary),
       primaryLabel: displayItinerary.primaryButtonLabel || 'Open the itinerary',
       primaryTab: displayItinerary.primaryButtonTab || 'itinerary',
       secondaryLabel: displayItinerary.secondaryButtonLabel || 'See the map',
       secondaryTab: displayItinerary.secondaryButtonTab || 'maps',
-      coverHeadline: displayItinerary.coverHeadline || 'Add a cover when your story takes shape.',
+      coverHeadline: displayItinerary.coverHeadline || NO_COVER_TEXT,
       coverLabel: displayItinerary.coverLabel || 'Custom cover',
       coverYear: displayItinerary.coverYear || String(new Date().getFullYear()),
       dayBadge: String(displayItinerary.days.length),
@@ -357,11 +455,10 @@ function App() {
   const handleOpenTrip = (trip: Itinerary) => {
     setSelectedTripId(trip.id);
     setCustomItinerary(trip);
+    if (isPrivateEdition) localStorage.setItem(LAST_TRIP_KEY, trip.id);
   };
 
   // Scroll-driven motion
-  const { scrollYProgress: pageProgress } = useScroll();
-  const scaleProgress = useSpring(pageProgress, { stiffness: 140, damping: 32, mass: 0.4 });
 
   // Pull-to-refresh — re-fetch itinerary from Supabase on mobile
   const { pulling, pullDistance, refreshing, progress: pullProgress } = usePullToRefresh({
@@ -476,6 +573,8 @@ function App() {
     // When the trip changes, this runs once with the previous trip still in
     // state; writing it now would file it under the new trip's key.
     if (itineraryToSync.id !== activeItineraryId) return;
+    // No trip is open, only the trip list.
+    if (!selectedTripId) return;
 
     saveToStorage(itineraryStorageKey, itineraryToSync);
     if (!hasLocalItineraryRef.current && JSON.stringify(itineraryToSync) === JSON.stringify(activeItinerary)) return;
@@ -505,7 +604,7 @@ function App() {
     }, 800);
 
     return () => clearTimeout(timeoutId);
-  }, [customItinerary, activeItinerary, activeItineraryId, itineraryStorageKey, isDemoUser, user]);
+  }, [customItinerary, activeItinerary, activeItineraryId, itineraryStorageKey, isDemoUser, user, selectedTripId]);
 
   useEffect(() => {
     const key = itineraryStorageKey;
@@ -583,26 +682,6 @@ function App() {
         }
       }
     }, 50); // 50ms delay lets the new tab's DOM render first so heights are accurate
-  };
-
-  const openFoodPicker = () => {
-    try {
-      sessionStorage.setItem('pending-food-picker-open', '1');
-    } catch {
-    }
-    const triggerFoodPickerOpen = (delayMs = 0) => {
-      window.setTimeout(() => {
-        window.dispatchEvent(new CustomEvent('open-food-picker'));
-      }, delayMs);
-    };
-    if (activeTab !== 'itinerary') {
-      setActiveTab('itinerary');
-      triggerFoodPickerOpen(180);
-      triggerFoodPickerOpen(450);
-      triggerFoodPickerOpen(800);
-      return;
-    }
-    triggerFoodPickerOpen(0);
   };
 
   // The private edition has no account, so it has no profile page either.
@@ -713,9 +792,10 @@ function App() {
   };
 
   const openRestoreModal = async () => {
-    const preview = await getRestorePreview(activeItineraryId);
+    const preview = await getRestorePreview(activeItineraryId, itineraryStorageKey);
     setRestorePreview(preview);
-    setSelectedRestoreIds(preview.filter((item) => item.hasBackup).map((item) => item.id));
+    // Nothing ticked to start with, so nothing is rolled back by accident.
+    setSelectedRestoreIds([]);
     setRestorePushCloud(false);
     setHasRestoreSnapshot(Boolean(localStorage.getItem(`restore-snapshot-${activeItineraryId}`)));
     await loadCloudBackupVersions();
@@ -766,29 +846,28 @@ function App() {
     }
   };
 
+  const canUseCloud = isSupabaseConfigured() && Boolean(user) && !isDemoUser && !isLocalTestUser;
+
   const handleRestoreBackup = async () => {
     if (selectedRestoreIds.length === 0) {
-      window.alert('Select at least one dataset to restore.');
+      window.alert('Tick at least one thing to restore.');
       return;
     }
-    const confirmed = window.confirm(`Restore ${selectedRestoreIds.length} selected dataset(s)?`);
+    const confirmed = window.confirm('Bring back what you ticked from the backup? What is here now is kept aside, so you can undo it.');
     if (!confirmed) return;
-    const shouldCreateSnapshot = window.confirm('Create snapshot before restore so you can undo restore later?');
     setIsRestoring(true);
     try {
-      if (shouldCreateSnapshot) {
-        await createRestoreSnapshot(activeItineraryId);
-      }
-      const restoredCount = await restoreSelectedTripData(activeItineraryId, selectedRestoreIds);
+      await createRestoreSnapshot(activeItineraryId, itineraryStorageKey);
+      const restoredCount = await restoreSelectedTripData(activeItineraryId, selectedRestoreIds, itineraryStorageKey);
       if (restoredCount === 0) {
-        window.alert('No backup found for selected dataset(s).');
+        window.alert('There was no backup for what you ticked.');
         setIsRestoring(false);
         return;
       }
-      if (restorePushCloud) {
+      if (restorePushCloud && canUseCloud) {
         await pushRestoredDataToCloud(selectedRestoreIds);
       }
-      window.alert(`Restored ${restoredCount} dataset(s). Reloading now.`);
+      window.alert('Restored. The app will reload now.');
       window.location.reload();
     } finally {
       setIsRestoring(false);
@@ -799,7 +878,7 @@ function App() {
     const ok = await saveCloudBackupVersion();
     if (!ok) return;
     await loadCloudBackupVersions();
-    window.alert('Cloud backup version saved with timestamp.');
+    window.alert('Cloud copy saved.');
   };
 
   const handleRestoreCloudBackup = async () => {
@@ -815,7 +894,7 @@ function App() {
     if (!confirmed) return;
     setIsCloudBackupRestoring(true);
     try {
-      await createRestoreSnapshot(activeItineraryId);
+      await createRestoreSnapshot(activeItineraryId, itineraryStorageKey);
       const { data, error } = await supabase
         .from('itineraries')
         .select('data')
@@ -862,10 +941,10 @@ function App() {
   const handleUndoRestore = async () => {
     const ok = await restoreLastSnapshot(activeItineraryId);
     if (!ok) {
-      window.alert('No restore snapshot found yet.');
+      window.alert('Nothing to undo yet.');
       return;
     }
-    window.alert('Previous snapshot restored. Reloading now.');
+    window.alert('Undone. The app will reload now.');
     window.location.reload();
   };
 
@@ -874,7 +953,7 @@ function App() {
   }
 
   if (isPasswordRecovery && user) {
-    return <PasswordResetScreen />;
+    return <Suspense fallback={<TabLoading />}><PasswordResetScreen /></Suspense>;
   }
 
   // The welcome page is the public front door. Auth owns the next step until
@@ -884,7 +963,7 @@ function App() {
   }
 
   if (!user || needsMfaVerification) {
-    return isPrivateEdition ? <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg)' }}><div className="animate-spin w-8 h-8 border-4 border-rose-500 border-t-transparent rounded-full" /></div> : <Auth />;
+    return isPrivateEdition ? <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg)' }}><div className="animate-spin w-8 h-8 border-4 border-rose-500 border-t-transparent rounded-full" /></div> : <Suspense fallback={<TabLoading />}><Auth /></Suspense>;
   }
 
   if (isSupabaseConfigured() && !isDemoUser && !isLocalTestUser && !mfaStatusReady) {
@@ -892,17 +971,18 @@ function App() {
   }
 
   if (!selectedTripId) {
-    return <TripDashboard onOpenTrip={handleOpenTrip} />;
+    return (
+      <TripDashboard
+        onOpenTrip={handleOpenTrip}
+        storageKeyFor={tripStorageKey}
+        pinnedTrip={isPrivateEdition && isDemoUser ? itineraries.find((trip) => trip.id === SHARED_TRIP_ID) : undefined}
+        coverFor={(tripId) => heroImages[tripId]}
+      />
+    );
   }
 
   return (
     <div className="min-h-screen font-sans pb-24 md:pb-0 overflow-x-hidden" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}>
-
-      {/* Scroll progress bar */}
-      <motion.div
-        className="fixed top-0 left-0 right-0 h-[2px] origin-left z-[70]"
-        style={{ backgroundColor: 'var(--accent)', scaleX: scaleProgress }}
-      />
 
       {/* Pull-to-refresh indicator (mobile) */}
       {(pulling || refreshing) && (
@@ -936,13 +1016,11 @@ function App() {
       )}
 
       {/* Grain + Custom cursor — desktop only, self-gated */}
-      <GrainOverlay />
-      <CustomCursor />
 
       {/* Global Overlays */}
       <InstallPrompt />
       <ReloadPrompt />
-      {showPets && <Pets />}
+      {showPets && <Suspense fallback={null}><Pets /></Suspense>}
       {/* Top Nav — editorial minimal */}
       <header
         className="sticky top-0 z-40 backdrop-blur-md"
@@ -953,9 +1031,9 @@ function App() {
           willChange: 'transform',
         }}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-3 md:py-4 flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-3 pb-3 md:pb-0 2xl:pb-4 md:pt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <div className="flex items-center gap-3 shrink min-w-0">
-            {!isDemoUser && (
+            {hasTripList && (
               <button
                 onClick={() => { setSelectedTripId(null); setCustomItinerary(null); }}
                 className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold shrink-0"
@@ -967,11 +1045,8 @@ function App() {
               </button>
             )}
             <span className="font-display text-xl sm:text-2xl md:text-3xl leading-none tracking-tight truncate" style={{ color: 'var(--ink)' }}>
-              {isPrivateEdition ? (
-                <>{EDITION.brand.first} <span className="font-display-italic" style={{ color: 'var(--accent)' }}>&amp;</span> {EDITION.brand.second}</>
-              ) : (
-                <>Travel <span className="font-display-italic" style={{ color: 'var(--accent)' }}>Handbook</span></>
-              )}
+              {APP_NAME.split(' ').slice(0, -1).join(' ')}{' '}
+              <span style={{ color: 'var(--accent)' }}>{APP_NAME.split(' ').slice(-1)[0]}</span>
             </span>
           </div>
 
@@ -985,7 +1060,8 @@ function App() {
                 transition: { staggerChildren: 0.05, delayChildren: 0.1 }
               }
             }}
-            className="hidden md:flex items-center gap-1"
+            // Its own row under the header until the screen is wide enough for one row.
+            className="hidden md:flex order-last 2xl:order-none w-full 2xl:w-auto items-center gap-1 overflow-x-auto -mx-2 2xl:mx-0"
           >
             {tabs.map(tab => (
               <motion.button
@@ -995,14 +1071,14 @@ function App() {
                   visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } }
                 }}
                 onClick={() => handleTabChange(tab.id as any)}
-                className="relative px-4 py-2 text-sm font-semibold tracking-tight transition-colors"
+                className="relative px-3 lg:px-4 py-2.5 text-sm font-semibold tracking-tight whitespace-nowrap transition-colors"
                 style={{ color: activeTab === tab.id ? 'var(--ink)' : 'var(--ink-muted)' }}
               >
                 {tab.label}
                 {activeTab === tab.id && (
                   <motion.span
                     layoutId="nav-underline"
-                    className="absolute left-3 right-3 -bottom-1 h-[3px] rounded-full"
+                    className="absolute left-3 right-3 bottom-0 h-[3px] rounded-full"
                     style={{ backgroundColor: 'var(--accent)' }}
                   />
                 )}
@@ -1012,37 +1088,6 @@ function App() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <motion.button
-              onClick={openRestoreModal}
-              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold"
-              style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
-              whileTap={{ scale: 0.95 }}
-              whileHover={{ y: -1 }}
-              aria-label="Restore backup"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Restore</span>
-            </motion.button>
-            <motion.button
-              onClick={openFoodPicker}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold"
-              style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
-              whileTap={{ scale: 0.95 }}
-              aria-label="Food picker"
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              <span>Food Picker</span>
-            </motion.button>
-            <motion.button
-              onClick={togglePets}
-              className="hidden md:inline-flex p-2 rounded-full"
-              style={{ color: showPets ? 'var(--accent)' : 'var(--ink-muted)', border: '1px solid var(--border)' }}
-              aria-label="Toggle pets"
-              title="Toggle Pets"
-              whileTap={{ scale: 0.9, rotate: 12 }}
-            >
-              <PawPrint className="w-4 h-4" />
-            </motion.button>
-            <motion.button
               onClick={toggleTheme}
               className="p-2 rounded-full"
               style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
@@ -1050,6 +1095,21 @@ function App() {
               whileTap={{ scale: 0.9, rotate: -12 }}
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </motion.button>
+            <motion.button
+              onClick={() => handleTabChange('settings')}
+              className="p-2 rounded-full"
+              style={{
+                color: activeTab === 'settings' ? 'var(--accent-ink)' : 'var(--ink)',
+                backgroundColor: activeTab === 'settings' ? 'var(--accent)' : 'transparent',
+                border: '1px solid',
+                borderColor: activeTab === 'settings' ? 'var(--accent)' : 'var(--border)',
+              }}
+              whileTap={{ scale: 0.9 }}
+              aria-label="Settings"
+              title="Settings"
+            >
+              <SettingsIcon className="w-4 h-4" />
             </motion.button>
             {!isPrivateEdition && (<>
             <motion.button
@@ -1105,13 +1165,13 @@ function App() {
                 suppressContentEditableWarning
                 onBlur={(event) => commitHeroText('heroEyebrow', event.currentTarget.textContent || '')}
                 title="Click to edit"
-              >{displayItinerary.heroEyebrow || 'A personalized travel starter'}</span>
+              >{isHomeHeroEditing ? (displayItinerary.heroEyebrow || tripLine) : heroEyebrow}</span>
             </motion.div>
             <motion.h1
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-6 font-display text-5xl sm:text-6xl md:text-[5.5rem] lg:text-[6.5rem] leading-[0.95] tracking-tight"
+              className="mt-5 font-display text-5xl sm:text-6xl md:text-7xl lg:text-[5.25rem] leading-[1.02] tracking-tight"
               style={{ color: 'var(--ink)' }}
             >
               <span
@@ -1138,7 +1198,7 @@ function App() {
                 className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                 onBlur={(event) => commitHeroText('description', event.currentTarget.textContent || '')}
                 title="Click to edit"
-              >{displayItinerary.description}</span>
+              >{isHomeHeroEditing ? displayItinerary.description : tripDescription(displayItinerary)}</span>
             </motion.p>
             <motion.div
               initial={{ opacity: 0, y: 16 }}
@@ -1171,22 +1231,35 @@ function App() {
 
           {/* Right photo card */}
           <motion.div
-            initial={{ opacity: 0, y: 24, rotate: -2 }}
-            animate={{ opacity: 1, y: 0, rotate: -2 }}
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.1, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             className="md:col-span-5 relative"
           >
             <div
-              className="editorial-card p-3 md:p-4 rotate-[-2deg]"
+              className="editorial-card p-2.5 md:p-3"
               style={{ backgroundColor: 'var(--bg-elevated)' }}
             >
               <div className="relative overflow-hidden rounded-2xl">
-                {displayItinerary.cities.length > 0 ? (
-                  <img
-                    src={heroImages[activeItineraryId as keyof typeof heroImages] || cqCdHero}
-                    alt={displayItinerary.cities.join(' & ')}
-                    className="w-full h-[280px] md:h-[420px] object-cover"
-                  />
+                {builtInCover || placeCover ? (
+                  <>
+                    <img
+                      src={builtInCover || placeCover!.url}
+                      alt={builtInCover ? displayItinerary.cities.join(' & ') : placeCover!.title}
+                      className="w-full h-[280px] md:h-[420px] object-cover"
+                    />
+                    {!builtInCover && placeCover && (
+                      <a
+                        href={placeCover.page}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                        style={{ backgroundColor: 'rgba(0,0,0,0.45)', color: '#fff' }}
+                      >
+                        Photo · Wikipedia
+                      </a>
+                    )}
+                  </>
                 ) : (
                   <div className="w-full h-[280px] md:h-[420px] flex items-center justify-center text-center px-8" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink-muted)' }}>
                     <span
@@ -1195,7 +1268,7 @@ function App() {
                       suppressContentEditableWarning
                       onBlur={(event) => commitHeroText('coverHeadline', event.currentTarget.textContent || '')}
                       title="Click to edit"
-                    >{displayItinerary.coverHeadline || 'Add a cover when your story takes shape.'}</span>
+                    >{isHomeHeroEditing ? (displayItinerary.coverHeadline || NO_COVER_TEXT) : coverText(displayItinerary.coverHeadline)}</span>
                   </div>
                 )}
               </div>
@@ -1207,7 +1280,7 @@ function App() {
                     className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                     onBlur={(event) => commitHeroText('coverLabel', event.currentTarget.textContent || '')}
                     title="Click to edit"
-                  >{displayItinerary.coverLabel || displayItinerary.cities.join(' · ')}</span>
+                  >{isHomeHeroEditing ? (displayItinerary.coverLabel || coverCaption) : coverCaption}</span>
                 </span>
                 <span className="text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--ink-muted)' }}>
                   <span
@@ -1220,32 +1293,34 @@ function App() {
                 </span>
               </div>
             </div>
-            {/* Sticker badge */}
+            {/* Day count, on the photo */}
             <motion.div
-              initial={{ scale: 0, rotate: -10 }}
-              animate={{ scale: 1, rotate: 8 }}
-              transition={{ delay: 0.5, type: 'spring', stiffness: 180, damping: 12 }}
-              className="absolute -top-6 -right-4 md:-top-8 md:-right-6 w-24 h-24 md:w-32 md:h-32 rounded-full flex flex-col items-center justify-center text-center shadow-xl"
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ delay: 0.4, duration: 0.4 }}
+              className="absolute top-5 left-5 md:top-6 md:left-6 inline-flex items-baseline gap-1.5 px-3 py-1.5 rounded-full shadow-md"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
               <span
-                className={`font-display text-3xl md:text-4xl leading-none cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-black/10`}
+                className={`text-base font-bold leading-none cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-black/10`}
                 contentEditable={isHomeHeroEditing}
                 suppressContentEditableWarning
                 onBlur={(event) => commitHeroText('heroDayBadge', event.currentTarget.textContent || '')}
                 title={isHomeHeroEditing ? 'Click to edit' : undefined}
               >{displayItinerary.heroDayBadge || displayItinerary.days.length}</span>
-              <span className="text-[10px] font-bold uppercase tracking-widest mt-1">days</span>
+              <span className="text-xs font-semibold">days</span>
             </motion.div>
           </motion.div>
         </div>
       </section>
 
       {/* Marquee strip */}
-      <Marquee
-        items={displayItinerary.marqueeItems?.length ? displayItinerary.marqueeItems : DEFAULT_MARQUEE_ITEMS}
-        onItemChange={isHomeHeroEditing ? (index, value) => commitMarqueeItem(index, value) : undefined}
-      />
+      {stripWords(displayItinerary).length > 0 && (
+        <Marquee
+          items={stripWords(displayItinerary)}
+          onItemChange={isHomeHeroEditing ? (index, value) => commitMarqueeItem(index, value) : undefined}
+        />
+      )}
 
       {/* Main Content Area */}
       <main id="main-content" className="max-w-7xl mx-auto px-4 md:px-10 pt-8 md:pt-14 pb-24 md:pb-20 relative z-10">
@@ -1260,9 +1335,10 @@ function App() {
             transition={{ duration: 0.25, ease: 'easeInOut' }}
             className="w-full"
           >
+            <Suspense fallback={<TabLoading />}>
             {activeTab === 'itinerary' && (
-              <ItineraryView 
-                itinerary={customItinerary || activeItinerary} 
+              <ItineraryView
+                itinerary={customItinerary || activeItinerary}
                 onItineraryChange={handleItineraryChange}
               />
             )}
@@ -1278,6 +1354,22 @@ function App() {
             {activeTab === 'documents' && <Documents itineraryId={activeItineraryId} />}
             {activeTab === 'photos' && <PhotoWall itinerary={customItinerary || activeItinerary} />}
             {activeTab === 'profile' && <ProfilePanel onEditHomeHero={beginHomeHeroEditing} />}
+            {activeTab === 'settings' && (
+              <SettingsPage
+                tripName={displayItinerary.name}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                showPets={showPets}
+                onTogglePets={togglePets}
+                onEditFrontPage={() => {
+                  beginHomeHeroEditing();
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                onOpenRestore={() => void openRestoreModal()}
+                onOpenProfile={isPrivateEdition ? undefined : () => handleTabChange('profile')}
+              />
+            )}
+            </Suspense>
           </motion.div>
         </AnimatePresence>
       </main>
@@ -1288,84 +1380,91 @@ function App() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[70] flex items-center justify-center p-4"
+            transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center sm:p-4"
           >
-            <button className="absolute inset-0 bg-slate-950/70 backdrop-blur-sm" onClick={() => setShowRestoreModal(false)} />
+            <button className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setShowRestoreModal(false)} aria-label="Close" />
             <motion.div
-              initial={{ opacity: 0, y: 16, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 12, scale: 0.98 }}
-              className="relative w-full max-w-xl max-h-[90dvh] overflow-y-auto rounded-2xl sm:rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl p-3 sm:p-4 md:p-6 will-change-transform"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="restore-title"
+              initial={{ opacity: 0, y: 24 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 24 }}
+              transition={{ duration: 0.2, ease: 'easeOut' }}
+              className="relative w-full sm:max-w-lg max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-lift)' }}
             >
-              <div className="flex items-start justify-between gap-3 mb-3 sm:mb-4">
+              <div className="flex items-start justify-between gap-3 mb-4">
                 <div>
-                  <h3 className="text-base sm:text-lg md:text-xl font-bold text-slate-900 dark:text-white">Restore Backup Preview</h3>
-                  <p className="text-[11px] sm:text-xs md:text-sm text-slate-500 dark:text-slate-400 mt-1 leading-tight">Select only what you want to restore.</p>
+                  <h3 id="restore-title" className="text-lg font-bold" style={{ color: 'var(--ink)' }}>Restore from a backup</h3>
+                  <p className="text-sm mt-1" style={{ color: 'var(--ink-muted)' }}>
+                    Tick what to bring back for {displayItinerary.name || 'this trip'}. Everything else stays as it is.
+                  </p>
                 </div>
-                <button onClick={() => setShowRestoreModal(false)} className="p-2 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
-                  <X className="w-4 h-4" />
+                <button onClick={() => setShowRestoreModal(false)} className="p-2 -m-1 rounded-full shrink-0" style={{ color: 'var(--ink-muted)' }} aria-label="Close">
+                  <X className="w-5 h-5" />
                 </button>
               </div>
 
-              <div className="space-y-2 max-h-[40dvh] sm:max-h-[45vh] overflow-auto pr-1">
-                {restorePreview.map((item) => (
-                  <label
-                    key={item.id}
-                    className={clsx(
-                      "flex items-start gap-2.5 rounded-xl border p-2.5 sm:p-3 transition-colors",
-                      item.hasBackup
-                        ? "border-slate-200 dark:border-slate-700 hover:border-emerald-300 dark:hover:border-emerald-600"
-                        : "border-slate-100 dark:border-slate-800 opacity-60"
-                    )}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedRestoreIds.includes(item.id)}
-                      disabled={!item.hasBackup}
-                      onChange={() => toggleRestoreItem(item.id)}
-                      className="mt-1 w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-sm sm:text-base text-slate-800 dark:text-slate-200">{item.label}</span>
-                        <span className={clsx("text-[10px] px-2 py-0.5 rounded-xl", item.changed ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}>
-                          {item.changed ? 'Restore available' : 'Same as current'}
-                        </span>
+              <div className="space-y-2">
+                {restorePreview.map((item) => {
+                  const ticked = selectedRestoreIds.includes(item.id);
+                  return (
+                    <label
+                      key={item.id}
+                      className={clsx('flex items-start gap-3 rounded-2xl border p-3 transition-colors', item.hasBackup ? 'cursor-pointer' : 'opacity-50')}
+                      style={{ borderColor: ticked ? 'var(--accent)' : 'var(--border)' }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={ticked}
+                        disabled={!item.hasBackup}
+                        onChange={() => toggleRestoreItem(item.id)}
+                        className="mt-0.5 w-4 h-4 shrink-0 accent-[var(--accent)]"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-sm" style={{ color: 'var(--ink)' }}>{item.label}</span>
+                          <span
+                            className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0"
+                            style={item.hasBackup && item.changed
+                              ? { backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }
+                              : { backgroundColor: 'var(--bg)', color: 'var(--ink-muted)' }}
+                          >
+                            {!item.hasBackup ? 'No backup' : item.changed ? 'Differs' : 'Same as now'}
+                          </span>
+                        </div>
+                        <div className="text-xs mt-1 break-words" style={{ color: 'var(--ink-muted)' }}>
+                          Now: {item.primarySummary} · Backup: {item.backupSummary}
+                        </div>
                       </div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 break-words">
-                        Current: {item.primarySummary} · Restore: {item.backupSummary}
-                        {item.historyCount > 0 ? ` · History: ${item.historyCount}` : ''}
-                      </div>
-                    </div>
-                  </label>
-                ))}
+                    </label>
+                  );
+                })}
               </div>
 
-              <div className="mt-3 sm:mt-4 space-y-2.5 sm:space-y-3">
-                <label className="flex items-start gap-2 text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-tight">
-                  <input
-                    type="checkbox"
-                    checked={restorePushCloud}
-                    onChange={(e) => setRestorePushCloud(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
-                  />
-                  <span>Restore + push selected data to cloud (all devices will sync this restored version)</span>
-                </label>
-                <motion.div
-                  className="rounded-xl border border-slate-200 dark:border-slate-700 p-2.5 sm:p-3 space-y-2"
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: 0.25 }}
-                >
-                  <div className="text-xs font-semibold text-slate-600 dark:text-slate-300">Cloud Backup Versions</div>
+              {canUseCloud && (
+                <div className="mt-4 rounded-2xl border p-3 space-y-2.5" style={{ borderColor: 'var(--border)' }}>
+                  <label className="flex items-start gap-2.5 text-sm cursor-pointer" style={{ color: 'var(--ink)' }}>
+                    <input
+                      type="checkbox"
+                      checked={restorePushCloud}
+                      onChange={(e) => setRestorePushCloud(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 shrink-0 accent-[var(--accent)]"
+                    />
+                    <span>Also send the restored copy to the cloud, so your other devices get it too</span>
+                  </label>
+                  <div className="text-xs font-semibold pt-1" style={{ color: 'var(--ink-muted)' }}>Cloud copies</div>
                   <select
                     value={selectedCloudBackupId}
                     onChange={(e) => setSelectedCloudBackupId(e.target.value)}
                     disabled={isCloudBackupsLoading || cloudBackups.length === 0}
                     className="editorial-input is-compact"
+                    aria-label="Cloud copy"
                   >
                     {cloudBackups.length === 0 ? (
-                      <option value="">No cloud backups yet</option>
+                      <option value="">No cloud copies yet</option>
                     ) : (
                       cloudBackups.map((version) => (
                         <option key={version.id} value={version.id}>
@@ -1375,51 +1474,46 @@ function App() {
                     )}
                   </select>
                   <div className="flex flex-col sm:flex-row gap-2">
-                    <motion.button
+                    <button
                       onClick={handleCloudBackupNow}
                       disabled={isCloudBackupSaving || isCloudBackupRestoring || isRestoring}
-                      className="flex-1 inline-flex items-center justify-center rounded-xl border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 font-semibold px-3 py-2 hover:bg-blue-50 dark:hover:bg-blue-900/30 disabled:opacity-60 text-xs md:text-sm"
-                      whileTap={{ scale: 0.98 }}
+                      className="pill-btn pill-ghost flex-1 justify-center !py-2 text-sm disabled:opacity-40"
                     >
-                      {isCloudBackupSaving ? 'Saving cloud backup...' : 'Backup to Cloud Now'}
-                    </motion.button>
-                    <motion.button
+                      {isCloudBackupSaving ? 'Saving…' : 'Save a cloud copy now'}
+                    </button>
+                    <button
                       onClick={handleRestoreCloudBackup}
                       disabled={!selectedCloudBackupId || isCloudBackupRestoring || isCloudBackupsLoading || isRestoring}
-                      className="flex-1 inline-flex items-center justify-center rounded-xl border border-purple-300 dark:border-purple-700 text-purple-700 dark:text-purple-300 font-semibold px-3 py-2 hover:bg-purple-50 dark:hover:bg-purple-900/30 disabled:opacity-60 text-xs md:text-sm"
-                      whileTap={{ scale: 0.98 }}
+                      className="pill-btn pill-ghost flex-1 justify-center !py-2 text-sm disabled:opacity-40"
                     >
-                      {isCloudBackupRestoring ? 'Restoring cloud backup...' : 'Restore Selected Cloud Version'}
-                    </motion.button>
+                      {isCloudBackupRestoring ? 'Restoring…' : 'Restore this cloud copy'}
+                    </button>
                   </div>
-                </motion.div>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <motion.button
-                    onClick={handleRestoreBackup}
-                    disabled={isRestoring}
-                    className="flex-1 inline-flex items-center justify-center rounded-xl bg-emerald-600 text-white font-semibold px-4 py-2.5 hover:bg-emerald-700 disabled:opacity-60"
-                    whileTap={{ scale: 0.98 }}
-                    animate={{ boxShadow: ['0 0 0 rgba(16,185,129,0.0)', '0 0 18px rgba(16,185,129,0.25)', '0 0 0 rgba(16,185,129,0.0)'] }}
-                    transition={{ duration: 2.2, repeat: Infinity, ease: 'easeInOut' }}
-                  >
-                    {isRestoring ? 'Restoring...' : 'Confirm Restore'}
-                  </motion.button>
-                  <motion.button
-                    onClick={handleUndoRestore}
-                    disabled={!hasRestoreSnapshot || isRestoring}
-                    className="flex-1 inline-flex items-center justify-center rounded-xl border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 font-semibold px-4 py-2.5 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50"
-                    whileTap={{ scale: 0.98 }}
-                  >
-                    Undo Last Restore
-                  </motion.button>
                 </div>
+              )}
+
+              <div className="mt-5 flex flex-col-reverse sm:flex-row gap-2">
+                <button
+                  onClick={handleUndoRestore}
+                  disabled={!hasRestoreSnapshot || isRestoring}
+                  className="pill-btn pill-ghost flex-1 justify-center disabled:opacity-40"
+                >
+                  Undo last restore
+                </button>
+                <button
+                  onClick={handleRestoreBackup}
+                  disabled={isRestoring || selectedRestoreIds.length === 0}
+                  className="pill-btn pill-primary flex-1 justify-center disabled:opacity-40"
+                >
+                  {isRestoring ? 'Restoring…' : 'Restore selected'}
+                </button>
               </div>
             </motion.div>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Mobile Bottom Nav — cream pill with pink active circle */}
+      {/* Phone tab bar */}
       {!isMenuOpen && (
       <div className="md:hidden fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-50">
         <nav
@@ -1452,96 +1546,54 @@ function App() {
       </div>
       )}
       
-      {/* Mobile Menu Overlay */}
+      {/* Phone menu: every page, Settings included */}
       <AnimatePresence>
         {isMenuOpen && (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 md:hidden flex items-start justify-center px-4 pt-[calc(5rem+env(safe-area-inset-top))]"
+            transition={{ duration: 0.15 }}
+            className="fixed inset-0 z-30 md:hidden flex items-start justify-center px-4 pt-[calc(4.25rem+env(safe-area-inset-top))] bg-black/30"
             onClick={() => setIsMenuOpen(false)}
           >
-            <motion.div
-              initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            <motion.nav
+              aria-label="Pages"
+              initial={{ opacity: 0, y: -8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.98 }}
-              className="w-full max-w-sm rounded-3xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl shadow-2xl p-4 space-y-3"
+              exit={{ opacity: 0, y: -6, scale: 0.98 }}
+              transition={{ duration: 0.18, ease: 'easeOut' }}
+              className="w-full max-w-sm rounded-3xl border p-2.5 backdrop-blur-xl"
+              style={{
+                backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
+                borderColor: 'var(--border)',
+                boxShadow: 'var(--shadow-lift)',
+              }}
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white">Quick Menu</h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Navigation shortcuts</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsMenuOpen(false)}
-                  className="inline-flex items-center justify-center rounded-full p-2 transition-colors hover:bg-slate-100 dark:hover:bg-white/10"
-                  style={{
-                    color: 'var(--ink)',
-                    border: '1px solid var(--border)',
-                    backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 70%, transparent)',
-                  }}
-                  aria-label="Close menu"
-                >
-                  <X className="w-4 h-4" strokeWidth={2.5} color="currentColor" />
-                </button>
-              </div>
-
               <div className="grid grid-cols-2 gap-2">
-                {tabs.map(tab => (
-                  <button
-                    key={tab.id}
-                    onClick={() => {
-                      handleTabChange(tab.id as any);
-                      setIsMenuOpen(false);
-                    }}
-                    className="bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 p-3 rounded-xl flex flex-col items-center gap-2 transition-colors border border-slate-200 dark:border-slate-700"
-                  >
-                    <tab.icon className="w-5 h-5 text-rose-500" />
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">{tab.label}</span>
-                  </button>
-                ))}
+                {[...tabs, { id: 'settings', label: 'Settings', icon: SettingsIcon } as const].map((tab) => {
+                  const active = activeTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => {
+                        handleTabChange(tab.id);
+                        setIsMenuOpen(false);
+                      }}
+                      aria-current={active ? 'page' : undefined}
+                      className="flex items-center gap-2.5 px-3.5 py-3 rounded-2xl text-sm font-semibold text-left transition-colors"
+                      style={active
+                        ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }
+                        : { backgroundColor: 'var(--bg)', color: 'var(--ink)' }}
+                    >
+                      <tab.icon className="w-[18px] h-[18px] shrink-0" style={active ? undefined : { color: 'var(--accent)' }} />
+                      {tab.label}
+                    </button>
+                  );
+                })}
               </div>
-
-              <button
-                onClick={() => {
-                  openRestoreModal();
-                  setIsMenuOpen(false);
-                }}
-                className="w-full px-4 py-2.5 bg-emerald-50 dark:bg-emerald-900/30 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 rounded-xl text-sm font-semibold hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-colors flex items-center justify-center gap-2"
-              >
-                <RefreshCw className="w-4 h-4" />
-                Restore Backup Data
-              </button>
-              <button
-                onClick={() => {
-                  openFoodPicker();
-                  setIsMenuOpen(false);
-                }}
-                className="w-full px-4 py-2.5 bg-rose-50 dark:bg-rose-900/30 border border-rose-200 dark:border-rose-700 text-rose-700 dark:text-rose-300 rounded-xl text-sm font-semibold hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors flex items-center justify-center gap-2"
-              >
-                <Shuffle className="w-4 h-4" />
-                Open Food Picker
-              </button>
-
-              <button
-                onClick={() => {
-                  togglePets();
-                  setIsMenuOpen(false);
-                }}
-                className={clsx(
-                  "w-full px-4 py-2.5 border rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2",
-                  showPets 
-                    ? "bg-amber-50 dark:bg-amber-900/30 border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40"
-                    : "bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700"
-                )}
-              >
-                <PawPrint className="w-4 h-4" />
-                {showPets ? 'Hide Pets' : 'Show Pets'}
-              </button>
-            </motion.div>
+            </motion.nav>
           </motion.div>
         )}
       </AnimatePresence>

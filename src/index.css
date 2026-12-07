@@ -3,60 +3,94 @@
 @variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* Jamm-inspired editorial tokens */
-  --color-cream: #FAF7F2;
+  /* A neutral travel palette: cool grey paper, near-black ink, travel blue. */
+  --color-cream: #F5F6F8;
   --color-cream-elevated: #FFFFFF;
-  --color-ink: #0F0E0D;
-  --color-ink-muted: #5C5853;
-  --color-accent: #EE4D87;
-  --color-accent-soft: #FFE4EE;
-  --color-border-cream: #E8E1D5;
+  --color-ink: #12151A;
+  --color-ink-muted: #5B6270;
+  --color-accent: #2563EB;
+  --color-accent-soft: #E7EFFD;
+  --color-border-cream: #E2E5EA;
 
-  --color-cream-dark: #14110F;
-  --color-cream-elevated-dark: #1F1A17;
-  --color-ink-dark: #F5EFE4;
-  --color-ink-muted-dark: #A39B8C;
-  --color-accent-dark: #FF6B9A;
-  --color-accent-soft-dark: #3A1F2A;
-  --color-border-dark: #2C2521;
+  --color-cream-dark: #0E1013;
+  --color-cream-elevated-dark: #171A1F;
+  --color-ink-dark: #F2F4F7;
+  --color-ink-muted-dark: #9AA3AF;
+  --color-accent-dark: #6EA8FE;
+  --color-accent-soft-dark: #16233A;
+  --color-border-dark: #262A31;
 
   /* Legacy aliases so existing code still compiles with new palette */
-  --color-primary: #EE4D87;
-  --color-secondary: #0F0E0D;
+  --color-primary: #2563EB;
+  --color-secondary: #12151A;
 
   --font-sans: 'Instrument Sans', 'Inter', system-ui, sans-serif;
-  --font-serif: 'Instrument Serif', 'Times New Roman', serif;
+
+  /* Rose and pink were the old brand colour and are used all over the app;
+     they now follow the accent, so every screen takes the current theme. */
+  --color-rose-50: color-mix(in srgb, var(--accent) 7%, var(--bg-elevated));
+  --color-rose-100: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
+  --color-rose-200: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated));
+  --color-rose-300: color-mix(in srgb, var(--accent) 50%, var(--bg-elevated));
+  --color-rose-400: color-mix(in srgb, var(--accent) 82%, var(--bg-elevated));
+  --color-rose-500: var(--accent);
+  --color-rose-600: color-mix(in srgb, var(--accent) 86%, var(--ink));
+  --color-rose-700: color-mix(in srgb, var(--accent) 72%, var(--ink));
+  --color-rose-800: color-mix(in srgb, var(--accent) 45%, var(--bg));
+  --color-rose-900: color-mix(in srgb, var(--accent) 32%, var(--bg));
+  --color-rose-950: color-mix(in srgb, var(--accent) 20%, var(--bg));
+  --color-pink-50: color-mix(in srgb, var(--accent) 7%, var(--bg-elevated));
+  --color-pink-100: color-mix(in srgb, var(--accent) 14%, var(--bg-elevated));
+  --color-pink-200: color-mix(in srgb, var(--accent) 28%, var(--bg-elevated));
+  --color-pink-300: color-mix(in srgb, var(--accent) 50%, var(--bg-elevated));
+  --color-pink-400: color-mix(in srgb, var(--accent) 82%, var(--bg-elevated));
+  --color-pink-500: var(--accent);
+  --color-pink-600: color-mix(in srgb, var(--accent) 86%, var(--ink));
+  --color-pink-700: color-mix(in srgb, var(--accent) 72%, var(--ink));
+  --color-pink-800: color-mix(in srgb, var(--accent) 45%, var(--bg));
+  --color-pink-900: color-mix(in srgb, var(--accent) 32%, var(--bg));
+  --color-pink-950: color-mix(in srgb, var(--accent) 20%, var(--bg));
 }
 
 /* Runtime theme variables (remapped to dark in .dark scope) */
 :root {
-  --bg: #FAF7F2;
+  --bg: #F5F6F8;
   --bg-elevated: #FFFFFF;
-  --ink: #0F0E0D;
-  --ink-muted: #5C5853;
-  --accent: #EE4D87;
-  --accent-soft: #FFE4EE;
-  --accent-ink: #0F0E0D;
-  --border: #E8E1D5;
+  --ink: #12151A;
+  --ink-muted: #5B6270;
+  --accent: #2563EB;
+  --accent-soft: #E7EFFD;
+  /* Text and icons drawn on the accent colour. */
+  --accent-ink: #FFFFFF;
+  --border: #E2E5EA;
   --warn: #B45309;
-  --shadow-lift: 0 1px 0 rgba(15,14,13,0.04), 0 12px 32px -16px rgba(15,14,13,0.18);
+  --shadow-lift: 0 1px 2px rgba(18,21,26,0.05), 0 8px 24px -12px rgba(18,21,26,0.14);
 }
 
 .dark {
-  --bg: #14110F;
-  --bg-elevated: #1F1A17;
-  --ink: #F5EFE4;
-  --ink-muted: #A39B8C;
-  --accent: #FF6B9A;
-  --accent-soft: #3A1F2A;
-  --accent-ink: #0F0E0D;
-  --border: #2C2521;
+  --bg: #0E1013;
+  --bg-elevated: #171A1F;
+  --ink: #F2F4F7;
+  --ink-muted: #9AA3AF;
+  --accent: #6EA8FE;
+  --accent-soft: #16233A;
+  --accent-ink: #0B1220;
+  --border: #262A31;
   --warn: #F5A524;
-  --shadow-lift: 0 1px 0 rgba(0,0,0,0.3), 0 18px 40px -18px rgba(0,0,0,0.6);
+  --shadow-lift: 0 1px 2px rgba(0,0,0,0.3), 0 12px 32px -16px rgba(0,0,0,0.6);
 }
 
 html {
   background-color: var(--bg);
+  /* Fade the accent when the app takes on another country's colour. */
+  transition: --accent 0.6s ease, --accent-soft 0.6s ease;
+}
+
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #2563EB; }
+@property --accent-soft { syntax: '<color>'; inherits: true; initial-value: #E7EFFD; }
+
+@media (prefers-reduced-motion: reduce) {
+  html { transition: none; }
 }
 
 body {
@@ -71,17 +105,20 @@ body {
   min-height: 100svh;
 }
 
-/* ---------- Serif / display helpers ---------- */
+/* ---------- Display helpers ---------- *
+ * Headings in the same sans as the text, heavier and tighter. The "italic"
+ * helper marks emphasised words; they keep the accent colour they are given.
+ * ------------------------------------------------------------------ */
 .font-display {
-  font-family: var(--font-serif);
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-family: var(--font-sans);
+  font-weight: 600;
+  letter-spacing: -0.03em;
 }
 .font-display-italic {
-  font-family: var(--font-serif);
-  font-style: italic;
-  font-weight: 400;
-  letter-spacing: -0.01em;
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-weight: 600;
+  letter-spacing: -0.03em;
 }
 
 /* ---------- Semantic cascade: remap legacy Tailwind classes ---------- *
@@ -181,20 +218,20 @@ body {
 /* Selection */
 ::selection { background-color: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--ink); }
 
-/* Dark mode map tiles inversion — tuned for warm charcoal */
+/* Dark mode map tiles inversion */
 .dark .leaflet-layer,
 .dark .leaflet-control-zoom-in,
 .dark .leaflet-control-zoom-out,
 .dark .leaflet-control-attribution {
-  filter: invert(92%) hue-rotate(180deg) brightness(90%) contrast(88%) sepia(10%);
+  filter: invert(92%) hue-rotate(180deg) brightness(90%) contrast(88%);
 }
 
-/* Radius scale — generous editorial feel */
-.rounded-md  { border-radius: 0.75rem; }
-.rounded-lg  { border-radius: 1rem; }
-.rounded-xl  { border-radius: 1.25rem; }
-.rounded-2xl { border-radius: 1.75rem; }
-.rounded-3xl { border-radius: 2.25rem; }
+/* Radius scale — soft, like most phone apps */
+.rounded-md  { border-radius: 0.5rem; }
+.rounded-lg  { border-radius: 0.75rem; }
+.rounded-xl  { border-radius: 0.875rem; }
+.rounded-2xl { border-radius: 1.125rem; }
+.rounded-3xl { border-radius: 1.375rem; }
 
 /* ---------- Marquee strip ---------- */
 @keyframes marquee {
@@ -203,12 +240,6 @@ body {
 }
 .animate-marquee {
   animation: marquee 40s linear infinite;
-}
-
-/* ---------- Custom cursor: hide native cursor everywhere ---------- */
-.cursor-none,
-.cursor-none * {
-  cursor: none !important;
 }
 
 /* ---------- Passcode PIN box ---------- */
@@ -221,13 +252,13 @@ body {
 .editorial-card {
   background-color: var(--bg-elevated);
   border: 1px solid var(--border);
-  border-radius: 1.75rem;
+  border-radius: 1.25rem;
   box-shadow: var(--shadow-lift);
   transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
 .editorial-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 1px 0 rgba(15,14,13,0.06), 0 28px 48px -18px rgba(15,14,13,0.22);
+  transform: translateY(-1px);
+  box-shadow: 0 1px 2px rgba(18,21,26,0.06), 0 16px 36px -16px rgba(18,21,26,0.2);
 }
 
 .pill-btn {
@@ -247,7 +278,7 @@ body {
 
 .pill-primary {
   background-color: var(--accent);
-  color: #0F0E0D;
+  color: var(--accent-ink);
 }
 .pill-primary:hover { background-color: color-mix(in srgb, var(--accent) 88%, #000); }
 
@@ -326,8 +357,8 @@ body {
   content: '';
   width: 0.55rem;
   height: 0.3rem;
-  border-left: 2px solid #0F0E0D;
-  border-bottom: 2px solid #0F0E0D;
+  border-left: 2px solid var(--accent-ink);
+  border-bottom: 2px solid var(--accent-ink);
   transform: rotate(-45deg) translate(1px,-1px);
 }
 
@@ -352,9 +383,7 @@ body {
 .editorial-input::placeholder,
 .editorial-textarea::placeholder {
   color: var(--ink-muted);
-  font-family: var(--font-serif);
-  font-style: italic;
-  opacity: 0.75;
+  opacity: 0.8;
 }
 .editorial-input:hover,
 .editorial-select:hover,

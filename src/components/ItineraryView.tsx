@@ -1,23 +1,25 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { voterLabel } from '../edition';
+import { createPortal } from 'react-dom';
+import { setTravellerLabels } from '../edition';
+import { useTravellerLabels } from '../hooks/useTravellerLabels';
 import { currencyLabels, detectCurrency, distinctSymbol } from '../lib/currency';
-import { tripCurrencies, tripPlaces } from '../lib/trips';
-import { countryFlag, countryName } from '../lib/countries';
-import { googleMapsSearchUrl, packFor, type DestinationPack } from '../lib/destinationPacks';
-import {
-  FOOD_PICKER_MODE_OPTIONS,
-  completeFoodCandidate,
-  discoverFoodCandidates,
-  hasBaiduBank,
-  shuffleItems,
-  type FoodCandidate,
-  type FoodPickerMode,
-} from '../lib/foodPicker';
+import { BLANK_TRIP_DESCRIPTION, isAutoDescription, listPlaces, TEMPLATE_STRIP_WORDS, tripCurrencies, tripDescription } from '../lib/trips';
+import { countryFlag, countryName, currencyOfCountry } from '../lib/countries';
+import { useDayCountries } from '../hooks/useDayCountries';
+import { setFocusedCountry } from '../hooks/useFocusedCountry';
+import { useMinuteClock } from '../hooks/useMinuteClock';
+import { activityMoment, dayAfterTrip, insertDayAfter, longDayDate, movePlan, removeDayAt, setDayCity, tripDates, tripMoment, withDays, withStarterTitles } from '../lib/tripCalendar';
+import { TodayCard } from './TodayCard';
+import { DayPlanner } from './DayPlanner';
+import { RouteEditor } from './RouteEditor';
+import { DayStrip } from './DayStrip';
+import { placeColours } from '../lib/placeColours';
+import { packFor, type DestinationPack } from '../lib/destinationPacks';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
-import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Shuffle, Star } from 'lucide-react';
+import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, ChevronRight, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Star, CalendarPlus, ArrowRight, Check } from 'lucide-react';
 import { itineraries } from '../data';
-import type { Itinerary, Activity, ActivityType, DayPhoto } from '../data';
+import type { Itinerary, Activity, ActivityType, DayPhoto, DayPlan } from '../data';
 import { clsx } from 'clsx';
 import { getPhotos, subscribeToPhotoChanges, syncAllPhotosFromRemote } from '../lib/photoStorage';
 import { PhotoGallery } from './PhotoGallery';
@@ -144,9 +146,6 @@ const haversineDistanceKm = (from: [number, number], to: [number, number]) => {
 
 type LocalMapLink = NonNullable<DestinationPack['localMap']>;
 
-/** A dish the food picker landed on, and where to look for it. */
-type FoodSuggestion = FoodCandidate & { city: string; country: string };
-
 const ActivityIcon = ({ type }: { type: string }) => {
   switch (type) {
     case 'food': return <Utensils className="w-4 h-4 text-orange-500" />;
@@ -171,8 +170,9 @@ const tripCostSign = (itinerary: Pick<Itinerary, 'homeCountry' | 'destinationCou
   const main = local[0] ?? home;
   const candidates = [main, ...local, home];
   const labels = currencyLabels(candidates);
-  return (cost: string) => {
-    const code = detectCurrency(cost, candidates) ?? main;
+  /** `dayLocal` is the money of the day's own country on a trip to several. */
+  return (cost: string, dayLocal: string = main) => {
+    const code = detectCurrency(cost, [dayLocal, ...candidates]) ?? dayLocal;
     return labels[code] ?? distinctSymbol(code);
   };
 };
@@ -194,6 +194,8 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
   const [isRatingOpen, setIsRatingOpen] = useState(false);
   const [isMobileActionsOpen, setIsMobileActionsOpen] = useState(false);
   const [activeVoter, setActiveVoter] = useState<MoodVoter>('ahhao');
+  const voterNames = useTravellerLabels();
+  const [renamingVoters, setRenamingVoters] = useState<typeof voterNames | null>(null);
   const [moodDraft, setMoodDraft] = useState<NonNullable<Activity['moodVotes']>>({
     ahhao: activity.moodVotes?.ahhao,
     belle: activity.moodVotes?.belle,
@@ -817,13 +819,13 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
             {reactionA && (
               <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold", getMoodReactionTone(reactionA))}>
                 <span>{REACTION_EMOJI[reactionA]}</span>
-                <span>{voterLabel('ahhao')}</span>
+                <span>{voterNames.ahhao}</span>
               </span>
             )}
             {reactionB && (
               <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold", getMoodReactionTone(reactionB))}>
                 <span>{REACTION_EMOJI[reactionB]}</span>
-                <span>{voterLabel('belle')}</span>
+                <span>{voterNames.belle}</span>
               </span>
             )}
             {reactionA && reactionB && (
@@ -835,7 +837,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/90 dark:bg-slate-700 text-slate-700 dark:text-slate-200 max-w-[220px]">
                 <MessageSquare className="w-3 h-3 shrink-0" />
                 <span className="truncate">
-                  {voterLabel(activity.moodVotes.commentBy === 'belle' ? 'belle' : 'ahhao')}: {activity.moodVotes.comment}
+                  {voterNames[activity.moodVotes.commentBy === 'belle' ? 'belle' : 'ahhao']}: {activity.moodVotes.comment}
                 </span>
               </span>
             )}
@@ -952,29 +954,70 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
           className="absolute left-3 right-3 top-3 z-30 rounded-2xl border border-rose-200/70 dark:border-rose-700/60 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-3 shadow-xl"
         >
           <div className="flex items-center justify-between gap-2 mb-2">
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Couple Sync Mood Board</span>
-            <button
-              type="button"
-              onClick={() => setIsMoodOpen(false)}
-              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-300">Votes</span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setRenamingVoters((current) => (current ? null : voterNames))}
+                className="px-2 py-1 rounded-lg text-[11px] font-semibold text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"
+              >
+                {renamingVoters ? 'Cancel' : 'Rename'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMoodOpen(false);
+                  setRenamingVoters(null);
+                }}
+                aria-label="Close votes"
+                className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
+          {renamingVoters && (
+            <form
+              className="mb-2 grid grid-cols-[1fr_1fr_auto] gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                setTravellerLabels(renamingVoters);
+                setRenamingVoters(null);
+              }}
+            >
+              <input
+                aria-label="First traveller's label"
+                value={renamingVoters.ahhao}
+                maxLength={24}
+                onChange={(event) => setRenamingVoters({ ...renamingVoters, ahhao: event.target.value })}
+                className="editorial-input is-compact"
+              />
+              <input
+                aria-label="Second traveller's label"
+                value={renamingVoters.belle}
+                maxLength={24}
+                onChange={(event) => setRenamingVoters({ ...renamingVoters, belle: event.target.value })}
+                className="editorial-input is-compact"
+              />
+              <button type="submit" className="px-2.5 py-1.5 rounded-lg text-xs font-semibold" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}>
+                Save
+              </button>
+            </form>
+          )}
           <div className="grid grid-cols-2 gap-2 mb-2">
             <button
               type="button"
               onClick={() => setActiveVoter('ahhao')}
               className={clsx("px-2 py-1.5 rounded-lg text-xs font-semibold", activeVoter === 'ahhao' ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}
             >
-              {voterLabel('ahhao')}
+              {voterNames.ahhao}
             </button>
             <button
               type="button"
               onClick={() => setActiveVoter('belle')}
               className={clsx("px-2 py-1.5 rounded-lg text-xs font-semibold", activeVoter === 'belle' ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}
             >
-              {voterLabel('belle')}
+              {voterNames.belle}
             </button>
           </div>
           <div className="mb-2 rounded-2xl bg-slate-100 dark:bg-slate-800 px-2 py-1.5 flex flex-wrap items-center gap-1.5">
@@ -1008,7 +1051,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
             <input
               value={moodDraft.comment || ''}
               onChange={(e) => setMoodDraft((current) => ({ ...current, comment: e.target.value, commentBy: activeVoter }))}
-              placeholder={`Add a note as ${voterLabel(activeVoter)}...`}
+              placeholder={`Note from ${voterNames[activeVoter]}`}
               className="editorial-input is-compact flex-1"
             />
             <button
@@ -1020,7 +1063,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
             </button>
           </div>
           <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-            <MessageSquare className="w-3 h-3" /> Tap same reaction again or Remove to clear vote
+            <MessageSquare className="w-3 h-3" /> Tap a reaction again to take it back
           </div>
         </motion.div>
       )}
@@ -1045,16 +1088,6 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   const [dayForModal, setDayForModal] = useState<number>(1); // Separate state for modal day selection
-  const [isFoodModalOpen, setIsFoodModalOpen] = useState(false);
-  const [isFoodSpinning, setIsFoodSpinning] = useState(false);
-  const [selectedFoodSuggestion, setSelectedFoodSuggestion] = useState<FoodSuggestion | null>(null);
-  const [foodPickerMessage, setFoodPickerMessage] = useState('Pick a city and style, then spin.');
-  const [selectedFoodCity, setSelectedFoodCity] = useState('');
-  const [selectedFoodMode, setSelectedFoodMode] = useState<FoodPickerMode>('local');
-  const [selectedFoodCountry, setSelectedFoodCountry] = useState('');
-  const [foodImageFailed, setFoodImageFailed] = useState(false);
-  const foodSuggestionHistoryRef = useRef<Record<string, string[]>>({});
-  const foodSuggestionDeckRef = useRef<Record<string, string[]>>({});
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1089,6 +1122,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   // Use the prop as the source of truth; parent handles persistence and Supabase sync
   const [customItinerary, setCustomItinerary] = useState<Itinerary>(initialItinerary);
+  const [isAddingDays, setIsAddingDays] = useState(false);
   const costSign = useMemo(
     () => tripCostSign(initialItinerary),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1344,17 +1378,6 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
       }
     },
   });
-  const availableFoodCities = useMemo(() => {
-    const cityMap = new Map<string, string>();
-    customItinerary.days.forEach((day) => {
-      const key = day.city.trim().toLowerCase();
-      if (!key) return;
-      if (!cityMap.has(key)) {
-        cityMap.set(key, day.city.trim());
-      }
-    });
-    return Array.from(cityMap.entries()).map(([key, label]) => ({ key, label }));
-  }, [customItinerary.days]);
   const sortedCurrentActivities = currentDay
     ? currentDay.activities
       .map((activity, originalIndex) => ({ activity, originalIndex }))
@@ -1368,11 +1391,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
     const result: Array<{
       fromName: string;
       toName: string;
-      distanceKm: number | null;
+      distanceKm: number;
       gapMinutes: number | null;
-      estimatedTravelMinutes: number | null;
+      estimatedTravelMinutes: number;
       isWarning: boolean;
-      missingCoordinates: boolean;
     }> = [];
 
     for (let i = 0; i < visitingActivities.length - 1; i += 1) {
@@ -1385,18 +1407,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           ? toTime - fromTime
           : null;
 
-      if (!from.coordinates || !to.coordinates) {
-        result.push({
-          fromName: from.name,
-          toName: to.name,
-          distanceKm: null,
-          gapMinutes,
-          estimatedTravelMinutes: null,
-          isWarning: false,
-          missingCoordinates: true,
-        });
-        continue;
-      }
+      // Without both places on the map there is nothing useful to say.
+      if (!from.coordinates || !to.coordinates) continue;
 
       const distanceKm = haversineDistanceKm(from.coordinates, to.coordinates);
       const estimatedTravelMinutes = Math.max(5, Math.round(distanceKm * 3));
@@ -1409,120 +1421,36 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
         gapMinutes,
         estimatedTravelMinutes,
         isWarning,
-        missingCoordinates: false,
       });
     }
 
     return result;
   }, [sortedCurrentActivities]);
 
-  /** The trip's countries; a trip at home eats at home. */
-  const foodCountries = useMemo(() => {
-    const { home, destinations } = tripPlaces(customItinerary);
-    const abroad = destinations.filter((code) => code !== home);
-    return abroad.length ? abroad : [home];
-  }, [customItinerary]);
-  const foodCountry = foodCountries.includes(selectedFoodCountry) ? selectedFoodCountry : foodCountries[0];
-  /** Amap or Naver Map beside Google Maps, for a trip to one country where locals use it. */
-  const tripLocalMap = foodCountries.length === 1 ? packFor(foodCountries[0]).localMap : undefined;
-  const foodCityLabel = availableFoodCities.find((city) => city.key === selectedFoodCity)?.label || currentDay?.city || '';
-  const foodUsesBaidu = foodCountry === 'CN' && hasBaiduBank(foodCityLabel);
-  const foodSourceNote = foodUsesBaidu
-    ? 'Live picks from Baidu Baike for this city.'
-    : packFor(foodCountry).food
-      ? `Dishes ${countryName(foodCountry)} is known for, with photos from Wikipedia.`
-      : `Dishes from ${countryName(foodCountry)}, found on Wikipedia.`;
+  /** The trip's countries (home for a trip at home) and which one each day is in. */
+  const { options: tripCountries, countryOf, isMultiCountry } = useDayCountries(customItinerary);
+  /** The open day's country, or the trip's main one on the overview. */
+  const currentDayCountry = currentDay ? countryOf(currentDay) : tripCountries[0];
+  /** Amap or Naver Map beside Google Maps, on days in China or Korea. */
+  const dayLocalMap = packFor(currentDayCountry).localMap;
+  /** Bare plan costs are read in the money of the day's country. */
+  const dayCostSign = (cost: string) => costSign(cost, currencyOfCountry(currentDayCountry));
 
-  /** Deals dishes like cards: each one once before any comes back, never the same twice in a row. */
-  const pickFoodCandidate = (historyKey: string, candidates: FoodCandidate[]) => {
-    if (candidates.length === 0) return null;
-    const byDish = new Map(candidates.map((candidate) => [candidate.dish, candidate]));
-    let deck = (foodSuggestionDeckRef.current[historyKey] || []).filter((dish) => byDish.has(dish));
-    if (deck.length === 0) {
-      const history = foodSuggestionHistoryRef.current[historyKey] || [];
-      deck = shuffleItems(Array.from(byDish.keys()));
-      if (deck.length > 1 && deck[0] === history[history.length - 1]) deck.push(deck.shift()!);
-    }
-    const [picked, ...rest] = deck;
-    foodSuggestionDeckRef.current[historyKey] = rest;
-    foodSuggestionHistoryRef.current[historyKey] = [...(foodSuggestionHistoryRef.current[historyKey] || []), picked].slice(-10);
-    return byDish.get(picked) ?? null;
-  };
+  // Where today falls in the trip, refreshed every minute for the Today card.
+  const now = useMinuteClock();
+  const moment = useMemo(() => tripMoment(customItinerary, now), [customItinerary, now]);
+  const dayDates = useMemo(() => tripDates(customItinerary, now), [customItinerary, now]);
+  const todayDayNumber = moment.today?.day ?? null;
+  /** On today's day, which stop is on now and which is next (indexes into its activities). */
+  const todayStops = currentDay && currentDay.day === todayDayNumber
+    ? activityMoment(currentDay.activities, now)
+    : { current: null, next: null };
 
-  const spinFoodSuggestion = async () => {
-    const chosenCityKey = (selectedFoodCity || currentDay?.city || '').trim().toLowerCase();
-    if (!chosenCityKey) return;
-    const selectedCityLabel = availableFoodCities.find((city) => city.key === chosenCityKey)?.label || currentDay?.city || 'this city';
-    const country = foodCountry;
-
-    setIsFoodSpinning(true);
-    setFoodPickerMessage(foodUsesBaidu ? 'Connecting to Baidu for live local spots...' : `Looking up food from ${countryName(country)}...`);
-
-    try {
-      const candidates = await discoverFoodCandidates(selectedCityLabel, selectedFoodMode, country);
-      const candidate = pickFoodCandidate(`${chosenCityKey}:${country}:${selectedFoodMode}`, candidates);
-      if (!candidate) {
-        setSelectedFoodSuggestion(null);
-        setFoodPickerMessage(`Couldn't reach the food sources for ${countryName(country)}. Check the connection and spin again.`);
-        return;
-      }
-      const complete = await completeFoodCandidate(candidate);
-      setFoodImageFailed(false);
-      setSelectedFoodSuggestion({ ...complete, city: selectedCityLabel, country });
-      setFoodPickerMessage(selectedFoodMode === 'must_try'
-        ? 'Must-try classic result ready.'
-        : 'Local favorite result ready.');
-    } catch (error) {
-      console.error('Failed to fetch random food suggestion', error);
-      setSelectedFoodSuggestion(null);
-      setFoodPickerMessage('Food picker could not find anything right now. Please try again.');
-    } finally {
-      setIsFoodSpinning(false);
-    }
-  };
-
+  // The local guide follows the day being looked at, or today's on the overview.
   useEffect(() => {
-    setSelectedFoodSuggestion(null);
-    setFoodPickerMessage('Pick a city and style, then spin.');
-    if (currentDay?.city) {
-      setSelectedFoodCity((current) => current || currentDay.city.toLowerCase());
-    } else if (availableFoodCities[0]) {
-      setSelectedFoodCity((current) => current || availableFoodCities[0].key);
-    }
-  }, [selectedDay, currentDay?.city, availableFoodCities]);
-
-  useEffect(() => {
-    const onOpenFoodPicker = () => {
-      try {
-        sessionStorage.removeItem('pending-food-picker-open');
-      } catch (storageError) {
-        console.debug('Unable to clear pending food picker flag', storageError);
-      }
-      const fallbackDay = customItinerary.days[0]?.day;
-      if (selectedDay === null && fallbackDay) {
-        setSelectedDay(fallbackDay);
-      }
-      setIsFoodModalOpen(true);
-    };
-    window.addEventListener('open-food-picker', onOpenFoodPicker);
-    return () => {
-      window.removeEventListener('open-food-picker', onOpenFoodPicker);
-    };
-  }, [selectedDay, customItinerary.days]);
-
-  useEffect(() => {
-    try {
-      if (sessionStorage.getItem('pending-food-picker-open') !== '1') return;
-      sessionStorage.removeItem('pending-food-picker-open');
-      const fallbackDay = customItinerary.days[0]?.day;
-      if (selectedDay === null && fallbackDay) {
-        setSelectedDay(fallbackDay);
-      }
-      setIsFoodModalOpen(true);
-    } catch (storageError) {
-      console.debug('Unable to read pending food picker flag', storageError);
-    }
-  }, [selectedDay, customItinerary.days]);
+    const focusDay = currentDay ?? moment.today;
+    setFocusedCountry(focusDay ? countryOf(focusDay) : null);
+  }, [currentDay, moment.today, countryOf]);
 
   const handleTitleEdit = (newTitle: string) => {
     if (!newTitle.trim()) return;
@@ -1550,13 +1478,13 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   const handleOverviewDetailsSave = () => {
     const name = customItinerary.name.trim() || 'Untitled trip';
-    const description = editedDescription.trim() || 'Add a short description for this trip.';
-    const cities = Array.from(new Set(
-      editedCities
-        .split(',')
-        .map((city) => city.trim())
-        .filter(Boolean),
-    ));
+    // Left empty, the trip describes itself from its days.
+    const description = editedDescription.trim() || BLANK_TRIP_DESCRIPTION;
+    // Places that have days stay on the list, even if they were left out here.
+    const cities = Array.from(new Set([
+      ...editedCities.split(',').map((city) => city.trim()).filter(Boolean),
+      ...customItinerary.days.map((day) => day.city.trim()).filter(Boolean),
+    ]));
     const marqueeItems = Array.from(new Set(
       editedMarqueeItems
         .split(',')
@@ -1591,52 +1519,120 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   const handleCityEdit = (dayIndex: number) => {
     setEditingCityIndex(null);
+    handleSetPlace(dayIndex, editedCity);
+  };
+
+  /**
+   * Puts a day in another place. On a trip to several countries it takes the
+   * country that place has on its other days.
+   */
+  const handleSetPlace = (dayIndex: number, place: string) => {
     const targetDay = customItinerary.days[dayIndex];
-    if (!targetDay) return;
-    if (!editedCity.trim()) return;
-    if (targetDay.city === editedCity) return;
-    
-    const updatedDays = customItinerary.days.map((day, idx) => 
-      idx === dayIndex ? { ...day, city: editedCity } : day
-    );
+    const name = place.trim();
+    if (!targetDay || !name || targetDay.city.trim() === name) return;
+    const sameplace = customItinerary.days.find((day, index) => index !== dayIndex && day.city.trim().toLowerCase() === name.toLowerCase());
+    const country = isMultiCountry ? (sameplace ? countryOf(sameplace) : countryOf(targetDay)) : undefined;
+    hapticSuccess();
+    saveDays(setDayCity(customItinerary.days, dayIndex, name, country));
+  };
+
+  /** Sets which country a day is in, on a trip to several. */
+  const handleDayCountryEdit = (dayNumber: number, country: string) => {
+    const updatedDays = customItinerary.days.map((day) => (day.day === dayNumber ? { ...day, country } : day));
     const updatedItinerary = { ...customItinerary, days: updatedDays };
     setCustomItinerary(updatedItinerary);
     onItineraryChange?.(updatedItinerary);
   };
 
-  const onDragEnd = (result: any) => {
-    if (!result.destination) return;
-
-    const sourceIndex = result.source.index;
-    const destinationIndex = result.destination.index;
-
-    if (sourceIndex === destinationIndex) return;
-    hapticSuccess();
-
-    const newDays = Array.from(customItinerary.days);
-    const [reorderedItem] = newDays.splice(sourceIndex, 1);
-    newDays.splice(destinationIndex, 0, reorderedItem);
-
-    // Update the 'day' number property to match new order
-    const updatedDays = newDays.map((day, index) => ({
-      ...day,
-      day: index + 1
-    }));
-
-    const updatedItinerary = { ...customItinerary, days: updatedDays };
+  /** Puts a new list of days in place and saves it. */
+  const saveDays = (days: DayPlan[], extra: Partial<Itinerary> = {}, { deferSave = false } = {}) => {
+    const updatedItinerary = { ...withDays(customItinerary, withStarterTitles(days)), ...extra };
     setCustomItinerary(updatedItinerary);
-    
-    // Defer the parent state update and localStorage write 
-    // so the drop animation can complete smoothly without main-thread stutter
-    setTimeout(() => {
-      onItineraryChange?.(updatedItinerary);
-    }, 50);
+    // After a drag, saving waits a moment so the drop animation stays smooth.
+    if (deferSave) window.setTimeout(() => onItineraryChange?.(updatedItinerary), 50);
+    else onItineraryChange?.(updatedItinerary);
+  };
+
+  /** Days from the planner: a trip's first plan, or more days at its end. */
+  const handlePlannedDays = (newDays: DayPlan[], startDate: string | null) => {
+    hapticSuccess();
+    if (customItinerary.days.length === 0) {
+      const places = Array.from(new Set(newDays.map((day) => day.city)));
+      const hasOwnName = customItinerary.name.trim() && customItinerary.name !== 'New Trip';
+      const coverYearIsYear = !customItinerary.coverYear || /^\d{4}$/.test(customItinerary.coverYear.trim());
+      saveDays(newDays, {
+        ...(startDate ? { startDate } : {}),
+        ...(startDate && coverYearIsYear ? { coverYear: startDate.slice(0, 4) } : {}),
+        ...(hasOwnName ? {} : { name: places.slice(0, 3).join(' & ') }),
+      });
+      return;
+    }
+    saveDays([...customItinerary.days, ...newDays]);
+    setIsAddingDays(false);
+  };
+
+  const lastDay = customItinerary.days[customItinerary.days.length - 1];
+  /** Every place on the trip, in the order it's first reached. */
+  const tripPlaceNames = Array.from(new Set([...customItinerary.days.map((day) => day.city.trim()), ...customItinerary.cities].filter(Boolean)));
+  const colourOfPlace = placeColours(customItinerary.days);
+
+  /**
+   * Takes a day's plan out. The plans after it move one date earlier and the
+   * trip ends a day sooner; photos stay on the dates they were taken.
+   */
+  const handleRemoveDay = (dayNumber: number) => {
+    const index = customItinerary.days.findIndex((entry) => entry.day === dayNumber);
+    const day = customItinerary.days[index];
+    if (!day) return;
+    if (customItinerary.days.length === 1) {
+      window.alert('A trip needs at least one day. Change this one instead.');
+      return;
+    }
+    const finalDay = customItinerary.days[customItinerary.days.length - 1];
+    if ((dayPhotos[finalDay.day]?.length ?? 0) > 0) {
+      window.alert(`Removing a day ends the trip a day sooner, and day ${finalDay.day}, the last one, has photos. Move this day’s plans somewhere else instead, or delete those photos first.`);
+      return;
+    }
+    const plans = day.activities.length;
+    const what = plans ? ` and its ${plans} ${plans === 1 ? 'plan' : 'plans'}` : '';
+    const after = index < customItinerary.days.length - 1 ? ' The plans after it move one day earlier.' : '';
+    if (!window.confirm(`Remove day ${dayNumber}, “${day.title}”${what}?${after}`)) return;
+    saveDays(removeDayAt(customItinerary.days, index));
+  };
+
+  /** A blank day straight after this one, in the same place; later plans move one day on. */
+  const handleInsertDayAfter = (index: number) => {
+    hapticSuccess();
+    saveDays(insertDayAfter(customItinerary.days, index, customItinerary));
+  };
+
+  /** Swaps a day's plan with the day before or after it. The dates stay where they are. */
+  const handleMovePlan = (index: number, by: -1 | 1) => {
+    const target = index + by;
+    if (target < 0 || target >= customItinerary.days.length) return;
+    hapticSuccess();
+    saveDays(movePlan(customItinerary.days, index, target));
+  };
+
+  /** A day's plan dragged to another day. Dates stay in order; the plans in between shift along. */
+  const onDragEnd = (result: { source: { index: number }; destination?: { index: number } | null }) => {
+    if (!result.destination || result.source.index === result.destination.index) return;
+    hapticSuccess();
+    saveDays(movePlan(customItinerary.days, result.source.index, result.destination.index), {}, { deferSave: true });
   };
 
   // Overview Mode (Default)
   if (selectedDay === null) {
     return (
       <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        <TodayCard
+          itinerary={customItinerary}
+          countryOf={countryOf}
+          showCountry={isMultiCountry}
+          onOpenDay={setSelectedDay}
+          now={now}
+        />
+
         {/* Search Bar */}
         <div className="max-w-2xl mx-auto relative">
           <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -1651,8 +1647,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           />
         </div>
 
-        <div className="text-center space-y-4">
-          <span className="eyebrow">The itinerary · day by day</span>
+        <div className="text-center space-y-3">
           {isEditingMode && isTitleEditing ? (
             <div className="flex items-center justify-center gap-2">
               <input
@@ -1675,7 +1670,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           ) : (
             <h2
               className={clsx(
-                "font-display text-5xl md:text-7xl leading-[0.95] tracking-tight flex items-center justify-center gap-3",
+                "font-display text-3xl md:text-5xl tracking-tight flex items-center justify-center gap-3",
                 isEditingMode && "cursor-pointer transition-colors"
               )}
               style={{ color: 'var(--ink)' }}
@@ -1692,7 +1687,14 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           )}
 
           <p className="text-base md:text-lg max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-            A slow, day-by-day field guide for <span className="font-display-italic">{customItinerary.cities.join(' & ')}</span> — good food, quiet sights, and enough breathing room to just wander.
+            {customItinerary.cities.length > 0 && customItinerary.days.length > 0 ? (
+              <>
+                {customItinerary.days.length} {customItinerary.days.length === 1 ? 'day' : 'days'} in{' '}
+                <span className="font-semibold" style={{ color: 'var(--ink)' }}>{listPlaces(customItinerary.cities)}</span>. Open a day for its plan.
+              </>
+            ) : (
+              <>Tell it where you’re going and for how long, and it lays out a day for each.</>
+            )}
           </p>
 
           {isEditingMode && selectedDay === null && (
@@ -1705,7 +1707,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                     onChange={(event) => setEditedDescription(event.target.value)}
                     rows={3}
                     className="editorial-input mt-1 w-full resize-y text-sm normal-case tracking-normal"
-                    placeholder="Describe the feeling or purpose of this trip."
+                    placeholder={tripDescription({ ...customItinerary, description: '' })}
                   />
                 </label>
                 <label className="sm:col-span-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
@@ -1719,14 +1721,14 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                   <span className="mt-1 block text-xs normal-case tracking-normal" style={{ color: 'var(--ink-muted)' }}>Separate multiple places with commas.</span>
                 </label>
                 <label className="sm:col-span-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-                  Scrolling strip labels
+                  Words in the scrolling strip
                   <input
                     value={editedMarqueeItems}
                     onChange={(event) => setEditedMarqueeItems(event.target.value)}
                     className="editorial-input mt-1 w-full text-sm normal-case tracking-normal"
-                    placeholder="Travel Handbook, Plans, Notes, Maps, Photos"
+                    placeholder="Street food, Old town, Sunsets"
                   />
-                  <span className="mt-1 block text-xs normal-case tracking-normal" style={{ color: 'var(--ink-muted)' }}>Use commas to separate the labels shown in the marquee.</span>
+                  <span className="mt-1 block text-xs normal-case tracking-normal" style={{ color: 'var(--ink-muted)' }}>Separate with commas. Leave empty for no strip.</span>
                 </label>
                 <button
                   type="button"
@@ -1744,9 +1746,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               onClick={() => {
                 const nextEditingMode = !isEditingMode;
                 if (nextEditingMode) {
-                  setEditedDescription(customItinerary.description);
+                  setEditedDescription(isAutoDescription(customItinerary.description) ? '' : customItinerary.description);
                   setEditedCities(customItinerary.cities.join(', '));
-                  setEditedMarqueeItems((customItinerary.marqueeItems || ['Travel Handbook', 'Plans', 'Notes', 'Maps', 'Photos']).join(', '));
+                  setEditedMarqueeItems((customItinerary.marqueeItems ?? []).filter((item) => !TEMPLATE_STRIP_WORDS.includes(item)).join(', '));
                 }
                 setIsEditingMode(nextEditingMode);
               }}
@@ -1758,7 +1760,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               )}
             >
               {isEditingMode ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
-              {isEditingMode ? 'Done Customizing' : 'Customize Plan'}
+              {isEditingMode ? 'Done' : 'Edit plan'}
             </button>
             
             {isEditingMode && (
@@ -1773,7 +1775,36 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           </div>
         </div>
 
-        {/* Days Grid - Overview */}
+        {customItinerary.days.length > 0 && !searchQuery.trim() && (
+          <RouteEditor
+            days={customItinerary.days}
+            dates={dayDates}
+            places={tripPlaceNames}
+            editing={isEditingMode}
+            onSetPlace={handleSetPlace}
+            onOpenDay={setSelectedDay}
+          />
+        )}
+
+        {customItinerary.days.length === 0 ? (
+          <section className="max-w-xl mx-auto editorial-card p-5 sm:p-7" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+            <span className="eyebrow">Plan your days</span>
+            <h3 className="font-display text-3xl md:text-4xl mt-3" style={{ color: 'var(--ink)' }}>Where are you going first?</h3>
+            <p className="mt-2 mb-6 text-sm leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+              List your stops in order and how many days in each. You get a day for each date, ready to fill in. You can change places, move days or add more later.
+            </p>
+            <DayPlanner
+              mode="start"
+              firstDayNumber={1}
+              defaultStart={null}
+              firstCities={customItinerary.cities}
+              knownPlaces={customItinerary.cities}
+              countries={tripCountries}
+              onPlan={handlePlannedDays}
+            />
+          </section>
+        ) : (
+        /* Days Grid - Overview */
         <DragDropContext onDragEnd={onDragEnd}>
           <Droppable droppableId="itinerary-days">
             {(provided) => (
@@ -1787,7 +1818,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                     key={`day-${day.day}`} 
                     draggableId={`day-${day.day}`} 
                     index={index}
-                    isDragDisabled={!isEditingMode}
+                    isDragDisabled={!isEditingMode || filteredDays.length !== customItinerary.days.length}
                   >
                     {(provided, snapshot) => (
                       <motion.div
@@ -1805,9 +1836,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                         <div
                           className={clsx(
                             "w-full h-full bg-white dark:bg-slate-900 p-6 rounded-3xl border shadow-sm transition-all group flex flex-col relative overflow-hidden",
-                            snapshot.isDragging 
-                              ? "border-rose-500 shadow-2xl scale-105 rotate-2" 
-                              : "border-slate-100 dark:border-slate-800 hover:shadow-xl hover:-translate-y-1"
+                            snapshot.isDragging
+                              ? "border-rose-500 shadow-2xl"
+                              : "border-slate-100 dark:border-slate-800 hover:shadow-md"
                           )}
                         >
                           <div className="flex justify-between items-start mb-3 md:mb-4 gap-2">
@@ -1863,6 +1894,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                                   }
                                 }}
                               >
+                                {day.day === todayDayNumber && (
+                                  <span className="mr-2 px-2 py-0.5 rounded-full tracking-widest" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}>Today</span>
+                                )}
                                 {day.date}
                                 {isEditingMode && <Edit2 className="w-3 h-3 opacity-50" />}
                               </div>
@@ -1879,6 +1913,34 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                           >
                             {day.title}
                           </h3>
+                          {(() => {
+                            const position = customItinerary.days.findIndex((entry) => entry.day === day.day);
+                            const before = position > 0 ? customItinerary.days[position - 1] : null;
+                            if (!before || before.city.trim().toLowerCase() === day.city.trim().toLowerCase()) return null;
+                            return (
+                              <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
+                                <Train className="w-3.5 h-3.5" /> {before.city} <ArrowRight className="w-3 h-3" /> {day.city}
+                              </p>
+                            );
+                          })()}
+
+                          {isEditingMode && isMultiCountry && (
+                            <div className="flex items-center gap-2 mb-2" onClick={(event) => event.stopPropagation()}>
+                              <label htmlFor={`day-country-${day.day}`} className="text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--ink-muted)' }}>
+                                Country
+                              </label>
+                              <select
+                                id={`day-country-${day.day}`}
+                                value={countryOf(day)}
+                                onChange={(event) => handleDayCountryEdit(day.day, event.target.value)}
+                                className="editorial-input is-compact"
+                              >
+                                {tripCountries.map((code) => (
+                                  <option key={code} value={code}>{countryFlag(code)} {countryName(code)}</option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
 
                           <div 
                             className={clsx(
@@ -1920,16 +1982,41 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                                   }
                                 }}
                               >
-                                <MapPin className="w-4 h-4 text-slate-400" />
+                                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colourOfPlace(day.city) }} aria-hidden />
                                 <span className="truncate">{day.city}</span>
+                                {isMultiCountry && (
+                                  <span title={countryName(countryOf(day))} aria-label={countryName(countryOf(day))}>{countryFlag(countryOf(day))}</span>
+                                )}
                                 {isEditingMode && <Edit2 className="w-3 h-3 opacity-50" />}
                               </div>
                             )}
                             <div className="text-[11px] md:text-xs bg-slate-50 dark:bg-slate-800 px-2 py-1 rounded-lg group-hover:bg-rose-50 dark:group-hover:bg-rose-900/30 group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors shrink-0 flex items-center gap-1.5">
                               <Utensils className="w-3 h-3" />
-                              {day.activities.length} spots
+                              {day.activities.length} {day.activities.length === 1 ? 'spot' : 'spots'}
                             </div>
                           </div>
+
+                          {isEditingMode && (() => {
+                            const position = customItinerary.days.findIndex((entry) => entry.day === day.day);
+                            const actionClass = 'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold disabled:opacity-35';
+                            const actionStyle = { borderColor: 'var(--border)', color: 'var(--ink)' };
+                            return (
+                              <div className="mt-3 flex flex-wrap gap-1.5" onClick={(event) => event.stopPropagation()}>
+                                <button type="button" className={actionClass} style={actionStyle} disabled={position <= 0} onClick={() => handleMovePlan(position, -1)} aria-label={`Move day ${day.day}'s plan a day earlier`}>
+                                  <ChevronLeft className="w-3.5 h-3.5" /> Earlier
+                                </button>
+                                <button type="button" className={actionClass} style={actionStyle} disabled={position >= customItinerary.days.length - 1} onClick={() => handleMovePlan(position, 1)} aria-label={`Move day ${day.day}'s plan a day later`}>
+                                  Later <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                                <button type="button" className={actionClass} style={actionStyle} onClick={() => handleInsertDayAfter(position)} aria-label={`Add a day after day ${day.day}`}>
+                                  <Plus className="w-3.5 h-3.5" /> Day after
+                                </button>
+                                <button type="button" className={actionClass} style={{ ...actionStyle, color: 'var(--ink-muted)' }} onClick={() => handleRemoveDay(day.day)} aria-label={`Remove day ${day.day}`}>
+                                  <Trash2 className="w-3.5 h-3.5" /> Remove
+                                </button>
+                              </div>
+                            );
+                          })()}
 
                           {/* Decorative hover gradient */}
                           {!isEditingMode && (
@@ -1948,8 +2035,61 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             )}
           </Droppable>
         </DragDropContext>
+        )}
+
+        {isEditingMode && customItinerary.days.length > 0 && (
+          <div className="flex justify-center">
+            <button type="button" onClick={() => setIsAddingDays(true)} className="pill-btn pill-soft inline-flex items-center gap-2">
+              <CalendarPlus className="w-4 h-4" /> Add days
+            </button>
+          </div>
+        )}
+
+        {createPortal(
+          <AnimatePresence>
+            {isAddingDays && (
+              <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-3 sm:p-4 pt-10 sm:pt-4 overflow-y-auto">
+                <motion.div
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm"
+                  onClick={() => setIsAddingDays(false)}
+                />
+                <motion.div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="add-days-title"
+                  initial={{ opacity: 0, scale: 0.95, y: 20 }}
+                  animate={{ opacity: 1, scale: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.95, y: 20 }}
+                  className="editorial-card w-full max-w-md p-5 sm:p-6 relative z-10 my-auto"
+                  style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)' }}
+                >
+                  <button onClick={() => setIsAddingDays(false)} aria-label="Close" className="absolute top-4 right-4 p-2" style={{ color: 'var(--ink-muted)' }}>
+                    <X className="w-5 h-5" />
+                  </button>
+                  <h3 id="add-days-title" className="font-display text-3xl pr-8">Add days</h3>
+                  <p className="mt-2 mb-5 text-sm" style={{ color: 'var(--ink-muted)' }}>They go after day {customItinerary.days.length}.</p>
+                  <DayPlanner
+                    mode="add"
+                    firstDayNumber={Math.max(0, ...customItinerary.days.map((day) => day.day)) + 1}
+                    defaultStart={dayAfterTrip(customItinerary)}
+                    firstCities={[]}
+                    knownPlaces={tripPlaceNames}
+                    countries={tripCountries}
+                    defaultCountry={lastDay ? countryOf(lastDay) : undefined}
+                    onPlan={handlePlannedDays}
+                    onCancel={() => setIsAddingDays(false)}
+                  />
+                </motion.div>
+              </div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
         
-        {filteredDays.length === 0 && (
+        {filteredDays.length === 0 && customItinerary.days.length > 0 && (
           <div className="text-center py-20 text-slate-400">
             No days found matching "{searchQuery}"
           </div>
@@ -1977,321 +2117,81 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
     );
   }
 
+  const dayPhotoCount = dayPhotos[currentDay.day]?.length ?? 0;
+
   return (
-    <div className="space-y-8 animate-in fade-in slide-in-from-right-4 duration-300">
-      {/* Navigation Header */}
-      <div className="flex items-center justify-between gap-2">
-        <button 
-          onClick={() => setSelectedDay(null)}
-          className="flex items-center gap-2 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors font-medium px-4 py-2 rounded-3xl hover:bg-white dark:hover:bg-slate-800"
-        >
-          <ChevronLeft className="w-5 h-5" /> Back to Overview
-        </button>
-
-        <div className="flex items-center gap-2">
-        <button
-          onClick={() => setIsEditingMode(!isEditingMode)}
-          className={clsx(
-            "flex items-center gap-2 px-3 md:px-4 py-2 rounded-3xl text-sm font-medium transition-all",
-            isEditingMode 
-              ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30" 
-              : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-500/50"
-          )}
-        >
-          {isEditingMode ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
-          <span className="hidden sm:inline">{isEditingMode ? 'Done' : 'Customize'}</span>
-        </button>
-
-        <button
-          onClick={() => setGalleryDay(selectedDay)}
-          className="flex items-center gap-2 px-3 md:px-4 py-2 rounded-3xl text-sm font-medium bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-500/50 hover:text-rose-500 transition-all"
-        >
-          <ImageIcon className="w-4 h-4" />
-          <span className="hidden sm:inline">Photos</span>
-          {dayPhotos[selectedDay!] && dayPhotos[selectedDay!].length > 0 && (
-            <span className="w-5 h-5 rounded-full bg-rose-500 text-white text-xs flex items-center justify-center">
-              {dayPhotos[selectedDay!].length}
-            </span>
-          )}
-        </button>
-
-        </div>
-      </div>
-
-      <AnimatePresence>
-        {isFoodModalOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-40 flex items-start justify-center px-4 pt-[calc(4rem+env(safe-area-inset-top))]"
-            onClick={() => setIsFoodModalOpen(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: -12, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.98 }}
-              className="w-full max-w-md rounded-3xl border border-slate-200 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl shadow-2xl p-4 space-y-3"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <h3 className="font-bold text-slate-800 dark:text-slate-100">Must-Try Food Picker</h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">{foodSourceNote}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setIsFoodModalOpen(false)}
-                  className="p-1.5 rounded-xl text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/60 p-3">
-                {foodCountries.length > 1 && (
-                  <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Country</div>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {foodCountries.map((code) => (
-                        <button
-                          key={code}
-                          type="button"
-                          onClick={() => {
-                            setSelectedFoodCountry(code);
-                            setSelectedFoodSuggestion(null);
-                            setFoodPickerMessage(`${countryName(code)} food. Pick a style and spin.`);
-                          }}
-                          aria-pressed={foodCountry === code}
-                          className={clsx(
-                            "rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
-                            foodCountry === code
-                              ? "bg-slate-900 text-white dark:bg-rose-600"
-                              : "bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-700"
-                          )}
-                        >
-                          {countryFlag(code)} {countryName(code)}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">City</div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {availableFoodCities.map((city) => (
-                      <button
-                        key={city.key}
-                        type="button"
-                        onClick={() => {
-                          setSelectedFoodCity(city.key);
-                          setSelectedFoodSuggestion(null);
-                          setFoodPickerMessage(`Selected ${city.label}. Pick a food style and spin.`);
-                        }}
-                        className={clsx(
-                          "rounded-full px-3 py-1.5 text-xs font-semibold transition-colors",
-                          selectedFoodCity === city.key
-                            ? "bg-slate-900 text-white dark:bg-rose-600"
-                            : "bg-white text-slate-600 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-700"
-                        )}
-                      >
-                        {city.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Food style</div>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    {FOOD_PICKER_MODE_OPTIONS.map((mode) => (
-                      <button
-                        key={mode.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedFoodMode(mode.id);
-                          setSelectedFoodSuggestion(null);
-                          setFoodPickerMessage(`${mode.label} selected. Spin when ready.`);
-                        }}
-                        className={clsx(
-                          "rounded-2xl border px-3.5 py-2.5 text-left transition-all duration-200",
-                          selectedFoodMode === mode.id
-                            ? "border-rose-400 bg-gradient-to-br from-rose-50 to-pink-50 shadow-sm shadow-rose-200/60 dark:border-rose-500 dark:bg-rose-900/30"
-                            : "border-slate-200 bg-white hover:border-rose-200 hover:bg-rose-50/40 dark:border-slate-700 dark:bg-slate-900 dark:hover:border-rose-700/60 dark:hover:bg-slate-800"
-                        )}
-                      >
-                        <div className={clsx("text-[13px] font-extrabold tracking-tight", selectedFoodMode === mode.id ? "text-rose-700 dark:text-rose-200" : "text-slate-800 dark:text-slate-100")}>{mode.label}</div>
-                        <div className={clsx("text-[11px] leading-snug mt-0.5", selectedFoodMode === mode.id ? "text-rose-600 dark:text-rose-300" : "text-slate-500 dark:text-slate-400")}>{mode.description}</div>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={spinFoodSuggestion}
-                disabled={isFoodSpinning}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-bold bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow-md shadow-rose-500/25 hover:from-rose-600 hover:to-pink-600 disabled:opacity-60"
-              >
-                <Shuffle className={clsx("w-4 h-4", isFoodSpinning && "animate-spin")} />
-                {isFoodSpinning ? 'Finding your next pick...' : (selectedFoodMode === 'must_try' ? 'Spin City Classics' : 'Spin Local Picks')}
-              </button>
-
-              {selectedFoodSuggestion ? (() => {
-                const suggestion = selectedFoodSuggestion;
-                const pack = packFor(suggestion.country);
-                const query = `${suggestion.dish} ${suggestion.city}`;
-                const linkClass = "inline-flex items-center gap-2 w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors";
-                return (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden">
-                  <div className="relative">
-                    {suggestion.imageUrl && !foodImageFailed ? (
-                      <img
-                        src={suggestion.imageUrl}
-                        alt={suggestion.dish}
-                        onError={() => setFoodImageFailed(true)}
-                        className="w-full h-44 object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-44 flex items-center justify-center bg-gradient-to-br from-rose-400 via-orange-300 to-amber-200 dark:from-rose-900 dark:via-orange-900 dark:to-amber-900">
-                        <Utensils className="w-12 h-12 text-white/70" />
-                      </div>
-                    )}
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent" />
-                    <div className="absolute bottom-3 left-4 right-4">
-                      <div className="text-lg font-extrabold text-white drop-shadow-md">{suggestion.dish}</div>
-                      <div className="text-xs text-white/80 mt-0.5 flex items-center gap-1.5">
-                        <MapPin className="w-3 h-3" />
-                        Find it in {suggestion.city}
-                      </div>
-                    </div>
-                  </div>
-                  <div className="p-3 space-y-2.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {suggestion.vibe && (
-                        <div className="inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-900/30 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-                          <span>✨</span> {suggestion.vibe}
-                        </div>
-                      )}
-                      {suggestion.source && (
-                        <div className="inline-flex items-center gap-1 rounded-full bg-sky-100 dark:bg-sky-900/30 px-2.5 py-1 text-[11px] font-bold text-sky-700 dark:text-sky-300">
-                          🔍 {suggestion.source}
-                        </div>
-                      )}
-                    </div>
-                    {suggestion.extract && (
-                      <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-4">{suggestion.extract}</p>
-                    )}
-                    {pack.localMap && (
-                      <a href={pack.localMap.url(query)} target="_blank" rel="noopener noreferrer" className={linkClass}>
-                        <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                        Find it on {pack.localMap.name}
-                        <ExternalLink className="w-3 h-3 ml-auto opacity-50" />
-                      </a>
-                    )}
-                    <a href={googleMapsSearchUrl(query)} target="_blank" rel="noopener noreferrer" className={linkClass}>
-                      <MapPin className="w-3.5 h-3.5 text-rose-500" />
-                      Find it on Google Maps
-                      <ExternalLink className="w-3 h-3 ml-auto opacity-50" />
-                    </a>
-                    {pack.foodSearch && (
-                      <a
-                        href={pack.foodSearch.url(query)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 w-full px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-900/20 text-xs font-bold text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/30 transition-colors"
-                      >
-                        {pack.foodSearch.name === 'RedNote' ? '🔴 View on Rednote / 小红书' : `Look it up on ${pack.foodSearch.name}`}
-                        <ExternalLink className="w-3 h-3 ml-auto opacity-50" />
-                      </a>
-                    )}
-                    {suggestion.wikiTitle && (
-                      <a
-                        href={`https://en.wikipedia.org/wiki/${encodeURIComponent(suggestion.wikiTitle.replace(/ /g, '_'))}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400 hover:text-rose-500"
-                      >
-                        Read about it on Wikipedia <ExternalLink className="w-3 h-3" />
-                      </a>
-                    )}
-                  </div>
-                </div>
-                );
-              })() : (
-                <div className={clsx(
-                  "text-xs text-center rounded-2xl p-5",
-                  isFoodSpinning 
-                    ? "bg-slate-50 dark:bg-slate-800/60 text-slate-400" 
-                    : "bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
-                )}>
-                  {isFoodSpinning ? (
-                    <div className="flex flex-col items-center gap-2">
-                      <div className="w-6 h-6 border-2 border-slate-300 border-t-rose-500 rounded-full animate-spin" />
-                      <span>Scanning live sources...</span>
-                    </div>
-                  ) : foodPickerMessage}
-                </div>
-              )}
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Day Selector (Wrapping) */}
-      <div className="flex flex-wrap gap-2 md:gap-3 justify-center">
-        {customItinerary.days.map((day) => (
+    <div className="space-y-6">
+      {/* Back to all days, edit, photos; then every day in one swipeable row */}
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <button
-            key={day.day}
-            onClick={() => setSelectedDay(day.day)}
-            className={clsx(
-              "w-24 md:w-32 p-2 md:p-3 rounded-3xl border transition-all text-center group relative overflow-hidden",
-              selectedDay === day.day
-                ? "bg-slate-900 dark:bg-rose-600 text-white border-slate-900 dark:border-rose-600 shadow-lg scale-105"
-                : "bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:border-rose-200 dark:hover:border-rose-500/50 hover:-translate-y-0.5"
-            )}
+            onClick={() => setSelectedDay(null)}
+            className="inline-flex items-center gap-1 -ml-2 px-2 py-2 rounded-full text-sm font-semibold"
+            style={{ color: 'var(--ink-muted)' }}
           >
-            <div className={clsx("text-[10px] md:text-xs font-bold uppercase tracking-wider mb-0.5 md:mb-1 opacity-70")}>
-              {day.date}
-            </div>
-            <div className="font-extrabold text-base md:text-xl mb-0.5 md:mb-1">
-              <span className={clsx(
-                selectedDay === day.day 
-                  ? "text-rose-400 dark:text-white" 
-                  : "text-rose-400"
-              )}>Day</span> {day.day}
-            </div>
-            <div className="text-[10px] md:text-xs truncate font-medium opacity-80">
-              {day.city}
-            </div>
+            <ChevronLeft className="w-4 h-4" /> All days
           </button>
-        ))}
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setIsEditingMode(!isEditingMode)}
+              aria-pressed={isEditingMode}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors"
+              style={isEditingMode
+                ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-ink)' }
+                : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--ink)' }}
+            >
+              {isEditingMode ? <Check className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
+              {isEditingMode ? 'Done' : 'Edit day'}
+            </button>
+            <button
+              onClick={() => setGalleryDay(selectedDay)}
+              aria-label={dayPhotoCount ? `Photos, ${dayPhotoCount}` : 'Photos'}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-semibold border"
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--ink)' }}
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">Photos</span>
+              {dayPhotoCount > 0 && (
+                <span
+                  className="min-w-5 h-5 px-1 rounded-full text-[11px] font-bold flex items-center justify-center"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+                >
+                  {dayPhotoCount}
+                </span>
+              )}
+            </button>
+          </div>
+        </div>
+        <DayStrip
+          days={customItinerary.days}
+          dates={dayDates}
+          selectedDay={currentDay.day}
+          todayDay={todayDayNumber}
+          colourOf={colourOfPlace}
+          onSelect={setSelectedDay}
+        />
       </div>
 
       {/* Day Details — swipe left/right to change day on mobile */}
       <AnimatePresence mode="wait">
         <motion.div
           key={customItinerary.id + selectedDay}
-          initial={{ opacity: 0, y: 15, filter: 'blur(4px)' }}
-          animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-          exit={{ opacity: 0, y: -10, filter: 'blur(4px)' }}
-          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={{ duration: 0.2, ease: 'easeOut' }}
           className="space-y-4 md:space-y-6"
           {...swipeHandlers}
         >
           <div
-            className="p-5 md:p-8 rounded-3xl shadow-sm border relative overflow-hidden"
-            style={{
-              background: 'linear-gradient(135deg, var(--bg-elevated) 0%, color-mix(in srgb, var(--bg) 70%, var(--bg-elevated)) 100%)',
-              borderColor: 'var(--border)',
-            }}
+            className="p-5 md:p-8 rounded-3xl border"
+            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)' }}
           >
-            <div className="absolute top-0 right-0 p-4 md:p-8 opacity-5 pointer-events-none">
-              <MapPin className="w-20 h-20 md:w-32 md:h-32 text-slate-900 dark:text-white" />
-            </div>
-            <div className="relative z-10">
-              <div className="text-[10px] md:text-xs font-bold text-rose-500 uppercase tracking-widest mb-1 md:mb-2">Current Location</div>
+            <div>
+              <div className="text-[11px] md:text-xs font-bold uppercase tracking-widest mb-1.5 md:mb-2" style={{ color: 'var(--accent)' }}>
+                {currentDay.day === todayDayNumber ? 'Today · ' : ''}Day {currentDay.day}
+                {dayDates.get(currentDay.day) ? ` · ${longDayDate(dayDates.get(currentDay.day)!)}` : currentDay.date ? ` · ${currentDay.date}` : ''}
+              </div>
               
               {isEditingMode && isTitleEditing ? (
                 <div className="flex items-center gap-2 mb-2 md:mb-3">
@@ -2314,7 +2214,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 <h2 
                   className={clsx(
                     "text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white mb-2 md:mb-3 tracking-tight flex items-center gap-3",
-                    isEditingMode && "cursor-pointer hover:text-rose-500 transition-colors"
+                    isEditingMode && "cursor-pointer hover:text-[var(--accent)] transition-colors"
                   )}
                   onClick={() => {
                     if (isEditingMode) {
@@ -2328,11 +2228,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 </h2>
               )}
 
-              <div className="flex items-center gap-2 text-slate-500 dark:text-slate-400 font-medium text-sm md:text-base">
-                <div className="p-1.5 bg-white dark:bg-slate-800 rounded-xl shadow-sm">
-                  <MapPin className="w-3.5 h-3.5 md:w-4 md:h-4 text-rose-500" />
-                </div>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
+                <MapPin className="w-4 h-4 shrink-0" style={{ color: colourOfPlace(currentDay.city) }} />
                 {currentDay.city}
+                {isMultiCountry && (
+                  <span>· {countryFlag(currentDayCountry)} {countryName(currentDayCountry)}</span>
+                )}
               </div>
             </div>
           </div>
@@ -2349,8 +2250,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 <div className="p-1.5 rounded-xl bg-slate-100 dark:bg-slate-800">
                   <Train className="w-4 h-4 text-rose-500" />
                 </div>
-                <h3 className="font-bold text-sm md:text-base">Route Reality Check</h3>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400">(non-food places)</span>
+                <h3 className="font-bold text-sm md:text-base">Getting between stops</h3>
               </div>
               <div className="space-y-2">
                 {routeRealityChecks.map((check, index) => (
@@ -2370,21 +2270,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                     <div className="font-semibold text-slate-700 dark:text-slate-200">
                       {check.fromName} → {check.toName}
                     </div>
-                    {check.missingCoordinates ? (
-                      <div className="text-slate-500 dark:text-slate-400">
-                        Add map coordinates to both places to calculate distance.
-                      </div>
-                    ) : (
-                      <div className="text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <span>{check.distanceKm!.toFixed(1)} km apart</span>
-                        <span>~{check.estimatedTravelMinutes} min transfer</span>
-                        {check.gapMinutes !== null && <span>Gap: {check.gapMinutes} min</span>}
-                      </div>
-                    )}
+                    <div className="text-slate-600 dark:text-slate-300 flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span>{check.distanceKm.toFixed(1)} km apart</span>
+                      <span>about {check.estimatedTravelMinutes} min to get there</span>
+                      {check.gapMinutes !== null && <span>{check.gapMinutes} min between them</span>}
+                    </div>
                     {check.isWarning && (
                       <div className="mt-1 inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                         <AlertTriangle className="w-3.5 h-3.5" />
-                        Planned time may be too tight for this transfer.
+                        That may not be enough time to get there.
                       </div>
                     )}
                   </div>
@@ -2402,10 +2296,16 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 key={`${activity.name}-${activity.time}-${originalIndex}`}
                 className="relative group/edit"
               >
+                {(originalIndex === todayStops.current || originalIndex === todayStops.next) && (
+                  <div className="mb-1.5 ml-1 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
+                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)' }} />
+                    {originalIndex === todayStops.current ? 'Now' : 'Next'}
+                  </div>
+                )}
                 <ActivityItem 
                   activity={activity} 
-                  costSign={costSign}
-                  localMap={tripLocalMap}
+                  costSign={dayCostSign}
+                  localMap={dayLocalMap}
                   isEditing={isEditingMode && editingActivityIndex === originalIndex}
                   onEdit={(updated) => handleUpdateActivity(currentDay.day, originalIndex, updated)}
                   onDelete={() => handleDeleteActivity(currentDay.day, originalIndex)}
@@ -2615,15 +2515,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                     >
                       <ExternalLink className="w-3.5 h-3.5" /> Preview Map
                     </a>
-                    {tripLocalMap && (
+                    {dayLocalMap && (
                       <a
-                        href={tripLocalMap.url(`${newActivity.name} ${newActivity.location || ''}`.trim())}
+                        href={dayLocalMap.url(`${newActivity.name} ${newActivity.location || ''}`.trim())}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-colors"
                         style={{ backgroundColor: 'var(--bg)', color: 'var(--accent)' }}
                       >
-                        <MapPin className="w-3.5 h-3.5" /> {tripLocalMap.name}
+                        <MapPin className="w-3.5 h-3.5" /> {dayLocalMap.name}
                       </a>
                     )}
                     <a 

@@ -1,4 +1,5 @@
 import type { Itinerary } from '../data';
+import { routeOf } from './tripCalendar';
 import { COUNTRIES, countryFlag, countryName, currencyOfCountry, findCountry, guessHomeCountry } from './countries';
 
 export type TripStatus = 'active' | 'archived';
@@ -11,6 +12,12 @@ export interface TripSummary {
   updatedAt: string;
   dayCount: number;
   cityCount: number;
+  /** When the trip is, worked out from its days when they are on this device. */
+  when?: string;
+  /** Whether the trip is happening today. */
+  live?: boolean;
+  /** Places to find a cover photo of, best first. */
+  coverPlaces?: string[];
 }
 
 /** Trips saved before countries were recorded were all Malaysia → China. */
@@ -38,6 +45,14 @@ export function tripPlaces(itinerary: Pick<Itinerary, 'homeCountry' | 'destinati
   return { home, destinations: destinations.length ? destinations : [home] };
 }
 
+/** Places to look for a trip's cover photo of: its first city, then its main country. */
+export function coverPlacesOf(itinerary: Pick<Itinerary, 'days' | 'cities' | 'homeCountry' | 'destinationCountries'>): string[] {
+  const { home, destinations } = tripPlaces(itinerary);
+  const firstCity = itinerary.days.find((day) => day.city.trim())?.city.trim() ?? itinerary.cities[0] ?? '';
+  const mainCountry = destinations.find((code) => code !== home) ?? destinations[0];
+  return [firstCity, mainCountry ? countryName(mainCountry) : ''].filter(Boolean);
+}
+
 export interface TripCurrencies {
   home: string;
   /** Destination currencies other than home, main destination's first. */
@@ -62,7 +77,53 @@ export function sanitizeTripPlaces(source: Partial<Itinerary>, fallback: Partial
   };
 }
 
+/** The scrolling strip's words on trips made before it was left empty by default. */
+export const TEMPLATE_STRIP_WORDS = ['Travel Handbook', 'Plans', 'Notes', 'Maps', 'Photos'];
+
+/** The trip's own words for the scrolling strip on its home page; none means no strip. */
+export const stripWords = (itinerary: Pick<Itinerary, 'marqueeItems'>) =>
+  (itinerary.marqueeItems ?? []).filter((word) => !TEMPLATE_STRIP_WORDS.includes(word));
+
+/** "Tokyo", "Tokyo and Seoul", "Tokyo, Seoul and Busan". */
+export const listPlaces = (places: string[]) =>
+  places.length <= 1 ? places.join('') : `${places.slice(0, -1).join(', ')} and ${places[places.length - 1]}`;
+
 export const createTripId = () => `trip-${crypto.randomUUID()}`;
+
+/** What a new trip says about itself until its days are planned. */
+export const BLANK_TRIP_DESCRIPTION = 'Start with a blank travel handbook and shape every day your way.';
+
+/**
+ * What a trip says about itself: its own words, or, until it has some,
+ * "6 days: Tokyo → Seoul → Busan." from its days, so it stays true as days change.
+ */
+/** Descriptions the built-in trips used to come with, and the plain ones that replace them. */
+const RETIRED_DESCRIPTIONS: Record<string, string> = {
+  'Experience the 8D magic of Chongqing and the laid-back teahouse culture of Chengdu. Famous for hotpot, pandas, and stunning landscapes.':
+    'Hotpot, pandas and teahouses in Chongqing and Chengdu.',
+  'A journey through the heart of Cantonese culture, from the historical streets of Guangzhou to the futuristic skyline of Shenzhen. Perfect for foodies and urban explorers.':
+    'Dim sum and old streets in Guangzhou, then modern Shenzhen.',
+};
+
+/** A description, with the old built-in wording swapped for the current one. */
+export const currentDescription = (description: string) => RETIRED_DESCRIPTIONS[description.trim()] ?? description;
+
+/** Whether a trip's description is one the app wrote rather than its travellers. */
+export const isAutoDescription = (description: string | undefined) => {
+  const text = description?.trim() ?? '';
+  return !text || text === BLANK_TRIP_DESCRIPTION || text === 'Add a short description for this trip.' || /^\d+ days?: [^.]+\.$/.test(text);
+};
+
+export const tripDescription = (itinerary: Pick<Itinerary, 'description' | 'days'>) => {
+  const own = currentDescription(itinerary.description ?? '').trim();
+  if (own && !isAutoDescription(own)) return own;
+  const count = itinerary.days.length;
+  // The route in order, going back somewhere included; a trip that hops about a lot lists each place once.
+  const route = routeOf(itinerary.days).map((leg) => leg.city).filter(Boolean);
+  const places = route.length > 5 ? Array.from(new Set(route)) : route;
+  if (count === 0 || places.length === 0) return 'No days planned yet.';
+  return `${count} ${count === 1 ? 'day' : 'days'}: ${places.join(' → ')}.`;
+};
 
 export const createBlankItinerary = (
   id = createTripId(),
@@ -71,7 +132,7 @@ export const createBlankItinerary = (
   id,
   name: 'New Trip',
   cities: [],
-  description: 'Start with a blank travel handbook and shape every day your way.',
+  description: BLANK_TRIP_DESCRIPTION,
   ...(places ? { homeCountry: places.homeCountry, destinationCountries: places.destinationCountries } : {}),
   days: [],
 });
@@ -79,19 +140,26 @@ export const createBlankItinerary = (
 export const toTripSummary = (itinerary: Itinerary, updatedAt = new Date().toISOString()): TripSummary => ({
   id: itinerary.id,
   title: itinerary.name || 'Untitled trip',
-  description: itinerary.description || 'A new travel handbook.',
+  description: tripDescription(itinerary),
   status: 'active',
   updatedAt,
   dayCount: itinerary.days.length,
   cityCount: itinerary.cities.length,
+  coverPlaces: coverPlacesOf(itinerary),
 });
 
 const LAST_HOME_KEY = 'last-home-country';
 
-/** Where a new trip most likely starts: the last home picked, else the browser's region. */
-export const defaultHomeCountry = () => {
+const isCountry = (code: string | null | undefined): code is string => Boolean(code && COUNTRIES.some((country) => country.code === code));
+
+/**
+ * Where a new trip most likely starts: the last home picked, else `known`
+ * (such as the home of a trip already kept), else the browser's region.
+ */
+export const defaultHomeCountry = (known?: string) => {
   const last = localStorage.getItem(LAST_HOME_KEY);
-  return last && COUNTRIES.some((country) => country.code === last) ? last : guessHomeCountry();
+  if (isCountry(last)) return last;
+  return isCountry(known) ? known : guessHomeCountry();
 };
 
 export const rememberHomeCountry = (code: string) => localStorage.setItem(LAST_HOME_KEY, code);

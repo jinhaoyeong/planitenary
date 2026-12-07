@@ -3,6 +3,7 @@ import { supabase, isSupabaseConfigured, getAuthRedirectUrl } from '../lib/supab
 import { Plane, Lock, Mail, AlertTriangle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { DEMO_EMAIL, DEMO_PASSWORD, useAuth } from '../contexts/AuthContext';
+import { EDITION } from '../edition';
 
 type AuthError = { message?: string; code?: string; status?: number };
 
@@ -263,7 +264,7 @@ export const Auth = () => {
             <Plane className="w-8 h-8 text-rose-500" />
           </div>
           <h1 className="font-display text-3xl sm:text-4xl mb-2 text-slate-900 dark:text-white">
-            Travel <span className="font-display-italic text-rose-500">Handbook</span>
+            {EDITION.appName}
           </h1>
           <p className="text-slate-500 dark:text-slate-400">
             {needsMfaVerification

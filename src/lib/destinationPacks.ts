@@ -1,14 +1,13 @@
 /**
  * What changes when a trip goes somewhere: how to say hello, which plugs and
- * apps to bring, who to call, what to eat and where to look things up.
+ * apps to bring, who to call and where to look things up.
  *
  * Packs cover the places people most often fly to. Anywhere else gets the
  * general pack, which never guesses a fact it does not know: no plug type,
  * no emergency number, just honest pointers.
  *
  * Plug types and voltages follow the IEC world plugs list; emergency numbers
- * are the national ones. Dish names are English Wikipedia article titles so
- * the food picker can fetch a photo and a short description for each.
+ * are the national ones.
  */
 
 export interface Phrase {
@@ -45,24 +44,14 @@ export interface DestinationPack {
   drivesOn?: 'left' | 'right';
   tipping?: string;
   apps: LocalApp[];
-  /** A good place to look up a dish or restaurant, when Google is not it. */
-  foodSearch?: { name: string; url: (query: string) => string };
   /** The map app locals use, when Google Maps is weak there. */
   localMap?: { name: string; url: (query: string) => string };
-  food?: {
-    /** Everyday street and neighbourhood food. */
-    street: string[];
-    /** The dishes a first visit is known for. */
-    classics: string[];
-  };
 }
 
 const q = encodeURIComponent;
 
-const rednote = { name: 'RedNote', url: (query: string) => `https://www.xiaohongshu.com/search_result?keyword=${q(query)}` };
 const amap = { name: 'Amap', url: (query: string) => `https://uri.amap.com/search?keyword=${q(query)}&src=field-guide&callnative=1` };
 const naverMap = { name: 'Naver Map', url: (query: string) => `https://map.naver.com/p/search/${q(query)}` };
-const tabelog = { name: 'Tabelog', url: (query: string) => `https://tabelog.com/en/rstLst/?sw=${q(query)}` };
 
 const EURO_TIPPING = 'Service is usually included; rounding up or leaving 5–10% for good service is appreciated.';
 
@@ -93,12 +82,7 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Amap', use: 'maps and transit' },
       { name: 'Trip.com', use: 'trains and hotels' },
     ],
-    foodSearch: rednote,
     localMap: amap,
-    food: {
-      street: ['Jianbing', 'Roujiamo', 'Chuan (food)', 'Stinky tofu', 'Tanghulu', 'Liangpi', 'Shengjian mantou', 'Scallion pancake', 'Baozi', 'Jiaozi'],
-      classics: ['Peking duck', 'Xiaolongbao', 'Mapo tofu', 'Kung Pao chicken', 'Hot pot', 'Lanzhou beef noodle soup', 'Biangbiang noodles', 'Char siu', 'Dan dan noodles', 'Twice-cooked pork'],
-    },
   },
   HK: {
     language: 'Cantonese',
@@ -119,10 +103,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Uber', use: 'rides' },
       { name: 'OpenRice', use: 'restaurant reviews' },
     ],
-    food: {
-      street: ['Egg waffle', 'Curry fish ball', 'Cheung fun', 'Siu mai', 'Pineapple bun', 'Hong Kong-style milk tea', 'Hong Kong-style French toast', 'Wonton noodles'],
-      classics: ['Dim sum', 'Char siu', 'Roast goose', 'Egg tart', 'Claypot rice', 'Siu mei', 'Wonton noodles', 'Beef chow fun'],
-    },
   },
   TW: {
     language: 'Mandarin',
@@ -147,10 +127,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'LINE', use: 'messaging' },
       { name: 'Google Maps', use: 'maps and transit' },
     ],
-    food: {
-      street: ['Stinky tofu', 'Oyster omelette', 'Gua bao', 'Taiwanese fried chicken', 'Scallion pancake', 'Bubble tea', 'Shaved ice', 'Taiwanese sausage'],
-      classics: ['Taiwanese beef noodle soup', 'Minced pork rice', 'Xiaolongbao', 'Pineapple cake', 'Bubble tea', 'Three-cup chicken', 'Oyster vermicelli', 'Gua bao'],
-    },
   },
   JP: {
     language: 'Japanese',
@@ -175,11 +151,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Google Maps', use: 'maps and train routes' },
       { name: 'Tabelog', use: 'restaurant ratings' },
     ],
-    foodSearch: tabelog,
-    food: {
-      street: ['Takoyaki', 'Taiyaki', 'Yakitori', 'Onigiri', 'Karaage', 'Dango', 'Imagawayaki', 'Melonpan', 'Kushikatsu', 'Okonomiyaki'],
-      classics: ['Sushi', 'Ramen', 'Tempura', 'Tonkatsu', 'Udon', 'Soba', 'Gyūdon', 'Okonomiyaki', 'Unagi', 'Kaiseki'],
-    },
   },
   KR: {
     language: 'Korean',
@@ -205,12 +176,7 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Papago', use: 'translation' },
       { name: 'T-money', use: 'transit card' },
     ],
-    foodSearch: { name: 'Naver', url: (query) => `https://search.naver.com/search.naver?query=${q(query)}` },
     localMap: naverMap,
-    food: {
-      street: ['Tteokbokki', 'Hotteok', 'Gimbap', 'Eomuk', 'Bungeo-ppang', 'Gyeran-ppang', 'Sundae (Korean food)', 'Korean fried chicken'],
-      classics: ['Bibimbap', 'Bulgogi', 'Samgyeop-sal', 'Kimchi-jjigae', 'Japchae', 'Naengmyeon', 'Samgye-tang', 'Jajangmyeon', 'Galbi', 'Sundubu-jjigae'],
-    },
   },
   TH: {
     language: 'Thai',
@@ -239,10 +205,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'LINE MAN', use: 'food delivery' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Mu ping', 'Som tam', 'Pad thai', 'Khao man kai', 'Boat noodles', 'Mango sticky rice', 'Khanom krok', 'Phat kaphrao'],
-      classics: ['Tom yum', 'Green curry', 'Massaman curry', 'Pad thai', 'Khao soi', 'Tom kha kai', 'Som tam', 'Mango sticky rice'],
-    },
   },
   VN: {
     language: 'Vietnamese',
@@ -267,10 +229,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Be', use: 'rides' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Bánh mì', 'Bún chả', 'Gỏi cuốn', 'Bánh xèo', 'Cơm tấm', 'Bánh cuốn', 'Vietnamese iced coffee', 'Bún riêu'],
-      classics: ['Pho', 'Bún bò Huế', 'Cao lầu', 'Mì Quảng', 'Bánh mì', 'Bún chả', 'Cơm tấm', 'Bánh xèo'],
-    },
   },
   SG: {
     language: 'English',
@@ -287,10 +245,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Gojek', use: 'rides' },
       { name: 'Google Maps', use: 'maps and transit' },
     ],
-    food: {
-      street: ['Char kway teow', 'Satay', 'Hokkien mee', 'Roti prata', 'Chai tow kway', 'Kaya toast', 'Nasi lemak', 'Laksa'],
-      classics: ['Hainanese chicken rice', 'Chilli crab', 'Laksa', 'Bak kut teh', 'Fish head curry', 'Char kway teow', 'Satay', 'Kaya toast'],
-    },
   },
   MY: {
     language: 'Malay',
@@ -311,10 +265,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: "Touch 'n Go eWallet", use: 'payments and tolls' },
       { name: 'Waze', use: 'driving' },
     ],
-    food: {
-      street: ['Roti canai', 'Char kway teow', 'Satay', 'Apam balik', 'Cendol', 'Curry mee', 'Teh tarik', 'Nasi lemak'],
-      classics: ['Nasi lemak', 'Laksa', 'Nasi kandar', 'Rendang', 'Bak kut teh', 'Nasi kerabu', 'Hokkien mee', 'Roti canai'],
-    },
   },
   ID: {
     language: 'Indonesian',
@@ -340,10 +290,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Grab', use: 'rides and food' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Bakso', 'Martabak', 'Satay', 'Gado-gado', 'Siomay', 'Pempek', 'Mie goreng', 'Ayam penyet'],
-      classics: ['Nasi goreng', 'Rendang', 'Satay', 'Soto (food)', 'Nasi padang', 'Babi guling', 'Gado-gado', 'Rawon'],
-    },
   },
   PH: {
     language: 'Filipino',
@@ -361,10 +307,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Grab', use: 'rides and food' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Isaw', 'Turon (food)', 'Lumpia', 'Fish ball', 'Kwek-kwek', 'Halo-halo', 'Taho', 'Silog'],
-      classics: ['Adobo', 'Sinigang', 'Lechon', 'Sisig', 'Kare-kare', 'Pancit', 'Halo-halo', 'Bicol Express'],
-    },
   },
   KH: {
     language: 'Khmer',
@@ -386,10 +328,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'PassApp', use: 'tuk-tuks and rides' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Num banh chok', 'Kuy teav', 'Bai sach chrouk', 'Num pang', 'Lort cha'],
-      classics: ['Fish amok', 'Lok lak', 'Num banh chok', 'Kuy teav', 'Samlar kako', 'Bai sach chrouk'],
-    },
   },
   IN: {
     language: 'Hindi',
@@ -413,10 +351,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Zomato', use: 'restaurants and delivery' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Pani puri', 'Vada pav', 'Pav bhaji', 'Samosa', 'Chole bhature', 'Bhelpuri', 'Kathi roll', 'Lassi'],
-      classics: ['Biryani', 'Butter chicken', 'Masala dosa', 'Rogan josh', 'Tandoori chicken', 'Dal makhani', 'Idli', 'Palak paneer'],
-    },
   },
   AU: {
     language: 'English',
@@ -430,10 +364,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'DiDi', use: 'rides' },
       { name: 'Google Maps', use: 'maps and transit' },
     ],
-    food: {
-      street: ['Meat pie', 'Sausage sizzle', 'Fish and chips', 'Sausage roll', 'Flat white', 'Vegemite'],
-      classics: ['Meat pie', 'Pavlova', 'Lamington', 'Barramundi', 'Chicken parmigiana', 'Anzac biscuit', 'Tim Tam', 'Flat white'],
-    },
   },
   NZ: {
     language: 'Māori',
@@ -449,10 +379,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Uber', use: 'rides' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Meat pie', 'Fish and chips', 'Hokey pokey (ice cream)', 'Whitebait fritter', 'Sausage roll'],
-      classics: ['Hāngī', 'Pavlova', 'Green-lipped mussel', 'Hokey pokey (ice cream)', 'Afghan biscuit', 'Whitebait fritter'],
-    },
   },
   GB: {
     language: 'English',
@@ -466,10 +392,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Trainline', use: 'train tickets' },
       { name: 'Uber', use: 'rides' },
     ],
-    food: {
-      street: ['Fish and chips', 'Cornish pasty', 'Sausage roll', 'Bacon sandwich', 'Scotch egg', 'Jacket potato'],
-      classics: ['Full breakfast', 'Sunday roast', 'Fish and chips', "Shepherd's pie", 'Afternoon tea', 'Sticky toffee pudding', 'Beef Wellington', 'Chicken tikka masala'],
-    },
   },
   FR: {
     language: 'French',
@@ -495,10 +417,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Citymapper', use: 'transit' },
       { name: 'Bolt or Uber', use: 'rides' },
     ],
-    food: {
-      street: ['Crêpe', 'Croissant', 'Croque monsieur', 'Baguette', 'Pain au chocolat', 'Socca', 'Jambon-beurre'],
-      classics: ['Coq au vin', 'Beef bourguignon', 'Ratatouille', 'Bouillabaisse', 'Duck confit', 'Steak frites', 'Crème brûlée', 'Macaron'],
-    },
   },
   DE: {
     language: 'German',
@@ -522,10 +440,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'FREENOW', use: 'taxis' },
       { name: 'Google Maps', use: 'maps and transit' },
     ],
-    food: {
-      street: ['Currywurst', 'Bratwurst', 'Pretzel', 'Döner kebab', 'Leberkäse', 'Fischbrötchen'],
-      classics: ['Schnitzel', 'Sauerbraten', 'Schweinshaxe', 'Käsespätzle', 'Black Forest gateau', 'Rouladen', 'Maultasche', 'Currywurst'],
-    },
   },
   IT: {
     language: 'Italian',
@@ -546,10 +460,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Italo', use: 'high-speed trains' },
       { name: 'FREENOW', use: 'taxis' },
     ],
-    food: {
-      street: ['Arancini', 'Supplì', 'Focaccia', 'Gelato', 'Panzerotti', 'Pizza al taglio', 'Cannoli'],
-      classics: ['Pizza Margherita', 'Carbonara', 'Lasagne', 'Risotto', 'Cacio e pepe', 'Ossobuco', 'Tiramisu', 'Bistecca alla fiorentina'],
-    },
   },
   ES: {
     language: 'Spanish',
@@ -570,10 +480,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Cabify', use: 'rides' },
       { name: 'Uber', use: 'rides' },
     ],
-    food: {
-      street: ['Churros', 'Bocadillo', 'Patatas bravas', 'Croquette', 'Pincho', 'Empanada'],
-      classics: ['Paella', 'Tapas', 'Spanish omelette', 'Jamón ibérico', 'Gazpacho', 'Pulpo a la gallega', 'Crema catalana', 'Churros'],
-    },
   },
   CH: {
     language: 'Swiss German',
@@ -598,10 +504,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'SBB Mobile', use: 'trains and timetables' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Cervelat', 'Bratwurst', 'Rösti', 'Swiss chocolate', 'Birchermüesli'],
-      classics: ['Cheese fondue', 'Raclette', 'Rösti', 'Zürcher Geschnetzeltes', 'Älplermagronen', 'Swiss chocolate'],
-    },
   },
   NL: {
     language: 'Dutch',
@@ -622,10 +524,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: '9292', use: 'all public transport' },
       { name: 'Uber', use: 'rides' },
     ],
-    food: {
-      street: ['Stroopwafel', 'Bitterballen', 'Kibbeling', 'Poffertjes', 'Soused herring', 'Frikandel'],
-      classics: ['Stamppot', 'Bitterballen', 'Erwtensoep', 'Poffertjes', 'Stroopwafel', 'Dutch apple pie'],
-    },
   },
   TR: {
     language: 'Turkish',
@@ -646,10 +544,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Uber', use: 'taxis' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Simit', 'Döner kebab', 'Lahmacun', 'Balık ekmek', 'Kumpir', 'Midye dolma'],
-      classics: ['İskender kebap', 'Baklava', 'Turkish pide', 'Menemen', 'Mantı', 'Künefe', 'Köfte', 'Turkish delight'],
-    },
   },
   US: {
     language: 'English',
@@ -663,10 +557,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Lyft', use: 'rides' },
       { name: 'Google Maps', use: 'maps and transit' },
     ],
-    food: {
-      street: ['Hot dog', 'New York–style pizza', 'Taco', 'Pretzel', 'Philly cheesesteak', 'Lobster roll'],
-      classics: ['Hamburger', 'Pulled pork', 'Clam chowder', 'Buffalo wing', 'Macaroni and cheese', 'Fried chicken', 'Apple pie', 'Pancake'],
-    },
   },
   CA: {
     language: 'English / French',
@@ -680,10 +570,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Transit', use: 'public transport' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Poutine', 'BeaverTails', 'Montreal-style bagel', 'Peameal bacon', 'Butter tart'],
-      classics: ['Poutine', 'Montreal-style smoked meat', 'Butter tart', 'Nanaimo bar', 'Tourtière', 'Maple syrup'],
-    },
   },
   AE: {
     language: 'Arabic',
@@ -706,10 +592,6 @@ const PACKS: Record<string, Omit<DestinationPack, 'country'>> = {
       { name: 'Uber', use: 'rides' },
       { name: 'Google Maps', use: 'maps' },
     ],
-    food: {
-      street: ['Shawarma', 'Falafel', 'Manakish', 'Luqaimat', 'Karak chai'],
-      classics: ['Kabsa', 'Hummus', 'Harees', 'Knafeh', 'Luqaimat', 'Shawarma'],
-    },
   },
 };
 

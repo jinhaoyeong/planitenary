@@ -200,11 +200,8 @@ export function PhotoWall({ itinerary }: Props) {
       {/* Header */}
       <div className="flex items-center justify-between gap-4">
         <div>
-          <h2
-            className="font-display text-3xl sm:text-4xl md:text-5xl tracking-tight"
-            style={{ color: 'var(--ink)' }}
-          >
-            Photo wall.
+          <h2 className="font-display text-3xl md:text-4xl tracking-tight" style={{ color: 'var(--ink)' }}>
+            Photo Wall
           </h2>
           <p className="mt-2 text-sm" style={{ color: 'var(--ink-muted)' }}>
             {totalPhotos} {totalPhotos === 1 ? 'photo' : 'photos'} across {sortedDayNumbers.length} {sortedDayNumbers.length === 1 ? 'day' : 'days'}
@@ -236,7 +233,7 @@ export function PhotoWall({ itinerary }: Props) {
         >
           <Camera className="w-12 h-12 mx-auto mb-4 opacity-30" />
           <p className="text-base font-semibold" style={{ color: 'var(--ink)' }}>No photos yet</p>
-          <p className="text-sm mt-1">Add your first trip photo to start building the wall.</p>
+          <p className="text-sm mt-1">Photos you add to a day show up here.</p>
         </div>
       )}
 

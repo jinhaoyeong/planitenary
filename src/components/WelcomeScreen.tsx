@@ -7,10 +7,10 @@ import { EDITION, isPrivateEdition } from '../edition';
 const copy = isPrivateEdition
   ? EDITION.welcome
   : {
-      eyebrow: 'Spring 2026 · A little field guide',
-      headline: 'Hello,\n*wanderers.*',
-      blurb: 'A thoughtful place to collect your trips, notes, places, and plans — ready for your next journey.',
-      cta: 'Continue to account',
+      eyebrow: EDITION.appName,
+      headline: 'Plan the trip,\n*then take it with you.*',
+      blurb: 'Days, places, budget, checklist and photos for every trip.',
+      cta: 'Sign in',
     };
 
 export const WelcomeScreen = ({ onStart }: { onStart: () => void }) => {

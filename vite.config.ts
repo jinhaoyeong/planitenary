@@ -10,11 +10,11 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Ah Hao & Belle - China Trip',
-        short_name: 'Ah Hao & Belle',
-        description: 'Custom travel handbook for our China 2026 trip',
-        theme_color: '#EE4D87',
-        background_color: '#FAF7F2',
+        name: 'Our Trips',
+        short_name: 'Our Trips',
+        description: 'Trip plans, maps, budget and photos',
+        theme_color: '#2563EB',
+        background_color: '#F5F6F8',
         display: 'standalone',
         start_url: '/',
         icons: [

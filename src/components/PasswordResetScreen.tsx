@@ -58,7 +58,7 @@ export function PasswordResetScreen() {
           </h1>
           <p className="text-slate-500 dark:text-slate-400">
             {success
-              ? 'Your Travel Handbook account is ready. Sign in again with your new password.'
+              ? 'Your password is changed. Sign in again with the new one.'
               : `Create a new password for ${user?.email ?? 'your account'}.`}
           </p>
 

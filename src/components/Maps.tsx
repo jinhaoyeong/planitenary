@@ -5,12 +5,14 @@ import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
+import 'leaflet/dist/leaflet.css';
 import { packFor } from '../lib/destinationPacks';
-import { tripPlaces } from '../lib/trips';
+import { useDayCountries } from '../hooks/useDayCountries';
 
 // Fix for default marker icons in React Leaflet
 import icon from 'leaflet/dist/images/marker-icon.png';
 import iconShadow from 'leaflet/dist/images/marker-shadow.png';
+import { PageHeader } from './ui/PageHeader';
 
 let DefaultIcon = L.icon({
     iconUrl: icon,
@@ -145,10 +147,7 @@ const MapUpdater = ({ center }: { center: [number, number] }) => {
 };
 
 export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
-  // Amap or Naver Map beside Google Maps, for a trip to one country where locals use it.
-  const places = tripPlaces(itinerary);
-  const abroad = places.destinations.filter((code) => code !== places.home);
-  const localMap = abroad.length === 1 ? packFor(abroad[0]).localMap : undefined;
+  const { options: dayCountries, countryOf } = useDayCountries(itinerary);
   const [selectedCity, setSelectedCity] = useState<string>('All Cities');
   const [selectedType, setSelectedType] = useState<string>('All Locations');
   const [searchQuery, setSearchQuery] = useState('');
@@ -169,6 +168,9 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
     cost: ''
   });
   const [selectedDay, setSelectedDay] = useState<number>(1);
+  // Amap or Naver Map beside Google Maps, when the place is going on a day in China or Korea.
+  const selectedDayPlan = itinerary.days.find((day) => day.day === selectedDay);
+  const localMap = packFor(selectedDayPlan ? countryOf(selectedDayPlan) : dayCountries[0]).localMap;
   const [editActivity, setEditActivity] = useState<Partial<Activity>>({
     type: 'sight',
     time: '10:00',
@@ -437,18 +439,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
 
   return (
     <div className="space-y-6 md:space-y-8 pb-20">
-      <div className="text-center space-y-4 mb-6 md:mb-10">
-        <span className="eyebrow">The map · where we'll wander</span>
-        <h2
-          className="font-display text-5xl md:text-7xl leading-[0.95] tracking-tight"
-          style={{ color: 'var(--ink)' }}
-        >
-          Every pin, <span className="font-display-italic" style={{ color: 'var(--accent)' }}>plotted.</span>
-        </h2>
-        <p className="max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-          Drop new places onto the map, peek at the ones already saved, or filter by city. It's all here.
-        </p>
-      </div>
+      <PageHeader title="Map" subtitle="Every place in the plan. Filter by city or type, or add a new pin." />
 
       {/* Search Section */}
       <div className="bg-white dark:bg-slate-900 p-4 rounded-xl shadow-sm border border-slate-100 dark:border-slate-800 transition-colors duration-300 relative z-20">

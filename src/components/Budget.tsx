@@ -7,11 +7,13 @@ import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
 import { clsx } from 'clsx';
 import { useTripMoney } from '../hooks/useTripMoney';
 import { convertCurrency, detectCurrency, numbersIn, type CurrencyCode } from '../lib/currency';
-import { LEGACY_BUDGET_CURRENCY, describeTripPlaces, tripCurrencies, tripPlaces } from '../lib/trips';
+import { LEGACY_BUDGET_CURRENCY, describeTripPlaces, listPlaces, tripCurrencies, tripPlaces } from '../lib/trips';
 import { TripPlacesDialog } from './TripPlacesDialog';
 import { walletFor, type WalletCopy } from '../edition';
 import { useAuth } from '../contexts/AuthContext';
 import { CurrencySelector, CompactCurrencySelector } from './CurrencySelector';
+import { useDayCountries } from '../hooks/useDayCountries';
+import { currencyOfCountry } from '../lib/countries';
 
 interface BudgetItem {
   id: string;
@@ -31,6 +33,7 @@ interface BudgetRange {
 }
 
 type BudgetCategoryKey = 'flights' | 'accommodation' | 'transportation' | 'food' | 'activities' | 'misc';
+
 
 export interface ExpenseRecord {
   id: string;
@@ -360,6 +363,13 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
   const budgetSyncReadyRef = React.useRef(false);
   const hasLocalBudgetRef = React.useRef(false);
 
+  /** Each day's own money, so a bare "Metro: 1500" on a day in Korea is won. */
+  const { countryOf } = useDayCountries(itinerary);
+  const dayCurrency = (dayNumber: number) => {
+    const day = itinerary.days.find((entry) => entry.day === dayNumber);
+    return day ? currencyOfCountry(countryOf(day)) : localCurrency;
+  };
+
   const costs = React.useMemo(() => {
     let transportCost = 0;
     let foodCost = 0;
@@ -371,13 +381,14 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
 
     const tripCurrenciesList = [localCurrency, homeCurrency, ...localCurrencies];
     itinerary.days.forEach(day => {
+      const dayLocal = currencyOfCountry(countryOf(day));
       day.activities.forEach((activity, i) => {
         if (activity.cost) {
           const values = numbersIn(activity.cost);
           if (values.length > 0) {
             // "50-80" means about 65. Plans are priced in the local money unless they say otherwise.
             const costAsWritten = values.reduce((a, b) => a + b, 0) / values.length;
-            const writtenIn = detectCurrency(activity.cost, tripCurrenciesList) ?? localCurrency;
+            const writtenIn = detectCurrency(activity.cost, [dayLocal, ...tripCurrenciesList]) ?? dayLocal;
             const costAtHome = convertCurrency(costAsWritten, writtenIn, homeCurrency, rates) ?? 0;
 
             const item = { id: `auto-${day.day}-${i}`, label: activity.name, cost: activity.cost };
@@ -402,7 +413,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
       activities: { total: activityCost, details: activityDetails }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itinerary, rates, homeCurrency, localCurrency, localCurrencies.join(',')]);
+  }, [itinerary, rates, homeCurrency, localCurrency, localCurrencies.join(','), countryOf]);
 
   // The trip's own plans, added up in the home currency.
   const transportAtHome = Math.ceil(costs.transport.total);
@@ -657,16 +668,19 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
   /**
    * An item's amount and the currency it is written in. A bare number is in
    * the budget's currency, except items copied from the itinerary, which are
-   * in the local money. Text with no amount ("Add estimate", "10 Nights")
+   * in the money of their day's country. Text with no amount ("Add estimate", "10 Nights")
    * reads as nothing.
    */
   const readItemCost = (item: BudgetItem): { amount: number; currency: CurrencyCode } | null => {
     const value = item.cost;
     if (!value) return null;
-    const plainCurrency = item.id.startsWith('auto-') ? localCurrency : budgetCurrency;
+    // Items copied from the plan ("auto-<day>-<n>") are in that day's money.
+    const planDay = /^auto-(\d+)-/.exec(item.id);
+    const planCurrency = planDay ? dayCurrency(Number(planDay[1])) : null;
+    const plainCurrency = planCurrency ?? budgetCurrency;
     const normalized = value.replace(/,/g, '').trim();
     if (/^\d+(\.\d+)?$/.test(normalized)) return { amount: Number(normalized), currency: plainCurrency };
-    const currency = detectCurrency(value, item.id.startsWith('auto-') ? [localCurrency, ...knownCurrencies] : knownCurrencies);
+    const currency = detectCurrency(value, planCurrency ? [planCurrency, ...knownCurrencies] : knownCurrencies);
     const [first] = numbersIn(value);
     if (!currency || first === undefined) return null;
     return { amount: first, currency };
@@ -687,8 +701,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
     if (cost.includes('/ pax')) {
       return `${currencySymbol} ${convertedValue.toLocaleString()} / pax`;
     }
-    if (cost.includes('Nights')) {
-      return `${cost.replace('RM ', '').replace('RM', '')} Nights`;
+    if (/nights?/i.test(cost)) {
+      const nights = cost.replace(/RM\s?/g, '').replace(/\s*nights?/gi, '').trim();
+      return `${nights} ${nights === '1' ? 'night' : 'nights'}`;
     }
     if (!read) return cost;
     return `${currencySymbol} ${convertedValue.toLocaleString()}`;
@@ -747,22 +762,13 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
       {/* Header Section */}
       <div className="text-center max-w-4xl mx-auto mb-6 md:mb-10 px-4">
         <div className="py-4">
-          <span className="eyebrow">The wallet · what it'll cost</span>
-          <h2
-            className="mt-4 font-display text-5xl md:text-7xl leading-[0.95] tracking-tight"
-            style={{ color: 'var(--ink)' }}
-          >
-            Where the <span className="font-display-italic" style={{ color: 'var(--accent)' }}>money</span> goes.
-          </h2>
-          <p className="mt-5 max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+          <h2 className="font-display text-3xl md:text-4xl tracking-tight" style={{ color: 'var(--ink)' }}>Budget</h2>
+          <p className="mt-1.5 max-w-2xl mx-auto text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
             {activeView === 'budget'
               ? (itinerary.cities.length > 0
-                ? `A gentle estimate for ${wallet ? `${wallet.audience} in ` : ''}${itinerary.cities.join(' & ')}.`
-                : 'Add destinations to shape your first estimate.')
-              : "Real-time expense tracking while we're on the road."}
-            <span className="block text-sm mt-1 font-display-italic">
-              shown in {currencySymbol} ({display})
-            </span>
+                ? `Estimate for ${wallet ? `${wallet.audience} in ` : ''}${listPlaces(itinerary.cities)}, in ${currencySymbol} (${display}).`
+                : 'Add where you’re going to get a first estimate.')
+              : `What you’ve spent so far, in ${currencySymbol} (${display}).`}
           </p>
           <div className="mt-3 mb-6 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm" style={{ color: 'var(--ink-muted)' }}>
             <span>{describeTripPlaces(places.home, places.destinations)}</span>
@@ -850,7 +856,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
               {currencySymbol}{Math.round(toDisplay(totalMax)).toLocaleString()}
             </div>
             <div className="text-base md:text-lg mt-6 mb-8" style={{ color: 'var(--ink-muted)' }}>
-              {wallet?.rangeNote ?? 'A flexible range that adapts as you add destinations and plans.'}
+              {wallet?.rangeNote ?? `For ${itinerary.days.length} ${itinerary.days.length === 1 ? 'day' : 'days'}. It updates as you add plans with costs.`}
             </div>
 
             <div className="flex flex-col sm:flex-row justify-center gap-3 md:gap-4 text-xs md:text-sm font-medium">
@@ -858,7 +864,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
                 <Calendar className="w-4 h-4 text-slate-400 dark:text-slate-500" /> {itinerary.days.length} {itinerary.days.length === 1 ? 'Day' : 'Days'}
               </span>
               <span className="bg-slate-50 dark:bg-slate-800 px-3 md:px-4 py-1.5 rounded-xl flex items-center justify-center gap-2 border-2 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300">
-                <CreditCard className="w-4 h-4 text-slate-400 dark:text-slate-500" /> Mid-range Comfort
+                <CreditCard className="w-4 h-4 text-slate-400 dark:text-slate-500" /> Mid-range
               </span>
             </div>
           </div>
@@ -875,7 +881,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
               </div>
               <div>
                 <h3 className="text-lg md:text-xl font-bold text-slate-900 dark:text-white">Actual Expenses</h3>
-                <p className="text-sm text-slate-500 dark:text-slate-400">Track your total spending during the trip</p>
+                <p className="text-sm text-slate-500 dark:text-slate-400">Add what you spend as you go</p>
               </div>
             </div>
             <button

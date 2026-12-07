@@ -13,7 +13,7 @@ interface Props {
   onItemChange?: (index: number, value: string) => void;
 }
 
-export const Marquee = ({ items, separator = '✦', onItemChange }: Props) => {
+export const Marquee = ({ items, separator = '•', onItemChange }: Props) => {
   // Triple the items to ensure there is always enough content to scroll infinitely without gap
   const tripled = [...items, ...items, ...items];
   const reduce = useReducedMotion();
@@ -27,8 +27,8 @@ export const Marquee = ({ items, separator = '✦', onItemChange }: Props) => {
 
   return (
     <div
-      className="relative w-full overflow-hidden border-y bg-[color:var(--bg)] py-4"
-      style={{ borderColor: 'var(--ink)' }}
+      className="relative w-full overflow-hidden border-y bg-[color:var(--bg-elevated)] py-3"
+      style={{ borderColor: 'var(--border)' }}
     >
       <motion.div
         className="will-change-transform"
@@ -38,7 +38,7 @@ export const Marquee = ({ items, separator = '✦', onItemChange }: Props) => {
           {tripled.map((item, idx) => (
             <span
               key={idx}
-              className="inline-flex items-center gap-6 px-6 font-display text-2xl sm:text-3xl md:text-4xl text-[color:var(--ink)]"
+              className="inline-flex items-center gap-6 px-6 font-display text-lg sm:text-xl md:text-2xl text-[color:var(--ink)]"
             >
               <span
                 contentEditable={Boolean(onItemChange)}

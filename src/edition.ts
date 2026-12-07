@@ -1,19 +1,19 @@
 /**
  * Who this copy of the app is for.
  *
- * The private edition is the field guide Ah Hao and Belle use: one shared trip
- * behind a passcode, no accounts, opened straight from the welcome page. Set
- * `passcodeHash` to null to get the open edition instead — sign-in, a trip
- * list, and a blank handbook for every new trip.
+ * The private edition is the copy two people share behind a passcode, with
+ * no accounts. Set `passcodeHash` to null to get the open edition instead:
+ * sign-in and a list of trips for anyone.
  *
- * Everything personal lives here so the rest of the app never has to name
- * anybody.
+ * Everything particular to the private edition lives here.
  */
 
 export interface Traveller {
-  /** Stable key already stored on mood votes and comments. Never rename. */
+  /**
+   * Key the two travellers' votes and notes are saved under. Already in saved
+   * trips, so it never changes; people only ever see the labels below.
+   */
   id: 'ahhao' | 'belle';
-  name: string;
 }
 
 export interface WalletLine {
@@ -36,9 +36,8 @@ export interface WalletCopy {
 }
 
 export interface Edition {
-  /** Header wordmark, rendered as "first & second" with an accent ampersand. */
-  brand: { first: string; second: string };
-  travellers: readonly [Traveller, Traveller];
+  /** The app's name, in the header, the browser tab and on the home screen. */
+  appName: string;
   /** SHA-256 of the 6-digit passcode, or null for the open edition. */
   passcodeHash: string | null;
   /** The trip a private edition opens straight into. */
@@ -60,23 +59,19 @@ export interface Edition {
 const forceOpenEdition = import.meta.env.VITE_OPEN_EDITION === 'true';
 
 export const EDITION: Edition = {
-  brand: { first: 'ahhao', second: 'belle' },
-  travellers: [
-    { id: 'ahhao', name: 'Ah Hao' },
-    { id: 'belle', name: 'Belle' },
-  ],
+  appName: forceOpenEdition ? 'Trip Planner' : 'Our Trips',
   passcodeHash: forceOpenEdition ? null : '66be2f269f74cc3fc0e1da335772e1cffd29b85e7cad9d296f23323aaab41b82',
   sharedTripId: 'cq-cd',
   welcome: {
-    eyebrow: 'Spring 2026 · A little field guide',
-    headline: 'Hello,\n*wanderers.*',
-    blurb: 'A handmade travel zine for ahhao & belle — eleven slow days across Chongqing & Chengdu, pinned to one little app.',
+    eyebrow: 'Our Trips',
+    headline: 'Hello,\n*you two.*',
+    blurb: 'Plans, places, budget and photos for every trip, on both phones.',
     cta: "Let's go",
   },
   wallet: {
-    audience: 'ahhao & belle',
+    audience: 'the two of us',
     totalEyebrow: 'Total estimate · both of us',
-    rangeNote: 'A soft range for eleven days across Chongqing & Chengdu.',
+    rangeNote: 'For 11 days in Chongqing and Chengdu.',
     descriptions: {
       flights: 'Round-trip flights from Kuala Lumpur (KUL) to China. Based on AirAsia/China Southern prices.',
       accommodation: '10 nights in 3-4 star hotels or premium Airbnbs. Approx RM 150-300 per night.',
@@ -105,9 +100,43 @@ export const isPrivateEdition = EDITION.passcodeHash !== null;
 export const walletFor = (tripId: string) =>
   isPrivateEdition && tripId === EDITION.sharedTripId ? EDITION.wallet : undefined;
 
-export const travellerName = (id: Traveller['id']) =>
-  EDITION.travellers.find((traveller) => traveller.id === id)?.name ?? id;
+export type TravellerLabels = Record<Traveller['id'], string>;
 
-/** How the mood board names each voter: real names in the private edition. */
-export const voterLabel = (id: Traveller['id']) =>
-  isPrivateEdition ? travellerName(id) : id === 'ahhao' ? 'You' : 'Travel partner';
+/** What the two voters are called until someone renames them on this phone. */
+export const DEFAULT_TRAVELLER_LABELS: TravellerLabels = isPrivateEdition
+  ? { ahhao: 'Traveller 1', belle: 'Traveller 2' }
+  : { ahhao: 'You', belle: 'Travel partner' };
+
+const LABELS_KEY = 'traveller-labels';
+const LABELS_EVENT = 'traveller-labels-change';
+
+/** The voters' labels on this device. */
+export function travellerLabels(): TravellerLabels {
+  try {
+    const saved = JSON.parse(localStorage.getItem(LABELS_KEY) || '{}') as Partial<TravellerLabels>;
+    return {
+      ahhao: saved.ahhao?.trim() || DEFAULT_TRAVELLER_LABELS.ahhao,
+      belle: saved.belle?.trim() || DEFAULT_TRAVELLER_LABELS.belle,
+    };
+  } catch {
+    return DEFAULT_TRAVELLER_LABELS;
+  }
+}
+
+export function setTravellerLabels(labels: TravellerLabels) {
+  localStorage.setItem(LABELS_KEY, JSON.stringify({ ahhao: labels.ahhao.trim().slice(0, 24), belle: labels.belle.trim().slice(0, 24) }));
+  window.dispatchEvent(new Event(LABELS_EVENT));
+}
+
+/** Calls back when the labels change here or in another tab. */
+export function onTravellerLabelsChange(callback: () => void) {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === LABELS_KEY) callback();
+  };
+  window.addEventListener(LABELS_EVENT, callback);
+  window.addEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener(LABELS_EVENT, callback);
+    window.removeEventListener('storage', onStorage);
+  };
+}

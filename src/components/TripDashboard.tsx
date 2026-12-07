@@ -1,29 +1,85 @@
 import { useEffect, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { Archive, ArrowRight, CalendarDays, MapPin, Pencil, Plus, RefreshCw, Sparkles } from 'lucide-react';
+import { Archive, CalendarDays, MapPin, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
 import { createBlankItinerary, defaultHomeCountry, toTripSummary, type TripSummary } from '../lib/trips';
+import { tripWhen } from '../lib/tripCalendar';
 import type { Itinerary } from '../data';
 import { TripPlacesDialog, type TripPlacesValue } from './TripPlacesDialog';
+import { usePlacePhoto } from '../hooks/usePlacePhoto';
 
 interface TripDashboardProps {
   onOpenTrip: (trip: Itinerary) => void;
+  /** Where a trip kept on this device is stored; the app reads it from the same place. */
+  storageKeyFor: (tripId: string) => string;
+  /** A trip always shown first, that cannot be renamed or archived here: the private edition's own. */
+  pinnedTrip?: Itinerary;
+  /** A trip's own cover photo, when it comes with one. */
+  coverFor?: (tripId: string) => string | undefined;
 }
+
+/** A trip's cover: its own photo, else one of the place it starts in. */
+function TripCover({ trip, ownCover }: { trip: TripSummary; ownCover?: string }) {
+  const found = usePlacePhoto(ownCover ? [] : trip.coverPlaces ?? []);
+  const src = ownCover ?? found?.url;
+  return (
+    <div className="relative aspect-[16/9] overflow-hidden rounded-t-[inherit]" style={{ backgroundColor: 'var(--accent-soft)' }}>
+      {src ? (
+        <img src={src} alt="" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
+      ) : (
+        <MapPin className="absolute inset-0 m-auto w-8 h-8" style={{ color: 'var(--accent)' }} />
+      )}
+      {trip.when && (
+        <span
+          className="absolute left-3 top-3 px-2.5 py-1 rounded-full text-xs font-bold"
+          style={trip.live
+            ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }
+            : { backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)' }}
+        >
+          {trip.when}
+        </span>
+      )}
+    </div>
+  );
+}
+
+type KeyFor = TripDashboardProps['storageKeyFor'];
 
 const localTripsKey = (userId: string) => `trip-registry-${userId}`;
 
-const readLocalTrips = (userId: string): TripSummary[] => {
+const readStoredTrip = (keyFor: KeyFor, tripId: string): Itinerary | null => {
+  try {
+    const stored = JSON.parse(localStorage.getItem(keyFor(tripId)) || 'null') as Itinerary | null;
+    return stored && Array.isArray(stored.days) ? stored : null;
+  } catch {
+    return null;
+  }
+};
+
+/** A trip kept on this device, its card brought up to date from the trip itself. */
+const withStoredDetails = (keyFor: KeyFor, summary: TripSummary, fallback?: Itinerary): TripSummary => {
+  const itinerary = readStoredTrip(keyFor, summary.id) ?? fallback;
+  if (!itinerary) return summary;
+  const when = tripWhen(itinerary);
+  return {
+    ...toTripSummary(itinerary, summary.updatedAt),
+    status: summary.status,
+    ...(when ? { when: when.label, live: when.live } : {}),
+  };
+};
+
+const readLocalTrips = (userId: string, keyFor: KeyFor): TripSummary[] => {
   try {
     const parsed = JSON.parse(localStorage.getItem(localTripsKey(userId)) || '[]');
-    return Array.isArray(parsed) ? parsed : [];
+    return Array.isArray(parsed) ? parsed.map((summary: TripSummary) => withStoredDetails(keyFor, summary)) : [];
   } catch {
     return [];
   }
 };
 
-export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
+export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor }: TripDashboardProps) {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
   const [trips, setTrips] = useState<TripSummary[]>([]);
   const [loading, setLoading] = useState(true);
@@ -32,6 +88,8 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
   const [error, setError] = useState<string | null>(null);
 
   const localOnly = isDemoUser || isLocalTestUser || !isSupabaseConfigured();
+  const pinned = pinnedTrip ? withStoredDetails(storageKeyFor, toTripSummary(pinnedTrip), pinnedTrip) : null;
+  const shelf = pinned ? [pinned, ...trips.filter((trip) => trip.id !== pinned.id)] : trips;
 
   const persistLocalTrips = (next: TripSummary[]) => {
     if (!user) return;
@@ -43,7 +101,7 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
     setLoading(true);
     setError(null);
     if (localOnly) {
-      setTrips(readLocalTrips(user.id));
+      setTrips(readLocalTrips(user.id, storageKeyFor));
       setLoading(false);
       return;
     }
@@ -77,8 +135,8 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
   const openTrip = async (summary: TripSummary) => {
     if (!user) return;
     if (localOnly) {
-      const stored = localStorage.getItem(`itinerary-${user.id}-${summary.id}`);
-      onOpenTrip(stored ? JSON.parse(stored) as Itinerary : createBlankItinerary(summary.id));
+      onOpenTrip(readStoredTrip(storageKeyFor, summary.id)
+        ?? (summary.id === pinnedTrip?.id ? pinnedTrip : createBlankItinerary(summary.id)));
       return;
     }
     const { data, error: queryError } = await supabase
@@ -103,9 +161,9 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
     const summary = toTripSummary(itinerary);
 
     if (localOnly) {
-      const next = [summary, ...readLocalTrips(user.id)];
+      const next = [summary, ...readLocalTrips(user.id, storageKeyFor)];
       persistLocalTrips(next);
-      localStorage.setItem(`itinerary-${user.id}-${itinerary.id}`, JSON.stringify(itinerary));
+      localStorage.setItem(storageKeyFor(itinerary.id), JSON.stringify(itinerary));
       setTrips(next);
       onOpenTrip(itinerary);
       setCreating(false);
@@ -144,7 +202,7 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
     const next = trips.map((item) => item.id === trip.id ? { ...item, title } : item);
     if (localOnly) {
       persistLocalTrips(next);
-      const key = `itinerary-${user.id}-${trip.id}`;
+      const key = storageKeyFor(trip.id);
       const raw = localStorage.getItem(key);
       if (raw) {
         const itinerary = JSON.parse(raw) as Itinerary;
@@ -184,15 +242,14 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
     <main className="min-h-[70vh] max-w-6xl mx-auto px-4 sm:px-6 md:px-10 py-10 md:py-16" style={{ color: 'var(--ink)' }}>
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
         <div>
-          <p className="eyebrow">Your travel shelf</p>
-          <h1 className="font-display text-5xl md:text-7xl leading-none mt-4">Choose a trip.</h1>
-          <p className="mt-5 max-w-xl text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-            Keep each journey in its own handbook, then shape the details at your own pace.
+          <h1 className="font-display text-4xl md:text-5xl tracking-tight">Trips</h1>
+          <p className="mt-2 text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
+            Open a trip, or start planning a new one.
           </p>
         </div>
         <button className="pill-btn pill-primary inline-flex items-center justify-center gap-2" onClick={() => setAskingPlaces(true)} disabled={creating}>
           {creating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-          Create new trip
+          New trip
         </button>
       </div>
 
@@ -200,29 +257,26 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
 
       {loading ? (
         <div className="flex items-center gap-3 py-16" style={{ color: 'var(--ink-muted)' }}><RefreshCw className="w-5 h-5 animate-spin" /> Loading your trips…</div>
-      ) : trips.length === 0 ? (
+      ) : shelf.length === 0 ? (
         <div className="editorial-card p-8 md:p-12 text-center" style={{ backgroundColor: 'var(--bg-elevated)' }}>
-          <Sparkles className="mx-auto w-8 h-8 mb-4" style={{ color: 'var(--accent)' }} />
-          <h2 className="font-display text-3xl">Your first trip starts here.</h2>
-          <p className="max-w-md mx-auto mt-3" style={{ color: 'var(--ink-muted)' }}>Create a blank handbook for dates, places, ideas, costs, and memories.</p>
-          <button className="pill-btn pill-primary mt-6" onClick={() => setAskingPlaces(true)}>Create a blank trip</button>
+          <MapPin className="mx-auto w-8 h-8 mb-4" style={{ color: 'var(--accent)' }} />
+          <h2 className="font-display text-2xl">No trips yet</h2>
+          <p className="max-w-md mx-auto mt-2" style={{ color: 'var(--ink-muted)' }}>Say where you’re going and the app sets out a day for each date.</p>
+          <button className="pill-btn pill-primary mt-6" onClick={() => setAskingPlaces(true)}>Plan a trip</button>
         </div>
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-          {trips.map((trip, index) => (
-            <motion.button key={trip.id} whileHover={{ y: -4 }} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card p-6" style={{ backgroundColor: 'var(--bg-elevated)' }}>
-              <div className="flex items-start justify-between gap-4">
-                <span className="font-display text-5xl" style={{ color: 'var(--accent)' }}>{String(index + 1).padStart(2, '0')}</span>
-                <div className="flex items-center gap-1">
-                  <span className="p-2 rounded-full" style={{ color: 'var(--ink-muted)' }}><ArrowRight className="w-5 h-5" /></span>
-                </div>
+          {shelf.map((trip) => (
+            <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card overflow-hidden" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+              <TripCover trip={trip} ownCover={coverFor?.(trip.id)} />
+              <div className="p-5">
+              <h2 className="font-display text-2xl">{trip.title}</h2>
+              <p className="mt-1.5 text-sm line-clamp-2" style={{ color: 'var(--ink-muted)' }}>{trip.description}</p>
+              <div className="flex flex-wrap gap-3 mt-4 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
+                <span className="inline-flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5" /> {trip.dayCount} {trip.dayCount === 1 ? 'day' : 'days'}</span>
+                <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {trip.cityCount} {trip.cityCount === 1 ? 'city' : 'cities'}</span>
               </div>
-              <h2 className="font-display text-3xl mt-8">{trip.title}</h2>
-              <p className="mt-2 line-clamp-2" style={{ color: 'var(--ink-muted)' }}>{trip.description}</p>
-              <div className="flex flex-wrap gap-3 mt-6 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
-                <span className="inline-flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5" /> {trip.dayCount} days</span>
-                <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {trip.cityCount} cities</span>
-              </div>
+              {trip.id !== pinned?.id && (
               <div className="flex gap-2 mt-5 pt-4" style={{ borderTop: '1px solid var(--border)' }}>
                 <span role="button" tabIndex={0} onClick={(event) => void renameTrip(event, trip)} className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
                   <Pencil className="w-3.5 h-3.5" /> Rename
@@ -231,6 +285,8 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
                   <Archive className="w-3.5 h-3.5" /> Archive
                 </span>
               </div>
+              )}
+              </div>
             </motion.button>
           ))}
         </div>
@@ -238,17 +294,14 @@ export function TripDashboard({ onOpenTrip }: TripDashboardProps) {
 
       <TripPlacesDialog
         open={askingPlaces}
-        initial={{ homeCountry: defaultHomeCountry(), destinationCountries: [] }}
+        initial={{ homeCountry: defaultHomeCountry(pinnedTrip?.homeCountry), destinationCountries: [] }}
         title="Where to?"
-        intro="Pick where you live and where you're going. The wallet, checklist and costs follow these, and you can change them later."
+        intro="Where you live and where you’re going. The budget, checklist and costs use these. You can change them later."
         confirmLabel="Create trip"
         onClose={() => setAskingPlaces(false)}
         onConfirm={(places) => void createTrip(places)}
       />
 
-      <div className="mt-10 flex items-center gap-2 text-xs" style={{ color: 'var(--ink-muted)' }}>
-        <Archive className="w-4 h-4" /> Legacy trips remain preserved separately until you choose to import them.
-      </div>
     </main>
   );
 }

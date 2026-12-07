@@ -3,6 +3,7 @@ import type { ActivityType, Itinerary } from '../data';
 import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
+import { PageHeader } from './ui/PageHeader';
 
 type DraftItem = {
   id: string;
@@ -664,20 +665,9 @@ export const Draft = ({
 
   return (
     <div className="space-y-8 md:space-y-12">
-      <div className="text-center space-y-4 mb-2 md:mb-4">
-        <span className="eyebrow">The draft book · ideas &amp; finds</span>
-        <h2
-          className="font-display text-5xl md:text-7xl leading-[0.95] tracking-tight"
-          style={{ color: 'var(--ink)' }}
-        >
-          Scraps &amp; <span className="font-display-italic" style={{ color: 'var(--accent)' }}>shortlists.</span>
-        </h2>
-        <p className="max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-          A loose pile of places you discover along the way. Pin, tag, and pull the good ones into the itinerary.
-        </p>
-      </div>
+      <PageHeader title="Draft" subtitle="Places you come across before you decide. Move the good ones into a day." />
       <div className="editorial-card p-5 md:p-7 space-y-4">
-        <span className="eyebrow">Add a new idea</span>
+        <span className="eyebrow">Add an idea</span>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <input
             value={name}

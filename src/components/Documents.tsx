@@ -705,13 +705,12 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
     <div className="max-w-3xl mx-auto px-1 pb-8">
       <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 mb-8">
         <div>
-          <span className="eyebrow">{localMode ? 'Saved on this device' : 'Shared with both of you'}</span>
-          <h2 className="mt-2 font-display text-3xl md:text-4xl" style={{ color: 'var(--ink)' }}>
+          <h2 className="font-display text-3xl md:text-4xl tracking-tight" style={{ color: 'var(--ink)' }}>
             Documents
           </h2>
-          <p className="mt-2 text-sm md:text-base max-w-xl" style={{ color: 'var(--ink-muted)' }}>
-            Tickets, visas, hotel PDFs, scans—tap any attachment to view it full screen. Changes sync
-            live.
+          <p className="mt-1.5 text-sm md:text-base max-w-xl" style={{ color: 'var(--ink-muted)' }}>
+            Tickets, visas, bookings and scans. Tap a file to open it full screen.{' '}
+            {localMode ? 'Saved on this phone only.' : 'Shared between both phones.'}
           </p>
         </div>
         <button
@@ -755,7 +754,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
           style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}
         >
           <FileText className="w-10 h-10 mx-auto mb-3 opacity-40" />
-          <p className="text-sm md:text-base">No documents yet. Add one to share it instantly.</p>
+          <p className="text-sm md:text-base">No documents yet.</p>
         </div>
       ) : (
         <motion.div 

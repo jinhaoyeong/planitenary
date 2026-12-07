@@ -223,7 +223,7 @@ export function PasswordGateWrapper({ children }: { children: ReactNode }) {
 }
 
 /* ═══════════════════════════════════════════════════
-   App reveal — cinematic entrance after unlock
+   App reveal: a short fade in after unlock
    ═══════════════════════════════════════════════════ */
 function AppReveal({ children, immediate }: { children: ReactNode; immediate: boolean }) {
   if (immediate) {
@@ -232,20 +232,20 @@ function AppReveal({ children, immediate }: { children: ReactNode; immediate: bo
 
   return (
     <div className="relative">
-      {/* Soft fade overlay that gently dissolves away */}
+      {/* Fades away to show the app */}
       <motion.div
         className="fixed inset-0 z-[9998] pointer-events-none"
         style={{ backgroundColor: 'var(--bg)' }}
         initial={{ opacity: 1 }}
         animate={{ opacity: 0 }}
-        transition={{ duration: 0.8, ease: EASE_OUT_QUART, delay: 0.2 }}
+        transition={{ duration: 0.3, ease: EASE_OUT_QUART }}
       />
 
-      {/* Content gently fades in and floats up */}
+      {/* The app fades in */}
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
+        initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.7, ease: EASE_OUT_QUART, delay: 0.3 }}
+        transition={{ duration: 0.3, ease: EASE_OUT_QUART, delay: 0.05 }}
       >
         {children}
       </motion.div>
@@ -260,7 +260,7 @@ function AppReveal({ children, immediate }: { children: ReactNode; immediate: bo
 const boxContainerVariants = {
   hidden: {},
   visible: {
-    transition: { staggerChildren: 0.07, delayChildren: 0.5 },
+    transition: { staggerChildren: 0.04, delayChildren: 0.12 },
   },
 };
 
@@ -299,7 +299,7 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
 
   // Focus first input on mount
   useEffect(() => {
-    const t = setTimeout(() => inputRefs.current[0]?.focus(), 600);
+    const t = setTimeout(() => inputRefs.current[0]?.focus(), 150);
     return () => clearTimeout(t);
   }, []);
 
@@ -340,7 +340,7 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
         setTimeout(() => {
           window.scrollTo({ top: 0, behavior: 'instant' });
           onUnlock();
-        }, 650);
+        }, 350);
       } else {
         const data = attemptRef.current;
         const nextCount = data.count + 1;
@@ -438,30 +438,6 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
         transition: { duration: 0.4, ease: EASE_OUT_QUART },
       }}
     >
-      {/* Floating decorative circles */}
-      <motion.div
-        className="absolute rounded-full"
-        style={{
-          width: 300, height: 300,
-          background: 'radial-gradient(circle, var(--accent-soft) 0%, transparent 70%)',
-          top: '10%', right: '-5%',
-          filter: 'blur(40px)',
-        }}
-        animate={{ y: [0, -20, 0], x: [0, 10, 0] }}
-        transition={{ duration: 8, repeat: Infinity, ease: 'easeInOut' }}
-      />
-      <motion.div
-        className="absolute rounded-full"
-        style={{
-          width: 200, height: 200,
-          background: 'radial-gradient(circle, var(--accent-soft) 0%, transparent 70%)',
-          bottom: '15%', left: '-3%',
-          filter: 'blur(40px)',
-        }}
-        animate={{ y: [0, 15, 0], x: [0, -8, 0] }}
-        transition={{ duration: 10, repeat: Infinity, ease: 'easeInOut', delay: 2 }}
-      />
-
       {/* Card */}
       <motion.div
         initial={{ opacity: 0, y: 40, scale: 0.92 }}
@@ -477,7 +453,7 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
             : { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)' }
         }
         transition={{ duration: 0.7, ease: EASE_OUT_EXPO }}
-        className="w-full max-w-sm mx-4 rounded-2xl border p-8 sm:p-10 text-center relative z-10"
+        className="w-[calc(100%-2rem)] max-w-sm rounded-2xl border p-8 sm:p-10 text-center relative z-10"
         style={{
           backgroundColor: 'var(--bg-elevated)',
           borderColor: 'var(--border)',
@@ -492,7 +468,7 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
           className="font-display-italic text-lg mb-1"
           style={{ color: 'var(--ink-muted)' }}
         >
-          {EDITION.brand.first} &amp; {EDITION.brand.second}
+          {EDITION.appName}
         </motion.p>
 
         {/* Lock icon — morphs to Unlock on success */}

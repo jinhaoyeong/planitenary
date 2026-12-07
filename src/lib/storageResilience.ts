@@ -202,46 +202,52 @@ export interface RestoreDatasetPreview {
   historyCount: number;
 }
 
-const getTripStorageKeyMap = (itineraryId: string): Record<RestoreDatasetId, string> => ({
-  itinerary: `itinerary-${itineraryId}`,
+/**
+ * Where each part of a trip is kept. The itinerary's key depends on who is
+ * signed in (see App's tripStorageKey), so callers pass it; the rest are by trip.
+ */
+const getTripStorageKeyMap = (itineraryId: string, itineraryKey = `itinerary-${itineraryId}`): Record<RestoreDatasetId, string> => ({
+  itinerary: itineraryKey,
   budget: `budget-${itineraryId}`,
   checklist: `checklist-data-${itineraryId}`,
   drafts: `drafts-${itineraryId}`,
   photos: `photos-${itineraryId}`
 });
 
+const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
+
 const summarizeRaw = (raw: string | null): string => {
-  if (!raw) return 'No data';
+  if (!raw) return 'Nothing';
   try {
     const parsed = JSON.parse(raw) as unknown;
-    if (Array.isArray(parsed)) return `${parsed.length} item(s)`;
+    if (Array.isArray(parsed)) return plural(parsed.length, 'item');
     if (parsed && typeof parsed === 'object') {
       const objectValue = parsed as Record<string, unknown>;
-      if (Array.isArray(objectValue.days)) return `${objectValue.days.length} day(s)`;
-      if (Array.isArray(objectValue.items)) return `${objectValue.items.length} item(s)`;
-      return `${Object.keys(objectValue).length} field(s)`;
+      if (Array.isArray(objectValue.days)) return plural(objectValue.days.length, 'day');
+      if (Array.isArray(objectValue.items)) return plural(objectValue.items.length, 'item');
+      return 'Saved';
     }
-    return 'Valid data';
+    return 'Saved';
   } catch {
-    return 'Corrupted data';
+    return 'Damaged';
   }
 };
 
 const summarizePhotosSnapshot = (raw: string | null): string => {
-  if (!raw) return 'No data';
+  if (!raw) return 'Nothing';
   try {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const days = Object.values(parsed);
     const photoCount = days.reduce<number>((count, value) => count + (Array.isArray(value) ? value.length : 0), 0);
     const dayCount = days.filter((value) => Array.isArray(value) && value.length > 0).length;
-    return `${photoCount} photo(s), ${dayCount} day(s)`;
+    return `${plural(photoCount, 'photo')} on ${plural(dayCount, 'day')}`;
   } catch {
-    return 'Corrupted data';
+    return 'Damaged';
   }
 };
 
-export const createLatestBackup = async (itineraryId: string) => {
-  const keyMap = getTripStorageKeyMap(itineraryId);
+export const createLatestBackup = async (itineraryId: string, itineraryKey?: string) => {
+  const keyMap = getTripStorageKeyMap(itineraryId, itineraryKey);
   for (const [datasetId, key] of Object.entries(keyMap) as [RestoreDatasetId, string][]) {
     if (datasetId === 'photos') continue;
     const current = localStorage.getItem(key);
@@ -265,14 +271,14 @@ export const createLatestBackup = async (itineraryId: string) => {
   }
 };
 
-export const getRestorePreview = async (itineraryId: string): Promise<RestoreDatasetPreview[]> => {
-  const keyMap = getTripStorageKeyMap(itineraryId);
+export const getRestorePreview = async (itineraryId: string, itineraryKey?: string): Promise<RestoreDatasetPreview[]> => {
+  const keyMap = getTripStorageKeyMap(itineraryId, itineraryKey);
   const labels: Record<RestoreDatasetId, string> = {
     itinerary: 'Itinerary',
     budget: 'Budget',
     checklist: 'Checklist',
-    drafts: 'Draft Ideas',
-    photos: 'Photos'
+    drafts: 'Draft',
+    photos: 'Photo Wall'
   };
 
   const photosKey = keyMap.photos;
@@ -309,8 +315,8 @@ export const getRestorePreview = async (itineraryId: string): Promise<RestoreDat
   });
 };
 
-export const restoreSelectedTripData = async (itineraryId: string, datasets: RestoreDatasetId[]) => {
-  const keyMap = getTripStorageKeyMap(itineraryId);
+export const restoreSelectedTripData = async (itineraryId: string, datasets: RestoreDatasetId[], itineraryKey?: string) => {
+  const keyMap = getTripStorageKeyMap(itineraryId, itineraryKey);
   let count = datasets.reduce((total, id) => {
     if (id === 'photos') return total;
     return total + (forceRestoreFromBackup(keyMap[id]) ? 1 : 0);
@@ -334,8 +340,8 @@ export const restoreSelectedTripData = async (itineraryId: string, datasets: Res
   return count;
 };
 
-export const createRestoreSnapshot = async (itineraryId: string) => {
-  const keyMap = getTripStorageKeyMap(itineraryId);
+export const createRestoreSnapshot = async (itineraryId: string, itineraryKey?: string) => {
+  const keyMap = getTripStorageKeyMap(itineraryId, itineraryKey);
   try {
     const { getAllPhotosForItinerary } = await import('./photoStorage');
     const photos = await getAllPhotosForItinerary(itineraryId);

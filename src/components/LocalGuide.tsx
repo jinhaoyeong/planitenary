@@ -9,6 +9,7 @@ import { countryFlag, countryName, currencyOfCountry } from '../lib/countries';
 import { currencyDecimals, currencyLabels, currencyName, rateBetween, type ExchangeRates } from '../lib/currency';
 import { hasPack, packFor, plugAdvice, type DestinationPack, type Phrase } from '../lib/destinationPacks';
 import { tripPlaces } from '../lib/trips';
+import { useFocusedCountry } from '../hooks/useFocusedCountry';
 
 const OPEN_KEY = 'local-guide-open';
 
@@ -140,7 +141,9 @@ export function LocalGuide({ itinerary }: { itinerary: Pick<Itinerary, 'homeCoun
   const [picked, setPicked] = useState<string | null>(null);
   const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) === 'true');
   const [shown, setShown] = useState<Phrase | null>(null);
-  const country = picked && abroad.includes(picked) ? picked : abroad[0];
+  const focused = useFocusedCountry();
+  // A country chosen here wins; otherwise the day last looked at in the itinerary, then the main one.
+  const country = picked && abroad.includes(picked) ? picked : focused && abroad.includes(focused) ? focused : abroad[0];
   const pack = packFor(country ?? home);
   const voice = useVoice(pack.speech);
 
