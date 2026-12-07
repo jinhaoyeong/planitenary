@@ -65,7 +65,7 @@ export const EDITION: Edition = {
   welcome: {
     eyebrow: 'Our Trips',
     headline: 'Hello,\n*you two.*',
-    blurb: 'Plans, places, budget and photos for every trip, on both phones.',
+    blurb: 'Plans, places, budget and photos for every trip.',
     cta: "Let's go",
   },
   wallet: {
