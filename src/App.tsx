@@ -31,6 +31,11 @@ import { Pets } from './components/Pets';
 import { hapticMedium } from './lib/haptics';
 import { usePullToRefresh } from './hooks/usePullToRefresh';
 import cqCdHero from './assets/6-DayIn-DepthPureTourofChongqingChengdu.jpg';
+import { AccentText } from './components/ui/AccentText';
+import { EDITION, isPrivateEdition } from './edition';
+
+// The sample trip in Demo Mode, and the one trip the private edition opens.
+const SHARED_TRIP_ID = EDITION.sharedTripId;
 
 const heroImages = {
   'cq-cd': cqCdHero
@@ -191,6 +196,7 @@ const sanitizeItinerary = (value: unknown, fallback: Itinerary): Itinerary => {
     id: fallback.id,
     name: typeof source.name === 'string' && source.name.trim() ? source.name : fallback.name,
     description: typeof source.description === 'string' && source.description.trim() ? source.description : fallback.description,
+    heroHeadline: typeof source.heroHeadline === 'string' && source.heroHeadline.trim() ? source.heroHeadline : fallback.heroHeadline,
     marqueeItems: sanitizedMarqueeItems?.length ? sanitizedMarqueeItems : (fallback.marqueeItems || DEFAULT_MARQUEE_ITEMS),
     heroEyebrow: typeof source.heroEyebrow === 'string' && source.heroEyebrow.trim() ? source.heroEyebrow.trim() : (fallback.heroEyebrow || 'A personalized travel starter'),
     primaryButtonLabel: typeof source.primaryButtonLabel === 'string' && source.primaryButtonLabel.trim() ? source.primaryButtonLabel.trim() : (fallback.primaryButtonLabel || 'Open the itinerary'),
@@ -215,10 +221,11 @@ function App() {
     needsMfaVerification,
     mfaStatusReady,
     isPasswordRecovery,
+    signInDemo,
     signOut,
   } = useAuth();
-  const [selectedTripId, setSelectedTripId] = useState<string | null>(() => isDemoUser ? 'cq-cd' : null);
-  const activeItineraryId = isDemoUser ? 'cq-cd' : (selectedTripId ?? 'pending-trip');
+  const [selectedTripId, setSelectedTripId] = useState<string | null>(() => isDemoUser ? SHARED_TRIP_ID : null);
+  const activeItineraryId = isDemoUser ? SHARED_TRIP_ID : (selectedTripId ?? 'pending-trip');
   const [activeTab, setActiveTab] = useState<'itinerary' | 'draft' | 'budget' | 'maps' | 'checklist' | 'documents' | 'photos' | 'profile'>('itinerary');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [showWelcome, setShowWelcome] = useState(() => !localStorage.getItem('hasVisited'));
@@ -239,7 +246,7 @@ function App() {
   const [isCloudBackupRestoring, setIsCloudBackupRestoring] = useState(false);
   const [isHomeHeroEditing, setIsHomeHeroEditing] = useState(false);
   const [heroDraft, setHeroDraft] = useState({
-    eyebrow: '', headline: '', description: '', marqueeItems: [] as string[],
+    eyebrow: '', headline: '', heroHeadline: '', description: '', marqueeItems: [] as string[],
     primaryLabel: '', primaryTab: 'itinerary' as typeof activeTab,
     secondaryLabel: '', secondaryTab: 'maps' as typeof activeTab,
     coverHeadline: '', coverLabel: '', coverYear: '', dayBadge: '',
@@ -248,9 +255,15 @@ function App() {
   const { theme, toggleTheme } = useTheme();
 
   useEffect(() => {
-    setSelectedTripId(isDemoUser ? 'cq-cd' : null);
+    setSelectedTripId(isDemoUser ? SHARED_TRIP_ID : null);
     setCustomItinerary(null);
   }, [user?.id, isDemoUser]);
+
+  // The private edition has no sign-in. Past the passcode and the welcome
+  // page, it opens the shared trip, kept on this device.
+  useEffect(() => {
+    if (isPrivateEdition && !isLoading && !user && !showWelcome) signInDemo();
+  }, [isLoading, user, showWelcome, signInDemo]);
 
   const handleStart = () => {
     setShowWelcome(false);
@@ -285,7 +298,7 @@ function App() {
 
   const commitHeroText = (field: keyof Itinerary, value: string) => {
     if (!isHomeHeroEditing) return;
-    const draftField = field === 'name' ? 'headline' : field === 'heroEyebrow' ? 'eyebrow' : field === 'coverHeadline' ? 'coverHeadline' : field === 'coverLabel' ? 'coverLabel' : field === 'coverYear' ? 'coverYear' : field === 'heroDayBadge' ? 'dayBadge' : field === 'description' ? 'description' : field === 'primaryButtonLabel' ? 'primaryLabel' : field === 'secondaryButtonLabel' ? 'secondaryLabel' : null;
+    const draftField = field === 'name' ? 'headline' : field === 'heroHeadline' ? 'heroHeadline' : field === 'heroEyebrow' ? 'eyebrow' : field === 'coverHeadline' ? 'coverHeadline' : field === 'coverLabel' ? 'coverLabel' : field === 'coverYear' ? 'coverYear' : field === 'heroDayBadge' ? 'dayBadge' : field === 'description' ? 'description' : field === 'primaryButtonLabel' ? 'primaryLabel' : field === 'secondaryButtonLabel' ? 'secondaryLabel' : null;
     if (draftField) setHeroDraft((draft) => ({ ...draft, [draftField]: value }));
   };
 
@@ -300,6 +313,7 @@ function App() {
     setHeroDraft({
       eyebrow: displayItinerary.heroEyebrow || 'A personalized travel starter',
       headline: displayItinerary.name,
+      heroHeadline: displayItinerary.heroHeadline || '',
       description: displayItinerary.description,
       marqueeItems: [...(displayItinerary.marqueeItems || DEFAULT_MARQUEE_ITEMS)],
       primaryLabel: displayItinerary.primaryButtonLabel || 'Open the itinerary',
@@ -320,6 +334,7 @@ function App() {
     const next = sanitizeItinerary({
       ...displayItinerary,
       name: heroDraft.headline,
+      heroHeadline: heroDraft.heroHeadline,
       description: heroDraft.description,
       marqueeItems: heroDraft.marqueeItems,
       heroEyebrow: heroDraft.eyebrow,
@@ -456,6 +471,9 @@ function App() {
   useEffect(() => {
     const itineraryToSync = customItinerary;
     if (!itineraryToSync || !itinerarySyncReadyRef.current || !remoteItineraryLoadedRef.current) return;
+    // When the trip changes, this runs once with the previous trip still in
+    // state; writing it now would file it under the new trip's key.
+    if (itineraryToSync.id !== activeItineraryId) return;
 
     saveToStorage(itineraryStorageKey, itineraryToSync);
     if (!hasLocalItineraryRef.current && JSON.stringify(itineraryToSync) === JSON.stringify(activeItinerary)) return;
@@ -485,7 +503,7 @@ function App() {
     }, 800);
 
     return () => clearTimeout(timeoutId);
-  }, [customItinerary, activeItinerary, itineraryStorageKey, isDemoUser, user]);
+  }, [customItinerary, activeItinerary, activeItineraryId, itineraryStorageKey, isDemoUser, user]);
 
   useEffect(() => {
     const key = itineraryStorageKey;
@@ -585,7 +603,8 @@ function App() {
     triggerFoodPickerOpen(0);
   };
 
-  const tabs = [
+  // The private edition has no account, so it has no profile page either.
+  const tabs = ([
     { id: 'itinerary', label: 'Itinerary', icon: Calendar },
     { id: 'maps', label: 'Maps', icon: Map },
     { id: 'draft', label: 'Draft', icon: BookOpen },
@@ -594,7 +613,7 @@ function App() {
     { id: 'documents', label: 'Documents', icon: FileText },
     { id: 'photos', label: 'Photo Wall', icon: ImageIcon },
     { id: 'profile', label: 'Profile', icon: UserRound },
-  ] as const;
+  ] as const).filter((tab) => !(isPrivateEdition && tab.id === 'profile'));
 
   /** Documents only appear in the hamburger Quick Menu on small screens, not the bottom pill. */
   const tabsMobileBottom = tabs.filter((tab) => tab.id !== 'documents' && tab.id !== 'photos' && tab.id !== 'profile');
@@ -863,7 +882,7 @@ function App() {
   }
 
   if (!user || needsMfaVerification) {
-    return <Auth />;
+    return isPrivateEdition ? <div className="min-h-screen flex items-center justify-center" style={{ backgroundColor: 'var(--bg)' }}><div className="animate-spin w-8 h-8 border-4 border-rose-500 border-t-transparent rounded-full" /></div> : <Auth />;
   }
 
   if (isSupabaseConfigured() && !isDemoUser && !isLocalTestUser && !mfaStatusReady) {
@@ -946,7 +965,11 @@ function App() {
               </button>
             )}
             <span className="font-display text-xl sm:text-2xl md:text-3xl leading-none tracking-tight truncate" style={{ color: 'var(--ink)' }}>
-              Travel <span className="font-display-italic" style={{ color: 'var(--accent)' }}>Handbook</span>
+              {isPrivateEdition ? (
+                <>{EDITION.brand.first} <span className="font-display-italic" style={{ color: 'var(--accent)' }}>&amp;</span> {EDITION.brand.second}</>
+              ) : (
+                <>Travel <span className="font-display-italic" style={{ color: 'var(--accent)' }}>Handbook</span></>
+              )}
             </span>
           </div>
 
@@ -1026,6 +1049,7 @@ function App() {
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </motion.button>
+            {!isPrivateEdition && (<>
             <motion.button
               onClick={() => handleTabChange('profile')}
               className="hidden sm:inline-flex p-2 rounded-full"
@@ -1047,6 +1071,7 @@ function App() {
               <LogOut className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{isDemoUser ? 'Exit demo' : 'Sign out'}</span>
             </motion.button>
+            </>)}
             <motion.button
               className="md:hidden p-2 rounded-full"
               style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
@@ -1073,7 +1098,7 @@ function App() {
           <div className="md:col-span-7">
             <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}>
               <span
-                className="eyebrow cursor-text rounded px-1 outline-none focus:bg-white/10"
+                className={`eyebrow cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                 contentEditable={isHomeHeroEditing}
                 suppressContentEditableWarning
                 onBlur={(event) => commitHeroText('heroEyebrow', event.currentTarget.textContent || '')}
@@ -1090,10 +1115,13 @@ function App() {
               <span
                 contentEditable={isHomeHeroEditing}
                 suppressContentEditableWarning
-                className="cursor-text rounded px-1 outline-none focus:bg-white/10"
-                onBlur={(event) => commitHeroText('name', event.currentTarget.textContent || '')}
-                title="Click to edit"
-              >{displayItinerary.name || 'Your next trip'}</span>
+                className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
+                style={isHomeHeroEditing ? { whiteSpace: 'pre-line' } : undefined}
+                onBlur={(event) => commitHeroText(displayItinerary.heroHeadline ? 'heroHeadline' : 'name', event.currentTarget.textContent || '')}
+                title={displayItinerary.heroHeadline ? 'Click to edit. Wrap a word in *stars* to colour it.' : 'Click to edit'}
+              >{displayItinerary.heroHeadline
+                  ? (isHomeHeroEditing ? displayItinerary.heroHeadline : <AccentText text={displayItinerary.heroHeadline} />)
+                  : (displayItinerary.name || 'Your next trip')}</span>
             </motion.h1>
             <motion.p
               initial={{ opacity: 0, y: 16 }}
@@ -1105,7 +1133,7 @@ function App() {
               <span
                 contentEditable={isHomeHeroEditing}
                 suppressContentEditableWarning
-                className="cursor-text rounded px-1 outline-none focus:bg-white/10"
+                className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                 onBlur={(event) => commitHeroText('description', event.currentTarget.textContent || '')}
                 title="Click to edit"
               >{displayItinerary.description}</span>
@@ -1120,7 +1148,7 @@ function App() {
                 <span
                   contentEditable={isHomeHeroEditing}
                   suppressContentEditableWarning
-                  className="cursor-text rounded px-1 outline-none focus:bg-black/10"
+                  className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-black/10`}
                   onClick={(event) => event.stopPropagation()}
                   onBlur={(event) => commitHeroText('primaryButtonLabel', event.currentTarget.textContent || '')}
                   title="Click text to edit"
@@ -1130,7 +1158,7 @@ function App() {
                 <span
                   contentEditable={isHomeHeroEditing}
                   suppressContentEditableWarning
-                  className="cursor-text rounded px-1 outline-none focus:bg-white/10"
+                  className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                   onClick={(event) => event.stopPropagation()}
                   onBlur={(event) => commitHeroText('secondaryButtonLabel', event.currentTarget.textContent || '')}
                   title="Click text to edit"
@@ -1160,7 +1188,7 @@ function App() {
                 ) : (
                   <div className="w-full h-[280px] md:h-[420px] flex items-center justify-center text-center px-8" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink-muted)' }}>
                     <span
-                      className="font-display-italic text-3xl cursor-text rounded px-1 outline-none focus:bg-white/10"
+                      className={`font-display-italic text-3xl cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                       contentEditable={isHomeHeroEditing}
                       suppressContentEditableWarning
                       onBlur={(event) => commitHeroText('coverHeadline', event.currentTarget.textContent || '')}
@@ -1174,7 +1202,7 @@ function App() {
                   <span
                     contentEditable={isHomeHeroEditing}
                     suppressContentEditableWarning
-                    className="cursor-text rounded px-1 outline-none focus:bg-white/10"
+                    className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                     onBlur={(event) => commitHeroText('coverLabel', event.currentTarget.textContent || '')}
                     title="Click to edit"
                   >{displayItinerary.coverLabel || displayItinerary.cities.join(' · ')}</span>
@@ -1183,7 +1211,7 @@ function App() {
                   <span
                     contentEditable={isHomeHeroEditing}
                     suppressContentEditableWarning
-                    className="cursor-text rounded px-1 outline-none focus:bg-white/10"
+                    className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                     onBlur={(event) => commitHeroText('coverYear', event.currentTarget.textContent || '')}
                     title="Click to edit"
                   >{displayItinerary.coverYear || new Date().getFullYear()}</span>
@@ -1199,7 +1227,7 @@ function App() {
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
             >
               <span
-                className="font-display text-3xl md:text-4xl leading-none cursor-text rounded px-1 outline-none focus:bg-black/10"
+                className={`font-display text-3xl md:text-4xl leading-none cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-black/10`}
                 contentEditable={isHomeHeroEditing}
                 suppressContentEditableWarning
                 onBlur={(event) => commitHeroText('heroDayBadge', event.currentTarget.textContent || '')}

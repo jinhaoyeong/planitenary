@@ -6,6 +6,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
 import { clsx } from 'clsx';
 import { useCurrency } from '../contexts/CurrencyContext';
+import { editionWallet } from '../edition';
 import { useAuth } from '../contexts/AuthContext';
 import { CurrencySelector, CompactCurrencySelector } from './CurrencySelector';
 
@@ -87,7 +88,7 @@ const createDefaultBudget = (
   flights: {
     min: 1200,
     max: 2000,
-    items: [
+    items: editionWallet?.startingItems.flights.map((item) => ({ ...item })) ?? [
       { id: 'def-flight-1', label: 'Round-trip transport', cost: 'Add estimate' },
       { id: 'def-flight-2', label: 'Baggage & extras', cost: 'Add estimate' }
     ]
@@ -95,7 +96,7 @@ const createDefaultBudget = (
   accommodation: {
     min: 1500,
     max: 3000,
-    items: [
+    items: editionWallet?.startingItems.accommodation.map((item) => ({ ...item })) ?? [
       { id: 'def-acc-1', label: 'Average nightly rate', cost: 'Add estimate' },
       { id: 'def-acc-2', label: 'Number of nights', cost: 'Add estimate' }
     ]
@@ -685,7 +686,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
           <p className="mt-5 max-w-2xl mx-auto text-base md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
             {activeView === 'budget'
               ? (itinerary.cities.length > 0
-                ? `A gentle estimate for ${itinerary.cities.join(' & ')}.`
+                ? `A gentle estimate for ${editionWallet ? `${editionWallet.audience} in ` : ''}${itinerary.cities.join(' & ')}.`
                 : 'Add destinations to shape your first estimate.')
               : "Real-time expense tracking while we're on the road."}
             <span className="block text-sm mt-1 font-display-italic">
@@ -755,7 +756,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
       {activeView === 'budget' && (
         <div className="editorial-card p-6 md:p-12 text-center relative overflow-hidden">
           <div className="relative z-10">
-            <div className="eyebrow justify-center mb-4">Total estimate</div>
+            <div className="eyebrow justify-center mb-4">{editionWallet?.totalEyebrow ?? 'Total estimate'}</div>
             <div
               className="font-display text-5xl sm:text-6xl md:text-[7rem] leading-[0.92] break-words tracking-tight"
               style={{ color: 'var(--ink)' }}
@@ -765,7 +766,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
               {currencySymbol}{convert(totalMax, 'MYR').toLocaleString()}
             </div>
             <div className="text-base md:text-lg mt-6 mb-8" style={{ color: 'var(--ink-muted)' }}>
-              A flexible range that adapts as you add destinations and plans.
+              {editionWallet?.rangeNote ?? 'A flexible range that adapts as you add destinations and plans.'}
             </div>
 
             <div className="flex flex-col sm:flex-row justify-center gap-3 md:gap-4 text-xs md:text-sm font-medium">
@@ -864,7 +865,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
           <BudgetCard
             title="Flights"
             range={`${currencySymbol} ${convert(flightsRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(flightsRange.max, 'MYR').toLocaleString()}`}
-            description="Add your own transport estimate and adjust it as your plans become clearer."
+            description={editionWallet?.descriptions.flights ?? 'Add your own transport estimate and adjust it as your plans become clearer.'}
             icon={Plane}
             color="text-slate-900"
             percentage={35}
@@ -887,7 +888,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
           <BudgetCard
             title="Accommodation"
             range={`${currencySymbol} ${convert(accommodationRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(accommodationRange.max, 'MYR').toLocaleString()}`}
-            description="Add lodging estimates for hotels, rentals, or any other stay."
+            description={editionWallet?.descriptions.accommodation ?? 'Add lodging estimates for hotels, rentals, or any other stay.'}
             icon={Hotel}
             color="text-slate-900"
             percentage={25}
@@ -910,7 +911,7 @@ export const Budget = ({ itinerary }: { itinerary: Itinerary }) => {
           <BudgetCard
             title="Transportation"
             range={`${currencySymbol} ${convert(transportationRange.min, 'MYR').toLocaleString()} - ${currencySymbol} ${convert(transportationRange.max, 'MYR').toLocaleString()}`}
-            description="Add transfers, local transit, rides, or other transport costs."
+            description={editionWallet?.descriptions.transportation ?? 'Add transfers, local transit, rides, or other transport costs.'}
             icon={Train}
             color="text-slate-900"
             percentage={15}

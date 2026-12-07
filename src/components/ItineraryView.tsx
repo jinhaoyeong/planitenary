@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { voterLabel } from '../edition';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
 import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Shuffle, Star } from 'lucide-react';
@@ -933,13 +934,13 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete }: {
             {reactionA && (
               <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold", getMoodReactionTone(reactionA))}>
                 <span>{REACTION_EMOJI[reactionA]}</span>
-                <span>You</span>
+                <span>{voterLabel('ahhao')}</span>
               </span>
             )}
             {reactionB && (
               <span className={clsx("inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold", getMoodReactionTone(reactionB))}>
                 <span>{REACTION_EMOJI[reactionB]}</span>
-                <span>Travel partner</span>
+                <span>{voterLabel('belle')}</span>
               </span>
             )}
             {reactionA && reactionB && (
@@ -951,7 +952,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete }: {
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-white/90 dark:bg-slate-700 text-slate-700 dark:text-slate-200 max-w-[220px]">
                 <MessageSquare className="w-3 h-3 shrink-0" />
                 <span className="truncate">
-                  {activity.moodVotes.commentBy === 'belle' ? 'Travel partner' : 'You'}: {activity.moodVotes.comment}
+                  {voterLabel(activity.moodVotes.commentBy === 'belle' ? 'belle' : 'ahhao')}: {activity.moodVotes.comment}
                 </span>
               </span>
             )}
@@ -1083,14 +1084,14 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete }: {
               onClick={() => setActiveVoter('ahhao')}
               className={clsx("px-2 py-1.5 rounded-lg text-xs font-semibold", activeVoter === 'ahhao' ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}
             >
-              You
+              {voterLabel('ahhao')}
             </button>
             <button
               type="button"
               onClick={() => setActiveVoter('belle')}
               className={clsx("px-2 py-1.5 rounded-lg text-xs font-semibold", activeVoter === 'belle' ? "bg-rose-100 text-rose-700 dark:bg-rose-900/40 dark:text-rose-300" : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300")}
             >
-              Travel partner
+              {voterLabel('belle')}
             </button>
           </div>
           <div className="mb-2 rounded-2xl bg-slate-100 dark:bg-slate-800 px-2 py-1.5 flex flex-wrap items-center gap-1.5">
@@ -1124,7 +1125,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete }: {
             <input
               value={moodDraft.comment || ''}
               onChange={(e) => setMoodDraft((current) => ({ ...current, comment: e.target.value, commentBy: activeVoter }))}
-              placeholder={`Add a note as ${activeVoter === 'ahhao' ? 'You' : 'Travel partner'}...`}
+              placeholder={`Add a note as ${voterLabel(activeVoter)}...`}
               className="editorial-input is-compact flex-1"
             />
             <button

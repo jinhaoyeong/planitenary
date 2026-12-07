@@ -1,5 +1,17 @@
 import { motion } from 'framer-motion';
 import { ArrowRight } from 'lucide-react';
+import { AccentText } from './ui/AccentText';
+import { EDITION, isPrivateEdition } from '../edition';
+
+// The open edition greets anyone; the private edition greets its two travellers.
+const copy = isPrivateEdition
+  ? EDITION.welcome
+  : {
+      eyebrow: 'Spring 2026 · A little field guide',
+      headline: 'Hello,\n*wanderers.*',
+      blurb: 'A thoughtful place to collect your trips, notes, places, and plans — ready for your next journey.',
+      cta: 'Continue to account',
+    };
 
 export const WelcomeScreen = ({ onStart }: { onStart: () => void }) => {
   return (
@@ -17,23 +29,20 @@ export const WelcomeScreen = ({ onStart }: { onStart: () => void }) => {
         transition={{ delay: 0.1, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
         className="relative z-10 w-full max-w-2xl mx-auto"
       >
-        <span className="eyebrow">Spring 2026 · A little field guide</span>
+        <span className="eyebrow">{copy.eyebrow}</span>
 
         <h1
           className="mt-8 font-display text-[3.5rem] sm:text-7xl md:text-8xl leading-[0.95] tracking-tight"
           style={{ color: 'var(--ink)' }}
         >
-          Hello,
-          <br />
-          <span className="font-display-italic" style={{ color: 'var(--accent)' }}>wanderers.</span>
+          <AccentText text={copy.headline} />
         </h1>
 
         <p
           className="mt-8 text-base md:text-lg max-w-md mx-auto leading-relaxed"
           style={{ color: 'var(--ink-muted)' }}
         >
-          A thoughtful place to collect your trips, notes, places, and plans —
-          ready for your next journey.
+          {copy.blurb}
         </p>
       </motion.div>
 
@@ -51,7 +60,7 @@ export const WelcomeScreen = ({ onStart }: { onStart: () => void }) => {
           }}
           className="pill-btn pill-primary text-base px-8 py-4"
         >
-          Continue to account
+          {copy.cta}
           <ArrowRight className="w-5 h-5" />
         </button>
       </motion.div>

@@ -43,6 +43,12 @@ export interface Itinerary {
   name: string;
   cities: string[];
   description: string;
+  /**
+   * The big home-page heading, when it should differ from the trip name.
+   * Wrap words in *stars* to set them in the accent italic; a line break
+   * starts a new line.
+   */
+  heroHeadline?: string;
   /** Labels shown in the scrolling navigation strip on the home view. */
   marqueeItems?: string[];
   heroEyebrow?: string;
@@ -194,6 +200,12 @@ export const itineraries: Itinerary[] = [
     name: 'Spicy Cyberpunk & Pandas',
     cities: ['Chongqing', 'Chengdu'],
     description: 'Experience the 8D magic of Chongqing and the laid-back teahouse culture of Chengdu. Famous for hotpot, pandas, and stunning landscapes.',
+    heroEyebrow: 'A generic trip guide',
+    heroHeadline: 'Our little *Travel*\nfield guide.',
+    marqueeItems: ['Chongqing', 'Chengdu', 'Hotpot', 'Pandas', 'Tea houses', 'Night markets'],
+    coverLabel: 'Chongqing · Chengdu',
+    coverYear: '2026',
+    heroDayBadge: '11',
     days: [
       {
         day: 1,

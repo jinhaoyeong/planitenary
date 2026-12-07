@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react';
 import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion';
 import { Lock, ShieldAlert, Unlock } from 'lucide-react';
+import { EDITION } from '../edition';
 
 /* ─── disable React DevTools in production ─── */
 if (import.meta.env.PROD && typeof window !== 'undefined') {
@@ -21,8 +22,7 @@ const PIN_LENGTH = 6;
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_ESCALATION = [30, 60, 120, 300]; // seconds — escalates each round
 
-const CORRECT_HASH =
-  '66be2f269f74cc3fc0e1da335772e1cffd29b85e7cad9d296f23323aaab41b82';
+const CORRECT_HASH = EDITION.passcodeHash ?? '';
 
 /* ─── premium easings ─── */
 const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
@@ -492,7 +492,7 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
           className="font-display-italic text-lg mb-1"
           style={{ color: 'var(--ink-muted)' }}
         >
-          Travel Handbook
+          {EDITION.brand.first} &amp; {EDITION.brand.second}
         </motion.p>
 
         {/* Lock icon — morphs to Unlock on success */}
@@ -545,7 +545,7 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
           className="font-display text-2xl sm:text-3xl mb-1"
           style={{ color: 'var(--ink)' }}
         >
-          {success ? 'Welcome back' : 'Private planner'}
+          {success ? 'Welcome back' : 'Private trip'}
         </motion.h2>
         <motion.p
           initial={{ opacity: 0, y: 12 }}
@@ -554,7 +554,7 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
           className="text-sm mb-8"
           style={{ color: 'var(--ink-muted)' }}
         >
-          {success ? 'Opening your planner…' : 'Enter the passcode to continue'}
+          {success ? 'Opening your trip…' : 'Enter the passcode to continue'}
         </motion.p>
 
         {/* Progress bar */}
