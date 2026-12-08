@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { setTravellerLabels } from '../edition';
 import { useTravellerLabels } from '../hooks/useTravellerLabels';
 import { currencyLabels, detectCurrency, distinctSymbol } from '../lib/currency';
-import { BLANK_TRIP_DESCRIPTION, isAutoDescription, listPlaces, TEMPLATE_STRIP_WORDS, tripCurrencies, tripDescription } from '../lib/trips';
+import { BLANK_TRIP_DESCRIPTION, isAutoDescription, TEMPLATE_STRIP_WORDS, tripCurrencies, tripDescription } from '../lib/trips';
 import { countryFlag, countryName, currencyOfCountry } from '../lib/countries';
 import { useDayCountries } from '../hooks/useDayCountries';
 import { setFocusedCountry } from '../hooks/useFocusedCountry';
@@ -11,7 +11,7 @@ import { useMinuteClock } from '../hooks/useMinuteClock';
 import { activityMoment, dayAfterTrip, insertDayAfter, longDayDate, movePlan, removeDayAt, setDayCity, tripDates, tripMoment, withDays, withStarterTitles } from '../lib/tripCalendar';
 import { TodayCard } from './TodayCard';
 import { DayPlanner } from './DayPlanner';
-import { RouteEditor } from './RouteEditor';
+import { RouteEditor, RouteSentence } from './RouteEditor';
 import { DayStrip } from './DayStrip';
 import { placeColours } from '../lib/placeColours';
 import { dayBefore, dayPlaces, timeValue, tripPlaceList, withDayTrip, type DayTripPlan } from '../lib/dayRoute';
@@ -1729,8 +1729,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           <p className="text-base md:text-lg max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
             {customItinerary.cities.length > 0 && customItinerary.days.length > 0 ? (
               <>
-                {customItinerary.days.length} {customItinerary.days.length === 1 ? 'day' : 'days'} in{' '}
-                <span className="font-semibold" style={{ color: 'var(--ink)' }}>{listPlaces(customItinerary.cities)}</span>. Open a day for its plan.
+                <RouteSentence days={customItinerary.days} places={customItinerary.cities} onOpenDay={setSelectedDay} />
               </>
             ) : (
               <>Tell it where you’re going and for how long, and it lays out a day for each.</>
@@ -1810,14 +1809,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           </div>
         </div>
 
-        {customItinerary.days.length > 0 && !searchQuery.trim() && (
+        {isEditingMode && customItinerary.days.length > 0 && !searchQuery.trim() && (
           <RouteEditor
             days={customItinerary.days}
             dates={dayDates}
             places={tripPlaceNames}
-            editing={isEditingMode}
             onSetPlace={handleSetPlace}
-            onOpenDay={setSelectedDay}
           />
         )}
 

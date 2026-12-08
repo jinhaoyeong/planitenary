@@ -1,72 +1,88 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { ArrowRight, Check } from 'lucide-react';
 import type { DayPlan } from '../data';
 import { longDayDate, routeOf } from '../lib/tripCalendar';
 import { placeColours } from '../lib/placeColours';
 import { dayBefore, dayPlaces } from '../lib/dayRoute';
+import { listPlaces } from '../lib/trips';
 
 const NEW_PLACE = '__new-place__';
 
+/** Places a stretch of days goes to for the day: Nara from Osaka. */
+function dayTripsOf(days: DayPlan[], start: number, count: number) {
+  const places: string[] = [];
+  days.slice(start, start + count).forEach((day) => {
+    dayPlaces(day, dayBefore(days, day)).visits.forEach((place) => {
+      if (!places.some((seen) => seen.toLowerCase() === place.toLowerCase())) places.push(place);
+    });
+  });
+  return places;
+}
+
 /**
- * Where the trip goes. Normally the stretches in order (Chongqing 3 → Chengdu 4
- * → Chongqing 2); while editing, every day with the place it's in, changed
- * with one tap so the trip can go back and forth as it likes.
+ * The trip in a line: "6 days: 3 in Osaka → 1 in Kyoto → 2 in Osaka", each
+ * stretch opening its first day, or "6 days in Osaka" when it stays put.
  */
-export function RouteEditor({ days, dates, places, editing, onSetPlace, onOpenDay }: {
+export function RouteSentence({ days, places, onOpenDay }: {
+  days: DayPlan[];
+  /** The trip's places, for a trip that stays in one. */
+  places: string[];
+  onOpenDay: (dayNumber: number) => void;
+}) {
+  const colourOf = placeColours(days);
+  const legs = routeOf(days);
+  const length = `${days.length} ${days.length === 1 ? 'day' : 'days'}`;
+
+  if (legs.length < 2 && dayTripsOf(days, 0, days.length).length === 0) {
+    return <>{length} in <span className="font-semibold" style={{ color: 'var(--ink)' }}>{listPlaces(places)}</span>.</>;
+  }
+  return (
+    <>
+      {length}:{' '}
+      {legs.map((leg, index) => (
+        // Each arrow stays with the place it leads to, so a line never ends on one.
+        <Fragment key={`${leg.city}-${leg.start}`}>
+          {index > 0 && ' '}
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+            {index > 0 && <ArrowRight className="w-3.5 h-3.5 shrink-0" aria-hidden />}
+            <button
+              type="button"
+              onClick={() => onOpenDay(days[leg.start].day)}
+              className="inline-flex items-center gap-1 rounded-full hover:underline decoration-2 underline-offset-4"
+              title={`Days ${days[leg.start].day}–${days[leg.start + leg.count - 1].day}`}
+            >
+              <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colourOf(leg.city) }} aria-hidden />
+              <span>
+                {leg.count} in <span className="font-semibold" style={{ color: 'var(--ink)' }}>{leg.city || 'no place yet'}</span>
+              </span>
+              {dayTripsOf(days, leg.start, leg.count).map((place) => (
+                <span key={place} className="font-semibold" style={{ color: colourOf(place) }} title={`Day trip to ${place}`}>
+                  + {place}
+                </span>
+              ))}
+            </button>
+          </span>
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * Every day with the place it's in, changed with one tap so the trip can go
+ * back and forth as it likes. Shown while editing the plan.
+ */
+export function RouteEditor({ days, dates, places, onSetPlace }: {
   days: DayPlan[];
   /** Each day's calendar date, by day number, when it has one. */
   dates: Map<number, Date>;
   /** The places to choose from, in trip order. */
   places: string[];
-  editing: boolean;
   onSetPlace: (index: number, place: string) => void;
-  onOpenDay: (dayNumber: number) => void;
 }) {
   const [typingFor, setTypingFor] = useState<number | null>(null);
   const [typed, setTyped] = useState('');
   const colourOf = placeColours(days);
-  const legs = routeOf(days);
-  /** Places each stretch goes to for the day: Nara from Osaka. */
-  const dayTripsOf = (start: number, count: number) => {
-    const places: string[] = [];
-    days.slice(start, start + count).forEach((day) => {
-      dayPlaces(day, dayBefore(days, day)).visits.forEach((place) => {
-        if (!places.some((seen) => seen.toLowerCase() === place.toLowerCase())) places.push(place);
-      });
-    });
-    return places;
-  };
-
-  if (!editing) {
-    if (legs.length < 2 && dayTripsOf(0, days.length).length === 0) return null;
-    return (
-      <nav aria-label="Route" className="max-w-4xl mx-auto">
-        <ol className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2">
-          {legs.map((leg, index) => (
-            <li key={`${leg.city}-${leg.start}`} className="flex items-center gap-1.5">
-              {index > 0 && <ArrowRight className="w-3.5 h-3.5 shrink-0" style={{ color: 'var(--ink-muted)' }} aria-hidden />}
-              <button
-                type="button"
-                onClick={() => onOpenDay(days[leg.start].day)}
-                className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold"
-                style={{ borderColor: 'var(--border)', color: 'var(--ink)', backgroundColor: 'var(--bg-elevated)' }}
-                title={`Days ${days[leg.start].day}–${days[leg.start + leg.count - 1].day}`}
-              >
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colourOf(leg.city) }} aria-hidden />
-                {leg.city || 'No place yet'}
-                <span style={{ color: 'var(--ink-muted)' }}>{leg.count} {leg.count === 1 ? 'day' : 'days'}</span>
-                {dayTripsOf(leg.start, leg.count).map((place) => (
-                  <span key={place} className="inline-flex items-center gap-1" style={{ color: colourOf(place) }} title={`Day trip to ${place}`}>
-                    + {place}
-                  </span>
-                ))}
-              </button>
-            </li>
-          ))}
-        </ol>
-      </nav>
-    );
-  }
 
   const choices = Array.from(new Set(places.map((place) => place.trim()).filter(Boolean)));
 
