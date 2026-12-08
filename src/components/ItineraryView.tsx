@@ -1118,6 +1118,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
   const [editedDate, setEditedDate] = useState('');
   const [editingCityIndex, setEditingCityIndex] = useState<number | null>(null);
   const [editedCity, setEditedCity] = useState('');
+  /** The day whose title is being typed on its card in the overview. */
+  const [editingTitleDay, setEditingTitleDay] = useState<number | null>(null);
+  const [editedDayTitle, setEditedDayTitle] = useState('');
   // Photo Gallery State
   const [galleryDay, setGalleryDay] = useState<number | null>(null);
   const [dayPhotos, setDayPhotos] = useState<Record<number, DayPhoto[]>>({});
@@ -1522,6 +1525,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
     const updatedItinerary = { ...customItinerary, days: updatedDays };
     setCustomItinerary(updatedItinerary);
     onItineraryChange?.(updatedItinerary);
+  };
+
+  /** Saves a day's own title; left empty, the day gets the app's title for where it is. */
+  const handleDayTitleSave = (dayNumber: number) => {
+    setEditingTitleDay(null);
+    const day = customItinerary.days.find((entry) => entry.day === dayNumber);
+    const title = editedDayTitle.trim();
+    if (!day || title === day.title) return;
+    saveDays(customItinerary.days.map((entry) => (entry.day === dayNumber ? { ...entry, title } : entry)));
   };
 
   const handleCityEdit = (dayIndex: number) => {
@@ -1949,16 +1961,65 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                             )}
                           </div>
                           
-                          <h3
-                            className={clsx(
-                              "font-display text-2xl md:text-3xl leading-tight mb-2 line-clamp-2 transition-colors",
-                              !isEditingMode && "cursor-pointer"
-                            )}
-                            style={{ color: 'var(--ink)' }}
-                            onClick={() => !isEditingMode && setSelectedDay(day.day)}
-                          >
-                            {day.title}
-                          </h3>
+                          {isEditingMode && editingTitleDay === day.day ? (
+                            <input
+                              autoFocus
+                              type="text"
+                              value={editedDayTitle}
+                              onChange={(event) => setEditedDayTitle(event.target.value)}
+                              onFocus={(event) => event.currentTarget.select()}
+                              onKeyDown={(event) => {
+                                if (event.key === 'Enter') {
+                                  event.preventDefault();
+                                  event.currentTarget.blur();
+                                } else if (event.key === 'Escape') {
+                                  // Leaves the title as it was.
+                                  event.preventDefault();
+                                  event.stopPropagation();
+                                  event.currentTarget.dataset.cancelled = 'yes';
+                                  event.currentTarget.blur();
+                                }
+                              }}
+                              onBlur={(event) => {
+                                if (event.currentTarget.dataset.cancelled) setEditingTitleDay(null);
+                                else handleDayTitleSave(day.day);
+                              }}
+                              enterKeyHint="done"
+                              aria-label={`Title of day ${day.day}`}
+                              placeholder="Name this day"
+                              maxLength={80}
+                              className="editorial-input font-display mb-2 -mx-1"
+                              style={{ fontSize: '1.35rem', lineHeight: 1.25, paddingTop: '0.5rem', paddingBottom: '0.5rem' }}
+                            />
+                          ) : isEditingMode ? (
+                            <h3 className="mb-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditedDayTitle(day.title);
+                                  setEditingTitleDay(day.day);
+                                }}
+                                className="group/title w-full text-left font-display text-2xl md:text-3xl leading-tight rounded-xl -mx-1 px-1 hover:bg-[var(--accent-soft)] focus-visible:bg-[var(--accent-soft)] transition-colors"
+                                style={{ color: 'var(--ink)' }}
+                                aria-label={`Change the title of day ${day.day}: ${day.title}`}
+                              >
+                                <span className="line-clamp-2">
+                                  <span className="underline decoration-dashed decoration-2 underline-offset-[6px]" style={{ textDecorationColor: 'var(--border)' }}>
+                                    {day.title || 'Name this day'}
+                                  </span>
+                                  <Edit2 className="inline-block w-4 h-4 ml-2 -mt-1 opacity-50" aria-hidden />
+                                </span>
+                              </button>
+                            </h3>
+                          ) : (
+                            <h3
+                              className="font-display text-2xl md:text-3xl leading-tight mb-2 line-clamp-2 transition-colors cursor-pointer"
+                              style={{ color: 'var(--ink)' }}
+                              onClick={() => setSelectedDay(day.day)}
+                            >
+                              {day.title}
+                            </h3>
+                          )}
                           {(() => {
                             const { route, isDayTrip } = dayPlaces(day, dayBefore(customItinerary.days, day));
                             if (route.length < 2) return null;
