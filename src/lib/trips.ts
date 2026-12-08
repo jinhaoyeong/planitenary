@@ -96,6 +96,9 @@ export const createTripId = () => `trip-${crypto.randomUUID()}`;
 /** What a new trip says about itself until its days are planned. */
 export const BLANK_TRIP_DESCRIPTION = 'Start with a blank travel handbook and shape every day your way.';
 
+/** The page id of the form a trip with no days starts from, for taking people to it. */
+export const PLAN_FORM_ID = 'plan-your-days';
+
 /**
  * What a trip says about itself: its own words, or, until it has some,
  * "6 days: Tokyo → Seoul → Busan." from its days, so it stays true as days change.

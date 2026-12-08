@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Plus, Save, X } from 'lucide-react';
-import { COUNTRIES, countryFlag } from '../lib/countries';
 import { rememberHomeCountry } from '../lib/trips';
+import { CountryPicker } from './CountryPicker';
 
 export interface TripPlacesValue {
   homeCountry: string;
@@ -10,25 +10,6 @@ export interface TripPlacesValue {
 }
 
 const MAX_DESTINATIONS = 6;
-
-function CountrySelect({ id, value, onChange, placeholder, label }: {
-  id: string;
-  value: string;
-  onChange: (code: string) => void;
-  placeholder?: string;
-  label: string;
-}) {
-  return (
-    <select id={id} aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} className="editorial-select">
-      {placeholder && <option value="" disabled>{placeholder}</option>}
-      {COUNTRIES.map((country) => (
-        <option key={country.code} value={country.code}>
-          {countryFlag(country.code)} {country.name} · {country.currency}
-        </option>
-      ))}
-    </select>
-  );
-}
 
 /**
  * Asks where travellers live and where the trip goes. Home sets the wallet's
@@ -97,27 +78,27 @@ export function TripPlacesDialog({ open, initial, title, intro, confirmLabel, on
               <label htmlFor="trip-home-country" className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
                 Home
               </label>
-              <CountrySelect id="trip-home-country" label="Home country" value={home} onChange={setHome} />
+              <CountryPicker id="trip-home-country" label="Home country" value={home} onChange={setHome} />
               <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>The wallet keeps your budget in this country's money.</p>
             </div>
 
             <div className="mt-5 space-y-2">
               <div className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>Going to</div>
               {destinations.map((code, index) => (
-                <div key={index} className="flex items-center gap-2">
-                  <CountrySelect
+                <div key={index} className="flex items-start gap-2">
+                  <CountryPicker
                     id={`trip-destination-${index}`}
                     label={index === 0 ? 'Main destination' : `Destination ${index + 1}`}
                     value={code}
                     onChange={(next) => updateDestination(index, next)}
-                    placeholder="Choose a country"
+                    placeholder="Search for a country"
                   />
                   {(destinations.length > 1 || code) && (
                     <button
                       type="button"
                       onClick={() => removeDestination(index)}
                       aria-label="Remove this country"
-                      className="p-2 shrink-0"
+                      className="p-2 mt-1.5 shrink-0"
                       style={{ color: 'var(--ink-muted)' }}
                     >
                       <X className="w-4 h-4" />

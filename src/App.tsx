@@ -21,7 +21,7 @@ import { usePullToRefresh } from './hooks/usePullToRefresh';
 import cqCdHero from './assets/6-DayIn-DepthPureTourofChongqingChengdu.jpg';
 import { AccentText } from './components/ui/AccentText';
 import { EDITION, isPrivateEdition } from './edition';
-import { BLANK_TRIP_DESCRIPTION, coverPlacesOf, currentDescription, sanitizeTripPlaces, stripWords, tripDescription, tripPlaces } from './lib/trips';
+import { BLANK_TRIP_DESCRIPTION, coverPlacesOf, currentDescription, PLAN_FORM_ID, sanitizeTripPlaces, stripWords, tripDescription, tripPlaces } from './lib/trips';
 import { tripMoment, tripWhen } from './lib/tripCalendar';
 import { usePlacePhoto } from './hooks/usePlacePhoto';
 import { countryName } from './lib/countries';
@@ -474,10 +474,48 @@ function App() {
   };
 
 
+  /**
+   * Takes people down to the form a trip with no days starts from, which is
+   * otherwise out of sight below the home page's banner, and shows them it.
+   */
+  const goToPlanForm = () => {
+    setActiveTab('itinerary');
+    let tries = 0;
+    const reach = () => {
+      const form = document.getElementById(PLAN_FORM_ID);
+      // The itinerary may still be loading.
+      if (!form) {
+        tries += 1;
+        if (tries < 40) window.setTimeout(reach, 100);
+        return;
+      }
+      const header = document.querySelector('header');
+      const top = Math.max(0, form.getBoundingClientRect().top + window.scrollY - (header?.getBoundingClientRect().height ?? 0) - 16);
+      const lenis = (window as unknown as { __lenis?: { scrollTo: (y: number, o?: object) => void } }).__lenis;
+      if (lenis && typeof lenis.scrollTo === 'function') lenis.scrollTo(top, { duration: 1, easing: (t: number) => 1 - Math.pow(1 - t, 4) });
+      else window.scrollTo({ top, behavior: 'smooth' });
+      // A glow once it's in view, so it's clear this is the place to start.
+      form.animate(
+        [
+          { boxShadow: '0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent)' },
+          { boxShadow: '0 0 0 16px color-mix(in srgb, var(--accent) 0%, transparent)' },
+        ],
+        { duration: 1100, delay: 700, iterations: 2, easing: 'ease-out' },
+      );
+      // With a mouse, start them typing; on a phone the keyboard would cover the form.
+      if (window.matchMedia('(pointer: fine)').matches) {
+        window.setTimeout(() => form.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true }), 900);
+      }
+    };
+    window.setTimeout(reach, 300);
+  };
+
   const handleOpenTrip = (trip: Itinerary) => {
     setSelectedTripId(trip.id);
     setCustomItinerary(trip);
     if (isPrivateEdition) localStorage.setItem(LAST_TRIP_KEY, trip.id);
+    // A new trip starts by saying where it goes.
+    if (trip.days.length === 0) goToPlanForm();
   };
 
   // Scroll-driven motion
@@ -1232,24 +1270,33 @@ function App() {
               transition={{ delay: 0.3, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
               className="mt-6 md:mt-7 flex flex-wrap items-center gap-3"
             >
-              <button onClick={() => handleTabChange(displayItinerary.primaryButtonTab || 'itinerary')} className="pill-btn pill-primary">
-                <span
-                  contentEditable={isHomeHeroEditing}
-                  suppressContentEditableWarning
-                  className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-black/10`}
-                  onClick={(event) => event.stopPropagation()}
-                  onBlur={(event) => commitHeroText('primaryButtonLabel', event.currentTarget.textContent || '')}
-                  title="Click text to edit"
-                >{displayItinerary.primaryButtonLabel || 'Open the itinerary'}</span>
-              </button>
+              {(() => {
+                // A trip with no days yet: the main button takes people to where they plan them.
+                const label = displayItinerary.primaryButtonLabel || 'Open the itinerary';
+                const startsPlan = displayItinerary.days.length === 0 && !isHomeHeroEditing
+                  && (displayItinerary.primaryButtonTab || 'itinerary') === 'itinerary' && label === 'Open the itinerary';
+                return (
+                  <button onClick={() => (startsPlan ? goToPlanForm() : handleTabChange(displayItinerary.primaryButtonTab || 'itinerary'))} className="pill-btn pill-primary">
+                    <span
+                      contentEditable={isHomeHeroEditing}
+                      suppressContentEditableWarning
+                      className={`${isHomeHeroEditing ? 'cursor-text px-1' : ''} rounded outline-none focus:bg-black/10`}
+                      // While the words are being edited, a click edits them instead of pressing the button.
+                      onClick={(event) => { if (isHomeHeroEditing) event.stopPropagation(); }}
+                      onBlur={(event) => commitHeroText('primaryButtonLabel', event.currentTarget.textContent || '')}
+                      title={isHomeHeroEditing ? 'Click text to edit' : undefined}
+                    >{startsPlan ? 'Plan your days' : label}</span>
+                  </button>
+                );
+              })()}
               <button onClick={() => handleTabChange(displayItinerary.secondaryButtonTab || 'maps')} className="pill-btn pill-ghost">
                 <span
                   contentEditable={isHomeHeroEditing}
                   suppressContentEditableWarning
-                  className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
-                  onClick={(event) => event.stopPropagation()}
+                  className={`${isHomeHeroEditing ? 'cursor-text px-1' : ''} rounded outline-none focus:bg-white/10`}
+                  onClick={(event) => { if (isHomeHeroEditing) event.stopPropagation(); }}
                   onBlur={(event) => commitHeroText('secondaryButtonLabel', event.currentTarget.textContent || '')}
-                  title="Click text to edit"
+                  title={isHomeHeroEditing ? 'Click text to edit' : undefined}
                 >{displayItinerary.secondaryButtonLabel || 'See the map'}</span>
               </button>
             </motion.div>

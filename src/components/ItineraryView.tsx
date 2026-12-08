@@ -3,8 +3,8 @@ import { createPortal } from 'react-dom';
 import { setTravellerLabels } from '../edition';
 import { useTravellerLabels } from '../hooks/useTravellerLabels';
 import { currencyLabels, detectCurrency, distinctSymbol } from '../lib/currency';
-import { BLANK_TRIP_DESCRIPTION, isAutoDescription, TEMPLATE_STRIP_WORDS, tripCurrencies, tripDescription } from '../lib/trips';
-import { countryFlag, countryName, currencyOfCountry } from '../lib/countries';
+import { BLANK_TRIP_DESCRIPTION, isAutoDescription, PLAN_FORM_ID, TEMPLATE_STRIP_WORDS, tripCurrencies, tripDescription } from '../lib/trips';
+import { countryFlag, countryInSentence, countryName, currencyOfCountry } from '../lib/countries';
 import { useDayCountries } from '../hooks/useDayCountries';
 import { setFocusedCountry } from '../hooks/useFocusedCountry';
 import { useMinuteClock } from '../hooks/useMinuteClock';
@@ -1572,6 +1572,14 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
         ...(startDate && coverYearIsYear ? { coverYear: startDate.slice(0, 4) } : {}),
         ...(hasOwnName ? {} : { name: places.slice(0, 3).join(' & ') }),
       });
+      // The days appear where the form was, partway down; show them from the top, route first.
+      window.setTimeout(() => {
+        const main = document.getElementById('main-content');
+        if (!main) return;
+        const header = document.querySelector('header');
+        const top = main.getBoundingClientRect().top + window.scrollY - (header?.getBoundingClientRect().height ?? 0) - 8;
+        window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }, 120);
       return;
     }
     saveDays([...customItinerary.days, ...newDays]);
@@ -1663,6 +1671,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   // Overview Mode (Default)
   if (selectedDay === null) {
+    // Until a trip has days, the form to plan them is all there is to see here.
+    const showOverviewTop = customItinerary.days.length > 0 || isEditingMode;
     return (
       <div className="space-y-6 md:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <TodayCard
@@ -1673,6 +1683,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           now={now}
         />
 
+        {showOverviewTop && (<>
         {/* Search Bar */}
         <div className="max-w-2xl mx-auto relative">
           <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -1808,6 +1819,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             )}
           </div>
         </div>
+        </>)}
 
         {isEditingMode && customItinerary.days.length > 0 && !searchQuery.trim() && (
           <RouteEditor
@@ -1819,11 +1831,13 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
         )}
 
         {customItinerary.days.length === 0 ? (
-          <section className="max-w-xl mx-auto editorial-card p-5 sm:p-7" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+          <section id={PLAN_FORM_ID} className="max-w-xl mx-auto editorial-card p-5 sm:p-7 scroll-mt-24" style={{ backgroundColor: 'var(--bg-elevated)' }}>
             <span className="eyebrow">Plan your days</span>
-            <h3 className="font-display text-3xl md:text-4xl mt-3" style={{ color: 'var(--ink)' }}>Where are you going first?</h3>
+            <h3 className="font-display text-3xl md:text-4xl mt-3" style={{ color: 'var(--ink)' }}>
+              {tripCountries.length === 1 ? `Where in ${countryInSentence(tripCountries[0])} are you going?` : 'Where are you going?'}
+            </h3>
             <p className="mt-2 mb-6 text-sm leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-              List your stops in order and how many days in each. You get a day for each date, ready to fill in. You can change places, move days or add more later.
+              Add each place you’ll stay, in order, and how many days there. You get a day for each, ready to fill in, and can change it all later.
             </p>
             <DayPlanner
               mode="start"

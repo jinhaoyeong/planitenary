@@ -1,4 +1,5 @@
 import type { Activity, DayPlan, Itinerary } from '../data';
+import { isCountryName } from './countries';
 
 /**
  * Days keep their date as the text people typed ("Apr 23"), with no year.
@@ -199,6 +200,27 @@ export interface PlannedStop {
 }
 
 export const MAX_PLANNED_DAYS = 60;
+
+/**
+ * Several places typed into one box, as separate stops: "Osaka, Kyoto",
+ * "Osaka → Kyoto → Osaka" or "Osaka and Nara". A country named after a city
+ * ("Kyoto, Japan") is dropped, since the trip already knows its country, and
+ * a country's own name ("Trinidad and Tobago") stays whole.
+ */
+export function splitPlaces(text: string): string[] {
+  const whole = text.trim();
+  if (!whole) return [];
+  if (isCountryName(whole)) return [whole];
+  const parts = whole
+    .split(/\s*(?:[,;→\n]|->|=>)\s*|\s+(?:and|then|&)\s+/i)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const places = parts.length > 1 && parts.some((part) => !isCountryName(part))
+    ? parts.filter((part) => !isCountryName(part))
+    : parts;
+  // The same place twice in a row is one stay.
+  return places.filter((place, index) => index === 0 || place.toLowerCase() !== places[index - 1].toLowerCase());
+}
 
 /**
  * New days for a list of stops, numbered after the trip's last day and dated

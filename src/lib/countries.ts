@@ -268,6 +268,77 @@ export const countryName = (code: string) => findCountry(code)?.name ?? code;
 
 export const currencyOfCountry = (code: string) => findCountry(code)?.currency ?? 'USD';
 
+/** Countries whose names take "the" in a sentence, besides the Uniteds, Republics and Islands. */
+const NAMED_WITH_THE = new Set(['NL', 'PH', 'BS', 'MV', 'GM', 'SC', 'KM', 'VA']);
+
+/** The country's name as it reads after "in": "Japan", "the United Kingdom", "the Philippines". */
+export const countryInSentence = (code: string) => {
+  const name = countryName(code);
+  return NAMED_WITH_THE.has(code.toUpperCase()) || /^United |Republic|Islands$/.test(name) ? `the ${name}` : name;
+};
+
+/** Other names people type for a country, in the plain form `plainText` gives. */
+const ALSO_CALLED: Readonly<Record<string, readonly string[]>> = {
+  US: ['usa', 'america', 'united states of america'],
+  GB: ['uk', 'britain', 'great britain', 'england', 'scotland', 'wales', 'northern ireland'],
+  KR: ['korea'],
+  AE: ['uae', 'emirates', 'dubai', 'abu dhabi'],
+  NL: ['holland'],
+  CZ: ['czech republic'],
+  TR: ['turkey'],
+  CI: ['ivory coast'],
+  CD: ['democratic republic of the congo', 'drc'],
+  MO: ['macau'],
+  VN: ['viet nam'],
+  MM: ['burma'],
+  SZ: ['swaziland'],
+  MK: ['macedonia'],
+  CV: ['cape verde'],
+  TL: ['east timor'],
+  VA: ['vatican', 'holy see'],
+  CN: ['mainland china', 'prc'],
+};
+
+/** Text for matching: no accents or punctuation, lower case ("Côte d'Ivoire" → "cote d ivoire"). */
+export const plainText = (text: string) =>
+  text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+const SEARCHABLE = COUNTRIES.map((country) => ({
+  country,
+  name: plainText(country.name),
+  also: ALSO_CALLED[country.code] ?? [],
+}));
+
+/**
+ * Countries matching what someone typed, best first: the country it names
+ * exactly ("uk"), names that start with it, the name people mean by a short
+ * one ("kor" → South Korea), names with a word that starts with it, its code
+ * or currency, then names that merely contain it. Everything when nothing is
+ * typed.
+ */
+export function searchCountries(query: string): readonly Country[] {
+  const typed = plainText(query);
+  if (!typed) return COUNTRIES;
+  const scored: { country: Country; score: number }[] = [];
+  SEARCHABLE.forEach(({ country, name, also }) => {
+    let score: number | null = null;
+    if (name === typed || also.includes(typed)) score = 0;
+    else if (name.startsWith(typed)) score = 1;
+    else if (also.some((other) => other.startsWith(typed))) score = 2;
+    else if (name.split(' ').some((word) => word.startsWith(typed))) score = 3;
+    else if (typed === country.code.toLowerCase() || typed === country.currency.toLowerCase()) score = 4;
+    else if (name.includes(typed) || also.some((other) => other.includes(typed))) score = 5;
+    if (score !== null) scored.push({ country, score });
+  });
+  return scored.sort((a, b) => a.score - b.score).map(({ country }) => country);
+}
+
+/** Whether some text is a country's name, like the "Japan" in "Kyoto, Japan". */
+export const isCountryName = (text: string) => {
+  const typed = plainText(text);
+  return Boolean(typed) && SEARCHABLE.some(({ name, also }) => name === typed || also.includes(typed));
+};
+
 /** The country's flag emoji, built from its two letters (🇲🇾 for MY). */
 export const countryFlag = (code: string) =>
   /^[A-Za-z]{2}$/.test(code)
