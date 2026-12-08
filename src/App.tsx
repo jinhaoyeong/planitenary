@@ -1174,14 +1174,14 @@ function App() {
       </header>
 
       {/* Hero — split editorial layout */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-10 md:pt-20 pb-8 md:pb-16">
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-8 md:pt-12 pb-6 md:pb-8">
         {isHomeHeroEditing && (
           <div className="flex justify-end gap-2 mb-5">
             <button type="button" onClick={() => setIsHomeHeroEditing(false)} className="pill-btn pill-ghost">Cancel</button>
             <button type="button" onClick={saveHomeHero} className="pill-btn pill-primary"><Save className="w-4 h-4" /> Save banner</button>
           </div>
         )}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 md:gap-12 items-center">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-9 md:gap-12 items-center">
           {/* Left copy */}
           <div className="md:col-span-7">
             <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}>
@@ -1197,7 +1197,7 @@ function App() {
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-5 font-display text-5xl sm:text-6xl md:text-7xl lg:text-[5.25rem] leading-[1.02] tracking-tight"
+              className="mt-4 font-display text-5xl sm:text-6xl md:text-7xl lg:text-[5.25rem] leading-[1.02] tracking-tight"
               style={{ color: 'var(--ink)' }}
             >
               <span
@@ -1215,7 +1215,7 @@ function App() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.2, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-6 max-w-xl text-base md:text-lg leading-relaxed"
+              className="mt-4 md:mt-5 max-w-xl text-base md:text-lg leading-relaxed"
               style={{ color: 'var(--ink-muted)' }}
             >
               <span
@@ -1230,7 +1230,7 @@ function App() {
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.3, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-8 flex flex-wrap items-center gap-3"
+              className="mt-6 md:mt-7 flex flex-wrap items-center gap-3"
             >
               <button onClick={() => handleTabChange(displayItinerary.primaryButtonTab || 'itinerary')} className="pill-btn pill-primary">
                 <span
@@ -1282,7 +1282,7 @@ function App() {
                     <img
                       src={cover.src}
                       alt={cover.alt}
-                      className="w-full h-[280px] md:h-[420px] object-cover"
+                      className="w-full h-[260px] md:h-[380px] object-cover"
                     />
                     {cover.credit && (
                       <a
@@ -1297,7 +1297,7 @@ function App() {
                     )}
                   </>
                 ) : (
-                  <div className="w-full h-[280px] md:h-[420px] flex items-center justify-center text-center px-8" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink-muted)' }}>
+                  <div className="w-full h-[260px] md:h-[380px] flex items-center justify-center text-center px-8" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink-muted)' }}>
                     <span
                       className={`font-display-italic text-4xl cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                       contentEditable={isHomeHeroEditing}
@@ -1371,7 +1371,7 @@ function App() {
       )}
 
       {/* Main Content Area */}
-      <main id="main-content" className="max-w-7xl mx-auto px-4 md:px-10 pt-8 md:pt-14 pb-24 md:pb-20 relative z-10">
+      <main id="main-content" className="max-w-7xl mx-auto px-4 md:px-10 pt-5 md:pt-8 pb-24 md:pb-20 relative z-10">
         
         {/* Tab Content Wrapper with Glass Effect for overlapping sections */}
         <AnimatePresence mode="wait">

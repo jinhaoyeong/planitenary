@@ -1664,7 +1664,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
   // Overview Mode (Default)
   if (selectedDay === null) {
     return (
-      <div className="space-y-10 animate-in fade-in slide-in-from-bottom-4 duration-500">
+      <div className="space-y-6 md:space-y-8 animate-in fade-in slide-in-from-bottom-4 duration-500">
         <TodayCard
           itinerary={customItinerary}
           countryOf={countryOf}
@@ -1687,7 +1687,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           />
         </div>
 
-        <div className="text-center space-y-3">
+        <div className="text-center space-y-2">
           {isEditingMode && isTitleEditing ? (
             <div className="flex items-center justify-center gap-2">
               <input
@@ -1781,7 +1781,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             </div>
           )}
           
-          <div className="flex flex-wrap justify-center gap-2 sm:gap-4 mt-4">
+          <div className="flex flex-wrap justify-center gap-2 sm:gap-3 pt-2">
             <button
               onClick={() => {
                 const nextEditingMode = !isEditingMode;
@@ -1792,12 +1792,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 }
                 setIsEditingMode(nextEditingMode);
               }}
-              className={clsx(
-                "w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-3xl text-sm font-medium transition-all",
-                isEditingMode 
-                  ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30" 
-                  : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:border-rose-200 dark:hover:border-rose-500/50"
-              )}
+              className={clsx('pill-btn pill-sm', isEditingMode ? 'pill-primary' : 'pill-soft')}
             >
               {isEditingMode ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
               {isEditingMode ? 'Done' : 'Edit plan'}
@@ -1806,7 +1801,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             {isEditingMode && (
               <button
                 onClick={resetToDefault}
-                className="w-full sm:w-auto flex items-center justify-center gap-2 px-4 py-2 rounded-3xl text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 hover:bg-red-50 dark:hover:bg-red-900/30 hover:text-red-500 transition-all"
+                className="pill-btn pill-sm pill-soft"
               >
                 <RefreshCw className="w-4 h-4" />
                 Reset
@@ -2172,7 +2167,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
         <div className="flex items-center justify-between gap-2">
           <button
             onClick={() => setSelectedDay(null)}
-            className="inline-flex items-center gap-1 -ml-2 px-2 py-2 rounded-full text-sm font-semibold"
+            className="inline-flex items-center gap-1 -ml-2 px-2 py-2 rounded-full font-display text-[0.95rem]"
             style={{ color: 'var(--ink-muted)' }}
           >
             <ChevronLeft className="w-4 h-4" /> All days
@@ -2181,10 +2176,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             <button
               onClick={() => setIsEditingMode(!isEditingMode)}
               aria-pressed={isEditingMode}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-semibold border transition-colors"
-              style={isEditingMode
-                ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-ink)' }
-                : { backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--ink)' }}
+              className={clsx('pill-btn pill-sm', isEditingMode ? 'pill-primary' : 'pill-soft')}
             >
               {isEditingMode ? <Check className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
               {isEditingMode ? 'Done' : 'Edit day'}
@@ -2192,8 +2184,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             <button
               onClick={() => setGalleryDay(selectedDay)}
               aria-label={dayPhotoCount ? `Photos, ${dayPhotoCount}` : 'Photos'}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-sm font-semibold border"
-              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)', color: 'var(--ink)' }}
+              className="pill-btn pill-sm pill-soft"
             >
               <ImageIcon className="w-4 h-4" />
               <span className="hidden sm:inline">Photos</span>
@@ -2230,11 +2221,11 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           {...swipeHandlers}
         >
           <div
-            className="p-5 md:p-8 rounded-3xl border"
-            style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)' }}
+            className="p-5 md:p-8 rounded-3xl flex items-start justify-between gap-4"
+            style={{ backgroundColor: 'var(--bg-elevated)', border: '1.5px solid var(--border)', boxShadow: 'var(--shadow-lift)' }}
           >
-            <div>
-              <div className="text-[11px] md:text-xs font-bold uppercase tracking-widest mb-1.5 md:mb-2" style={{ color: 'var(--accent)' }}>
+            <div className="min-w-0">
+              <div className="font-display text-xs md:text-sm uppercase tracking-[0.14em] mb-1.5 md:mb-2" style={{ color: 'var(--accent)' }}>
                 {currentDay.day === todayDayNumber ? 'Today · ' : ''}Day {currentDay.day}
                 {dayDates.get(currentDay.day) ? ` · ${longDayDate(dayDates.get(currentDay.day)!)}` : currentDay.date ? ` · ${currentDay.date}` : ''}
               </div>
@@ -2259,9 +2250,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               ) : (
                 <h2 
                   className={clsx(
-                    "text-2xl md:text-3xl font-extrabold text-slate-900 dark:text-white mb-2 md:mb-3 tracking-tight flex items-center gap-3",
+                    "font-display text-[1.75rem] md:text-4xl leading-tight mb-2 md:mb-3 flex items-center gap-3",
                     isEditingMode && "cursor-pointer hover:text-[var(--accent)] transition-colors"
                   )}
+                  style={{ color: 'var(--ink)' }}
                   onClick={() => {
                     if (isEditingMode) {
                       setEditedTitle(currentDay.title);
@@ -2292,6 +2284,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 )}
               </div>
             </div>
+            <span className="font-display text-5xl md:text-6xl leading-none shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true">
+              {String(currentDay.day).padStart(2, '0')}
+            </span>
           </div>
 
           {routeRealityChecks.length > 0 && (
