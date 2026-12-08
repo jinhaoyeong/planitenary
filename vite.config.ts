@@ -8,7 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png'],
       manifest: {
         name: 'Our Trips',
         short_name: 'Our Trips',
@@ -17,16 +17,24 @@ export default defineConfig({
         background_color: '#F5F6F8',
         display: 'standalone',
         start_url: '/',
+        // The map pin with a heart; the full-bleed one is for phones that
+        // cut icons into their own shape.
         icons: [
           {
-            src: 'apple-touch-icon.png',
+            src: 'icon-192.png',
             sizes: '192x192',
             type: 'image/png'
           },
           {
-            src: 'apple-touch-icon.png',
+            src: 'icon-512.png',
             sizes: '512x512',
             type: 'image/png'
+          },
+          {
+            src: 'icon-maskable-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable'
           }
         ]
       },
