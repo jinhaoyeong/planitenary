@@ -1,17 +1,21 @@
 import type { DayPlan } from '../data';
+import { tripPlaceList } from './dayRoute';
 
-/** Colours that tell places apart at a glance, in the order places first appear. */
-const PLACE_COLOURS = ['#2563EB', '#D97706', '#059669', '#DB2777', '#7C3AED', '#0891B2', '#DC2626', '#65A30D'];
+/**
+ * Colours that tell places apart at a glance, in the order places first appear:
+ * sea, sunset, palm, sky, hibiscus, lilac, amber, terracotta. Deep enough to
+ * read as text on white.
+ */
+const PLACE_COLOURS = ['#0E8F8B', '#E0562F', '#2F9A5B', '#2C86C9', '#C2416F', '#7E5BC9', '#C98A0C', '#B4582B'];
 
 /** A colour for each place on the trip, the same everywhere it shows. */
-export function placeColours(days: Pick<DayPlan, 'city'>[]): (city: string) => string {
-  const order: string[] = [];
-  days.forEach((day) => {
-    const key = day.city.trim().toLowerCase();
-    if (key && !order.includes(key)) order.push(key);
-  });
+export function placeColours(days: Pick<DayPlan, 'day' | 'city' | 'activities'>[]): (city: string) => string {
+  // Places stayed in keep their colours; places visited for the day come after.
+  const order = tripPlaceList(days).map((place) => place.toLowerCase());
   return (city: string) => {
     const index = order.indexOf(city.trim().toLowerCase());
-    return PLACE_COLOURS[(index < 0 ? 0 : index) % PLACE_COLOURS.length];
+    const colour = PLACE_COLOURS[(index < 0 ? 0 : index) % PLACE_COLOURS.length];
+    // Lifted towards the text colour at night (--place-lift), so it still reads on a dark page.
+    return `color-mix(in srgb, ${colour} calc(100% - var(--place-lift, 0%)), var(--ink))`;
   };
 }

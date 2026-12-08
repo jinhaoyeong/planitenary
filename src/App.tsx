@@ -207,6 +207,7 @@ const sanitizeActivity = (value: unknown, fallback: Activity): Activity => {
     description: typeof source.description === 'string' ? source.description : fallback.description,
     type,
     location: typeof source.location === 'string' ? source.location : undefined,
+    ...(typeof source.place === 'string' && source.place.trim() ? { place: source.place.trim() } : {}),
     cost: typeof source.cost === 'string' ? source.cost : undefined,
     rating,
     coordinates,
@@ -1065,9 +1066,12 @@ function App() {
                 <span className="hidden sm:inline">All trips</span>
               </button>
             )}
-            <span className="font-display text-xl sm:text-2xl md:text-3xl leading-none tracking-tight truncate" style={{ color: 'var(--ink)' }}>
-              {APP_NAME.split(' ').slice(0, -1).join(' ')}{' '}
-              <span style={{ color: 'var(--accent)' }}>{APP_NAME.split(' ').slice(-1)[0]}</span>
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <img src="/favicon.svg" alt="" aria-hidden="true" className="w-8 h-8 md:w-9 md:h-9 shrink-0 -rotate-6" />
+              <span className="font-display text-xl sm:text-2xl md:text-3xl leading-none tracking-tight truncate" style={{ color: 'var(--ink)' }}>
+                {APP_NAME.split(' ').slice(0, -1).join(' ')}{' '}
+                <span style={{ color: 'var(--accent)' }}>{APP_NAME.split(' ').slice(-1)[0]}</span>
+              </span>
             </span>
           </div>
 
@@ -1092,17 +1096,18 @@ function App() {
                   visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } }
                 }}
                 onClick={() => handleTabChange(tab.id as any)}
-                className="relative px-3 lg:px-4 py-2.5 text-sm font-semibold tracking-tight whitespace-nowrap transition-colors"
+                className="relative my-1.5 px-3 lg:px-4 py-2 font-display text-[0.95rem] tracking-tight whitespace-nowrap transition-colors"
                 style={{ color: activeTab === tab.id ? 'var(--ink)' : 'var(--ink-muted)' }}
               >
-                {tab.label}
                 {activeTab === tab.id && (
                   <motion.span
                     layoutId="nav-underline"
-                    className="absolute left-3 right-3 bottom-0 h-[3px] rounded-full"
-                    style={{ backgroundColor: 'var(--accent)' }}
+                    className="absolute inset-0 rounded-full"
+                    style={{ backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 0 -2px 0 color-mix(in srgb, var(--accent) 35%, transparent)' }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                   />
                 )}
+                <span className="relative">{tab.label}</span>
               </motion.button>
             ))}
           </motion.nav>
@@ -1257,11 +1262,21 @@ function App() {
             transition={{ delay: 0.1, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             className="md:col-span-5 relative"
           >
+            {/* The cover as a holiday snap: a print with a strip of tape on top. */}
             <div
-              className="editorial-card p-2.5 md:p-3"
+              className="editorial-card relative p-3 pb-2 md:p-3.5 md:pb-2.5 rotate-[1.2deg]"
               style={{ backgroundColor: 'var(--bg-elevated)' }}
             >
-              <div className="relative overflow-hidden rounded-2xl">
+              <span
+                aria-hidden="true"
+                className="absolute -top-3.5 left-1/2 z-10 w-28 h-7 -ml-14 -rotate-[4deg] rounded-[3px]"
+                style={{
+                  backgroundColor: 'color-mix(in srgb, var(--sun) 60%, transparent)',
+                  boxShadow: '0 1px 2px rgba(0,0,0,0.12)',
+                  backgroundImage: 'repeating-linear-gradient(90deg, transparent 0 6px, rgba(255,255,255,0.16) 6px 8px)',
+                }}
+              />
+              <div className="relative overflow-hidden rounded-lg">
                 {cover ? (
                   <>
                     <img
@@ -1284,7 +1299,7 @@ function App() {
                 ) : (
                   <div className="w-full h-[280px] md:h-[420px] flex items-center justify-center text-center px-8" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink-muted)' }}>
                     <span
-                      className={`font-display-italic text-3xl cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
+                      className={`font-display-italic text-4xl cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
                       contentEditable={isHomeHeroEditing}
                       suppressContentEditableWarning
                       onBlur={(event) => commitHeroText('coverHeadline', event.currentTarget.textContent || '')}
@@ -1300,8 +1315,8 @@ function App() {
                   onChange={changeCover}
                 />
               </div>
-              <div className="flex items-center justify-between px-2 pt-3 pb-1">
-                <span className="font-display-italic text-lg" style={{ color: 'var(--ink)' }}>
+              <div className="flex items-center justify-between gap-3 px-1.5 pt-2.5 pb-0.5">
+                <span className="font-display-italic text-2xl md:text-[1.7rem] leading-tight min-w-0" style={{ color: 'var(--ink)' }}>
                   <span
                     contentEditable={isHomeHeroEditing}
                     suppressContentEditableWarning
@@ -1310,7 +1325,7 @@ function App() {
                     title="Click to edit"
                   >{isHomeHeroEditing ? (displayItinerary.coverLabel || coverCaption) : coverCaption}</span>
                 </span>
-                <span className="text-xs font-semibold tracking-widest uppercase" style={{ color: 'var(--ink-muted)' }}>
+                <span className="font-display text-sm tracking-widest shrink-0" style={{ color: 'var(--ink-muted)' }}>
                   <span
                     contentEditable={isHomeHeroEditing}
                     suppressContentEditableWarning
@@ -1321,22 +1336,27 @@ function App() {
                 </span>
               </div>
             </div>
-            {/* Day count, on the photo */}
+            {/* Day count, a stamp on the corner of the photo */}
             <motion.div
-              initial={{ opacity: 0, y: -6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.4, duration: 0.4 }}
-              className="absolute top-5 left-5 md:top-6 md:left-6 inline-flex items-baseline gap-1.5 px-3 py-1.5 rounded-full shadow-md"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+              initial={{ opacity: 0, scale: 0.6, rotate: -30 }}
+              animate={{ opacity: 1, scale: 1, rotate: -10 }}
+              transition={{ delay: 0.45, type: 'spring', stiffness: 260, damping: 16 }}
+              className="absolute -top-4 -left-2 md:-top-6 md:-left-6 z-20 w-[4.75rem] h-[4.75rem] md:w-24 md:h-24 rounded-full flex flex-col items-center justify-center text-center"
+              style={{
+                backgroundColor: 'var(--sun)',
+                color: '#1F2A44',
+                border: '2.5px dashed rgba(31, 42, 68, 0.4)',
+                boxShadow: '0 0 0 4px var(--sun), 0 10px 22px -8px rgba(0,0,0,0.35)',
+              }}
             >
               <span
-                className={`text-base font-bold leading-none cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-black/10`}
+                className={`font-display text-[1.75rem] md:text-4xl leading-none cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-black/10`}
                 contentEditable={isHomeHeroEditing}
                 suppressContentEditableWarning
                 onBlur={(event) => commitHeroText('heroDayBadge', event.currentTarget.textContent || '')}
                 title={isHomeHeroEditing ? 'Click to edit' : undefined}
               >{displayItinerary.heroDayBadge || displayItinerary.days.length}</span>
-              <span className="text-xs font-semibold">days</span>
+              <span className="font-display text-[0.65rem] md:text-xs uppercase tracking-[0.18em] mt-0.5">days</span>
             </motion.div>
           </motion.div>
         </div>
@@ -1546,7 +1566,7 @@ function App() {
       <div className="md:hidden fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-50">
         <nav
           className="flex justify-between items-center p-2 rounded-full"
-          style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lift)' }}
+          style={{ backgroundColor: 'var(--bg-elevated)', border: '1.5px solid var(--border)', boxShadow: '0 4px 0 var(--border), var(--shadow-lift)' }}
         >
           {tabsMobileBottom.map(tab => {
             const active = activeTab === tab.id;

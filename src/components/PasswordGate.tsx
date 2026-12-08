@@ -607,7 +607,7 @@ function PasswordGate({ onUnlock, notice }: {
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: EASE_OUT_EXPO, delay: 0.15 }}
-          className="font-display-italic text-lg mb-1"
+          className="font-display-italic text-2xl mb-1"
           style={{ color: 'var(--ink-muted)' }}
         >
           {EDITION.appName}

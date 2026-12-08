@@ -14,6 +14,8 @@ import { DayPlanner } from './DayPlanner';
 import { RouteEditor } from './RouteEditor';
 import { DayStrip } from './DayStrip';
 import { placeColours } from '../lib/placeColours';
+import { dayBefore, dayPlaces, timeValue, tripPlaceList, withDayTrip, type DayTripPlan } from '../lib/dayRoute';
+import { DayTripDialog } from './DayTripDialog';
 import { packFor, type DestinationPack } from '../lib/destinationPacks';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
@@ -1123,6 +1125,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
   // Use the prop as the source of truth; parent handles persistence and Supabase sync
   const [customItinerary, setCustomItinerary] = useState<Itinerary>(initialItinerary);
   const [isAddingDays, setIsAddingDays] = useState(false);
+  const [isPlanningDayTrip, setIsPlanningDayTrip] = useState(false);
   const costSign = useMemo(
     () => tripCostSign(initialItinerary),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1248,7 +1251,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
       description: newActivity.description || 'Added manually',
       location: newActivity.location || '',
       cost: newActivity.cost || '',
-      coordinates: newActivity.coordinates // Include coordinates if available
+      coordinates: newActivity.coordinates, // Include coordinates if available
+      ...(newActivity.place ? { place: newActivity.place } : {}),
     };
 
     const updatedDays = customItinerary.days.map(day => {
@@ -1333,6 +1337,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
       day.city.toLowerCase().includes(lowerQuery) ||
       day.activities.some(act => 
         act.name.toLowerCase().includes(lowerQuery) || 
+        act.place?.toLowerCase().includes(lowerQuery) ||
         act.description.toLowerCase().includes(lowerQuery)
       )
     );
@@ -1435,6 +1440,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
   const dayLocalMap = packFor(currentDayCountry).localMap;
   /** Bare plan costs are read in the money of the day's country. */
   const dayCostSign = (cost: string) => costSign(cost, currencyOfCountry(currentDayCountry));
+  /** Where the open day goes: Osaka → Nara → Osaka on a day trip. */
+  const currentPlaces = currentDay ? dayPlaces(currentDay, dayBefore(customItinerary.days, currentDay)) : null;
 
   // Where today falls in the trip, refreshed every minute for the Today card.
   const now = useMinuteClock();
@@ -1573,8 +1580,41 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   const lastDay = customItinerary.days[customItinerary.days.length - 1];
   /** Every place on the trip, in the order it's first reached. */
-  const tripPlaceNames = Array.from(new Set([...customItinerary.days.map((day) => day.city.trim()), ...customItinerary.cities].filter(Boolean)));
+  const tripPlaceNames = Array.from(new Set([...tripPlaceList(customItinerary.days), ...customItinerary.cities].filter(Boolean)));
   const colourOfPlace = placeColours(customItinerary.days);
+
+  /** Out for the day from the open day's place, with plans to go and come back. */
+  const handleAddDayTrip = (plan: DayTripPlan) => {
+    if (!currentDay) return;
+    const before = dayBefore(customItinerary.days, currentDay);
+    hapticSuccess();
+    saveDays(customItinerary.days.map((day) => (day.day === currentDay.day ? withDayTrip(day, before, plan) : day)));
+    setIsPlanningDayTrip(false);
+  };
+
+  /** How many of the open day's plans fall between two times. */
+  const plansBetween = (from: string, to: string) =>
+    (currentDay?.activities ?? []).filter((activity) => {
+      const at = timeValue(activity.time);
+      return at > timeValue(from) && at < timeValue(to);
+    }).length;
+
+  /** The day the add-a-plan form is for, with the places it goes. */
+  const modalDay = customItinerary.days.find((day) => day.day === dayForModal) ?? null;
+  const modalPlaces = modalDay ? dayPlaces(modalDay, dayBefore(customItinerary.days, modalDay)) : null;
+  const modalChoices = modalPlaces
+    ? modalPlaces.route.filter((place, index, all) => all.findIndex((other) => other.toLowerCase() === place.toLowerCase()) === index)
+    : [];
+  /** Where a new plan at the chosen time would be, going by the day's other plans. */
+  const modalInferredPlace = modalDay
+    ? dayPlaces(
+        { city: modalDay.city, activities: [...modalDay.activities, { time: newActivity.time || '09:00', name: '', description: '', type: 'other' }] },
+        dayBefore(customItinerary.days, modalDay),
+      ).placeOf[modalDay.activities.length]
+    : '';
+  /** A searched place's address names one of the day's day-trip places: it's there. */
+  const placeFromAddress = (address: string) =>
+    modalPlaces?.visits.find((place) => address.toLowerCase().includes(place.toLowerCase()));
 
   /**
    * Takes a day's plan out. The plans after it move one date earlier and the
@@ -1914,12 +1954,18 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                             {day.title}
                           </h3>
                           {(() => {
-                            const position = customItinerary.days.findIndex((entry) => entry.day === day.day);
-                            const before = position > 0 ? customItinerary.days[position - 1] : null;
-                            if (!before || before.city.trim().toLowerCase() === day.city.trim().toLowerCase()) return null;
+                            const { route, isDayTrip } = dayPlaces(day, dayBefore(customItinerary.days, day));
+                            if (route.length < 2) return null;
                             return (
-                              <p className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
-                                <Train className="w-3.5 h-3.5" /> {before.city} <ArrowRight className="w-3 h-3" /> {day.city}
+                              <p className="mb-2 flex flex-wrap items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
+                                <Train className="w-3.5 h-3.5 shrink-0" />
+                                {isDayTrip && <span className="px-1.5 py-0.5 rounded-full" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>Day trip</span>}
+                                {route.map((place, step) => (
+                                  <span key={`${place}-${step}`} className="inline-flex items-center gap-1.5">
+                                    {step > 0 && <ArrowRight className="w-3 h-3" />}
+                                    {place}
+                                  </span>
+                                ))}
                               </p>
                             );
                           })()}
@@ -2230,7 +2276,17 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
                 <MapPin className="w-4 h-4 shrink-0" style={{ color: colourOfPlace(currentDay.city) }} />
-                {currentDay.city}
+                {currentPlaces && currentPlaces.route.length > 1
+                  ? currentPlaces.route.map((place, step) => (
+                      <span key={`${place}-${step}`} className="inline-flex items-center gap-1.5">
+                        {step > 0 && <ArrowRight className="w-3.5 h-3.5" aria-label="then" />}
+                        {place}
+                      </span>
+                    ))
+                  : currentDay.city}
+                {currentPlaces?.isDayTrip && (
+                  <span className="px-2 py-0.5 rounded-full text-xs font-bold" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}>Day trip</span>
+                )}
                 {isMultiCountry && (
                   <span>· {countryFlag(currentDayCountry)} {countryName(currentDayCountry)}</span>
                 )}
@@ -2296,6 +2352,17 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 key={`${activity.name}-${activity.time}-${originalIndex}`}
                 className="relative group/edit"
               >
+                {currentPlaces && currentPlaces.route.length > 1 && (() => {
+                  const here = currentPlaces.placeOf[originalIndex];
+                  const previous = idx > 0 ? currentPlaces.placeOf[sortedCurrentActivities[idx - 1].originalIndex] : null;
+                  if (previous !== null && previous.toLowerCase() === here.toLowerCase()) return null;
+                  return (
+                    <div className="mb-2 mt-1 flex items-center gap-2 text-xs font-bold uppercase tracking-wider" style={{ color: colourOfPlace(here) }}>
+                      <MapPin className="w-3.5 h-3.5" /> {here}
+                      <span className="flex-1 h-px" style={{ backgroundColor: 'var(--border)' }} aria-hidden />
+                    </div>
+                  );
+                })()}
                 {(originalIndex === todayStops.current || originalIndex === todayStops.next) && (
                   <div className="mb-1.5 ml-1 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
                     <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)' }} />
@@ -2323,22 +2390,43 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             ))}
 
             {isEditingMode && (
-              <button
-                onClick={() => handleAddActivity(currentDay.day)}
-                className="w-full py-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl flex items-center justify-center gap-2 text-slate-400 dark:text-slate-500 hover:border-rose-300 hover:text-rose-500 transition-all"
-              >
-                <Plus className="w-5 h-5" />
-                Add Activity
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  onClick={() => handleAddActivity(currentDay.day)}
+                  className="w-full py-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl flex items-center justify-center gap-2 text-slate-400 dark:text-slate-500 hover:border-rose-300 hover:text-rose-500 transition-all"
+                >
+                  <Plus className="w-5 h-5" />
+                  Add Activity
+                </button>
+                <button
+                  onClick={() => setIsPlanningDayTrip(true)}
+                  className="w-full py-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl flex items-center justify-center gap-2 text-slate-400 dark:text-slate-500 hover:border-rose-300 hover:text-rose-500 transition-all"
+                >
+                  <Train className="w-5 h-5" />
+                  Day trip from {currentPlaces?.start || currentDay.city}
+                </button>
+              </div>
             )}
           </div>
         </motion.div>
       </AnimatePresence>
 
-      {/* Add Activity Modal */}
-      <AnimatePresence>
+      {currentDay && currentPlaces && (
+        <DayTripDialog
+          open={isPlanningDayTrip}
+          from={currentPlaces.start}
+          endsIn={currentPlaces.end}
+          suggestions={tripPlaceNames.filter((place) => place.toLowerCase() !== currentPlaces.start.toLowerCase())}
+          plansBetween={plansBetween}
+          onConfirm={handleAddDayTrip}
+          onClose={() => setIsPlanningDayTrip(false)}
+        />
+      )}
+
+      {/* Add Activity Modal, on top of the page (and the phone tab bar) */}
+      {createPortal(<AnimatePresence>
         {showAddModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -2393,7 +2481,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                               ...prev,
                               name: place.display_name.split(',')[0],
                               location: place.display_name.split(',').slice(1, 3).join(','),
-                              coordinates: [parseFloat(place.lat), parseFloat(place.lon)]
+                              coordinates: [parseFloat(place.lat), parseFloat(place.lon)],
+                              place: placeFromAddress(place.display_name) ?? prev.place
                             }));
                             setSearchResults([]);
                             setSearchQuery('');
@@ -2418,7 +2507,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                                 ...prev,
                                 name: place.display_name.split(',')[0],
                                 location: place.display_name.split(',').slice(1, 3).join(','),
-                                coordinates: [parseFloat(place.lat), parseFloat(place.lon)]
+                                coordinates: [parseFloat(place.lat), parseFloat(place.lon)],
+                                place: placeFromAddress(place.display_name) ?? prev.place
                               }));
                               setSearchResults([]);
                               setSearchQuery('');
@@ -2433,6 +2523,35 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                   </div>
                 )}
               </div>
+
+              {modalChoices.length > 1 && (
+                <div className="mb-4 space-y-2">
+                  <div className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>Where</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {modalChoices.map((place) => {
+                      const chosen = (newActivity.place || modalInferredPlace).toLowerCase() === place.toLowerCase();
+                      return (
+                        <button
+                          key={place}
+                          type="button"
+                          aria-pressed={chosen}
+                          onClick={() => setNewActivity((prev) => ({
+                            ...prev,
+                            // The place its time already puts it in needs no saying.
+                            place: place.toLowerCase() === modalInferredPlace.toLowerCase() ? undefined : place,
+                          }))}
+                          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold border transition-colors"
+                          style={chosen
+                            ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', borderColor: 'var(--accent)' }
+                            : { borderColor: 'var(--border)', color: 'var(--ink)' }}
+                        >
+                          <MapPin className="w-3.5 h-3.5" /> {place}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Form Fields */}
               <div className="space-y-4">
@@ -2554,7 +2673,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
 
       {/* Photo Gallery Modal */}
       <PhotoGallery

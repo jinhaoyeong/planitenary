@@ -7,6 +7,12 @@ export interface Activity {
   type: ActivityType;
   location?: string;
   /**
+   * The town this plan is in, when the day goes somewhere other than where it
+   * is based: "Nara" on a day trip from Osaka. From this plan on, the day is
+   * there until a later plan names another place (see lib/dayRoute).
+   */
+  place?: string;
+  /**
    * Free-text estimate such as "150 RMB" or "Metro: 6". Written in the money
    * of the country being visited unless the text names another currency.
    */

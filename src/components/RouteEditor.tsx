@@ -3,6 +3,7 @@ import { ArrowRight, Check } from 'lucide-react';
 import type { DayPlan } from '../data';
 import { longDayDate, routeOf } from '../lib/tripCalendar';
 import { placeColours } from '../lib/placeColours';
+import { dayBefore, dayPlaces } from '../lib/dayRoute';
 
 const NEW_PLACE = '__new-place__';
 
@@ -25,9 +26,19 @@ export function RouteEditor({ days, dates, places, editing, onSetPlace, onOpenDa
   const [typed, setTyped] = useState('');
   const colourOf = placeColours(days);
   const legs = routeOf(days);
+  /** Places each stretch goes to for the day: Nara from Osaka. */
+  const dayTripsOf = (start: number, count: number) => {
+    const places: string[] = [];
+    days.slice(start, start + count).forEach((day) => {
+      dayPlaces(day, dayBefore(days, day)).visits.forEach((place) => {
+        if (!places.some((seen) => seen.toLowerCase() === place.toLowerCase())) places.push(place);
+      });
+    });
+    return places;
+  };
 
   if (!editing) {
-    if (legs.length < 2) return null;
+    if (legs.length < 2 && dayTripsOf(0, days.length).length === 0) return null;
     return (
       <nav aria-label="Route" className="max-w-4xl mx-auto">
         <ol className="flex flex-wrap items-center justify-center gap-x-1.5 gap-y-2">
@@ -44,6 +55,11 @@ export function RouteEditor({ days, dates, places, editing, onSetPlace, onOpenDa
                 <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colourOf(leg.city) }} aria-hidden />
                 {leg.city || 'No place yet'}
                 <span style={{ color: 'var(--ink-muted)' }}>{leg.count} {leg.count === 1 ? 'day' : 'days'}</span>
+                {dayTripsOf(leg.start, leg.count).map((place) => (
+                  <span key={place} className="inline-flex items-center gap-1" style={{ color: colourOf(place) }} title={`Day trip to ${place}`}>
+                    + {place}
+                  </span>
+                ))}
               </button>
             </li>
           ))}

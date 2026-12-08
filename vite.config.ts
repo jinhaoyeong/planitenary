@@ -13,8 +13,8 @@ export default defineConfig({
         name: 'Our Trips',
         short_name: 'Our Trips',
         description: 'Trip plans, maps, budget and photos',
-        theme_color: '#2563EB',
-        background_color: '#F5F6F8',
+        theme_color: '#D9432A',
+        background_color: '#FFF7EC',
         display: 'standalone',
         start_url: '/',
         // The map pin with a heart; the full-bleed one is for phones that

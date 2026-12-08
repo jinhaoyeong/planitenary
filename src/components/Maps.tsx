@@ -13,6 +13,7 @@ import { useDayCountries } from '../hooks/useDayCountries';
 import icon from 'leaflet/dist/images/marker-icon.png';
 import iconShadow from 'leaflet/dist/images/marker-shadow.png';
 import { PageHeader } from './ui/PageHeader';
+import { dayPlaces } from '../lib/dayRoute';
 
 let DefaultIcon = L.icon({
     iconUrl: icon,
@@ -397,14 +398,17 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
   const allLocations = useMemo(() => {
     const locations: LocationItem[] = [];
     itinerary.days.forEach((day, dayIndex) => {
+      // A day trip's stops are filed under the place they're in: Nara, not Osaka.
+      const { placeOf } = dayPlaces(day, dayIndex > 0 ? itinerary.days[dayIndex - 1] : null);
       day.activities.forEach((activity, activityIndex) => {
         if (activity.location || activity.type !== 'travel') {
+           const city = placeOf[activityIndex] || day.city;
            locations.push({
              activity,
              day: day.day,
-             city: day.city,
+             city,
              date: day.date,
-             coords: getCoordinates(day.city, activity),
+             coords: getCoordinates(city, activity),
              dayIndex,
              activityIndex
            });

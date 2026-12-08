@@ -3,28 +3,28 @@
 @variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* A neutral travel palette: cool grey paper, near-black ink, travel blue. */
-  --color-cream: #F5F6F8;
+  /* A holiday palette: warm sand, sea-navy ink, sunset coral. */
+  --color-cream: #FFF7EC;
   --color-cream-elevated: #FFFFFF;
-  --color-ink: #12151A;
-  --color-ink-muted: #5B6270;
-  --color-accent: #2563EB;
-  --color-accent-soft: #E7EFFD;
-  --color-border-cream: #E2E5EA;
+  --color-ink: #1F2A44;
+  --color-ink-muted: #66708A;
+  --color-accent: #D9432A;
+  --color-accent-soft: #FCE6D4;
+  --color-border-cream: #F1DFC8;
 
-  --color-cream-dark: #0E1013;
-  --color-cream-elevated-dark: #171A1F;
-  --color-ink-dark: #F2F4F7;
-  --color-ink-muted-dark: #9AA3AF;
-  --color-accent-dark: #6EA8FE;
-  --color-accent-soft-dark: #16233A;
-  --color-border-dark: #262A31;
+  --color-cream-dark: #131A2E;
+  --color-cream-elevated-dark: #1C2541;
+  --color-ink-dark: #FFF3E3;
+  --color-ink-muted-dark: #A7B0C8;
+  --color-accent-dark: #FF8566;
+  --color-accent-soft-dark: #3B2A2C;
+  --color-border-dark: #2C3658;
 
   /* Legacy aliases so existing code still compiles with new palette */
-  --color-primary: #2563EB;
-  --color-secondary: #12151A;
+  --color-primary: #D9432A;
+  --color-secondary: #1F2A44;
 
-  --font-sans: 'Instrument Sans', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Nunito', system-ui, sans-serif;
 
   /* Rose and pink were the old brand colour and are used all over the app;
      they now follow the accent, so every screen takes the current theme. */
@@ -54,30 +54,48 @@
 
 /* Runtime theme variables (remapped to dark in .dark scope) */
 :root {
-  --bg: #F5F6F8;
+  --bg: #FFF7EC;
   --bg-elevated: #FFFFFF;
-  --ink: #12151A;
-  --ink-muted: #5B6270;
-  --accent: #2563EB;
-  --accent-soft: #E7EFFD;
+  --ink: #1F2A44;
+  --ink-muted: #66708A;
+  --accent: #D9432A;
+  /* A warm apricot wash rather than a pink one. */
+  --accent-soft: #FCE6D4;
   /* Text and icons drawn on the accent colour. */
   --accent-ink: #FFFFFF;
-  --border: #E2E5EA;
+  --border: #F1DFC8;
   --warn: #B45309;
-  --shadow-lift: 0 1px 2px rgba(18,21,26,0.05), 0 8px 24px -12px rgba(18,21,26,0.14);
+  /* Holiday colours for the little touches: the stamp, the tape, the ribbon. */
+  --sun: #F7B538;
+  --sea: #129C98;
+  --sky: #5BBDEB;
+  --palm: #3DA56A;
+  --ribbon: #1F2A44;
+  --ribbon-ink: #FFF7EC;
+  --ribbon-dot: #F7B538;
+  --shadow-lift: 0 2px 0 rgba(146, 104, 60, 0.08), 0 14px 30px -18px rgba(120, 72, 30, 0.35);
 }
 
 .dark {
-  --bg: #0E1013;
-  --bg-elevated: #171A1F;
-  --ink: #F2F4F7;
-  --ink-muted: #9AA3AF;
-  --accent: #6EA8FE;
-  --accent-soft: #16233A;
-  --accent-ink: #0B1220;
-  --border: #262A31;
+  --bg: #131A2E;
+  --bg-elevated: #1C2541;
+  --ink: #FFF3E3;
+  --ink-muted: #A7B0C8;
+  --accent: #FF8566;
+  --accent-soft: #3B2A2C;
+  --accent-ink: #1A1020;
+  --border: #2C3658;
   --warn: #F5A524;
-  --shadow-lift: 0 1px 2px rgba(0,0,0,0.3), 0 12px 32px -16px rgba(0,0,0,0.6);
+  --sun: #F9BE4E;
+  --sea: #3FD0C9;
+  --sky: #7CCBF0;
+  --palm: #5CC98A;
+  --ribbon: #FF8566;
+  --ribbon-ink: #1A1020;
+  --ribbon-dot: #1A1020;
+  /* How far place colours move towards the text colour, to stay readable. */
+  --place-lift: 30%;
+  --shadow-lift: 0 2px 0 rgba(0,0,0,0.25), 0 16px 34px -18px rgba(0,0,0,0.7);
 }
 
 html {
@@ -86,19 +104,36 @@ html {
   transition: --accent 0.6s ease, --accent-soft 0.6s ease;
 }
 
-@property --accent { syntax: '<color>'; inherits: true; initial-value: #2563EB; }
-@property --accent-soft { syntax: '<color>'; inherits: true; initial-value: #E7EFFD; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #D9432A; }
+@property --accent-soft { syntax: '<color>'; inherits: true; initial-value: #FCE6D4; }
 
 @media (prefers-reduced-motion: reduce) {
   html { transition: none; }
 }
 
 body {
-  background-color: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
   overscroll-behavior-y: none;
   -webkit-font-smoothing: antialiased;
+}
+
+/* A warm glow of sun and sea behind every page. The page colour itself is on
+   <html>, so this sits between the two. */
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(42rem 30rem at 100% -6%, color-mix(in srgb, var(--sun) 24%, transparent), transparent 70%),
+    radial-gradient(36rem 28rem at -8% 108%, color-mix(in srgb, var(--sea) 14%, transparent), transparent 70%);
+}
+.dark body::before {
+  background:
+    radial-gradient(42rem 30rem at 100% -6%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+    radial-gradient(36rem 28rem at -8% 108%, color-mix(in srgb, var(--sea) 12%, transparent), transparent 70%);
 }
 
 #root {
@@ -106,19 +141,20 @@ body {
 }
 
 /* ---------- Display helpers ---------- *
- * Headings in the same sans as the text, heavier and tighter. The "italic"
- * helper marks emphasised words; they keep the accent colour they are given.
+ * Headings in a round, friendly face. The "italic" helper marks emphasised
+ * words: they are written by hand, like a note on a postcard, and keep the
+ * accent colour they are given.
  * ------------------------------------------------------------------ */
 .font-display {
-  font-family: var(--font-sans);
+  font-family: 'Fredoka', var(--font-sans);
   font-weight: 600;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.01em;
 }
 .font-display-italic {
-  font-family: var(--font-sans);
+  font-family: 'Caveat', cursive;
   font-style: normal;
-  font-weight: 600;
-  letter-spacing: -0.03em;
+  font-weight: 700;
+  letter-spacing: 0;
 }
 
 /* ---------- Semantic cascade: remap legacy Tailwind classes ---------- *
@@ -172,7 +208,7 @@ body {
 .dark .dark\:border-slate-700,
 .dark .dark\:border-slate-800 { border-color: var(--border) !important; }
 
-/* Rose → Accent pink */
+/* Rose → Accent */
 .bg-rose-400   { background-color: var(--accent) !important; }
 .bg-rose-500   { background-color: var(--accent) !important; }
 .bg-rose-600   { background-color: var(--accent) !important; }
@@ -226,12 +262,12 @@ body {
   filter: invert(92%) hue-rotate(180deg) brightness(90%) contrast(88%);
 }
 
-/* Radius scale — soft, like most phone apps */
+/* Radius scale — round and friendly */
 .rounded-md  { border-radius: 0.5rem; }
 .rounded-lg  { border-radius: 0.75rem; }
-.rounded-xl  { border-radius: 0.875rem; }
-.rounded-2xl { border-radius: 1.125rem; }
-.rounded-3xl { border-radius: 1.375rem; }
+.rounded-xl  { border-radius: 1rem; }
+.rounded-2xl { border-radius: 1.3rem; }
+.rounded-3xl { border-radius: 1.7rem; }
 
 /* ---------- Marquee strip ---------- */
 @keyframes marquee {
@@ -241,6 +277,20 @@ body {
 .animate-marquee {
   animation: marquee 40s linear infinite;
 }
+/* The strip under the cover: a navy ribbon by day, a coral one at night,
+   with one plain dot between the words. */
+.ribbon {
+  background-color: var(--ribbon);
+  color: var(--ribbon-ink);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.ribbon-dot {
+  width: 0.45rem;
+  height: 0.45rem;
+  border-radius: 9999px;
+  background-color: var(--ribbon-dot);
+  flex-shrink: 0;
+}
 
 /* ---------- Passcode PIN box ---------- */
 .pin-box:focus {
@@ -248,17 +298,23 @@ body {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 
-/* ---------- Editorial primitives ---------- */
+/* ---------- Editorial primitives ---------- *
+ * Chunky and tactile, like stickers and luggage tags: round corners, a solid
+ * edge underneath, buttons that press down.
+ * ------------------------------------------------------------------ */
 .editorial-card {
   background-color: var(--bg-elevated);
-  border: 1px solid var(--border);
-  border-radius: 1.25rem;
+  border: 1.5px solid var(--border);
+  border-radius: 1.5rem;
   box-shadow: var(--shadow-lift);
   transition: transform 0.25s ease, box-shadow 0.25s ease;
 }
 .editorial-card:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 1px 2px rgba(18,21,26,0.06), 0 16px 36px -16px rgba(18,21,26,0.2);
+  transform: translateY(-2px);
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--border) 90%, var(--ink)), 0 20px 36px -20px rgba(120, 72, 30, 0.4);
+}
+.dark .editorial-card:hover {
+  box-shadow: 0 3px 0 rgba(0,0,0,0.3), 0 20px 36px -18px rgba(0,0,0,0.75);
 }
 
 .pill-btn {
@@ -267,20 +323,24 @@ body {
   gap: 0.5rem;
   padding: 0.75rem 1.5rem;
   border-radius: 9999px;
+  font-family: 'Fredoka', var(--font-sans);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.95rem;
   letter-spacing: 0.01em;
-  transition: transform 0.15s ease, background-color 0.2s ease, color 0.2s ease;
-  border: 1px solid transparent;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.2s ease, color 0.2s ease;
+  border: 2px solid transparent;
   white-space: nowrap;
 }
-.pill-btn:active { transform: scale(0.97); }
+.pill-btn:active { transform: translateY(2px); }
 
 .pill-primary {
   background-color: var(--accent);
   color: var(--accent-ink);
+  box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 60%, #2a0a00);
 }
-.pill-primary:hover { background-color: color-mix(in srgb, var(--accent) 88%, #000); }
+.pill-primary:hover { background-color: color-mix(in srgb, var(--accent) 92%, #fff); }
+.pill-primary:active { box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 60%, #2a0a00); transform: translateY(3px); }
+.pill-primary:disabled { box-shadow: none; transform: none; }
 
 /* Auth form primary action: keep the button shape visible in both modes. */
 .auth-submit {
@@ -303,36 +363,55 @@ body {
 }
 
 .pill-ghost {
-  background-color: transparent;
+  background-color: var(--bg-elevated);
   color: var(--ink);
   border-color: var(--ink);
+  box-shadow: 0 3px 0 var(--ink);
 }
-.pill-ghost:hover { background-color: var(--ink); color: var(--bg); }
+.pill-ghost:hover { background-color: var(--accent-soft); }
+.pill-ghost:active { box-shadow: 0 1px 0 var(--ink); }
 
 .pill-soft {
   background-color: var(--bg-elevated);
   color: var(--ink);
   border-color: var(--border);
+  box-shadow: 0 3px 0 var(--border);
 }
-.pill-soft:hover { border-color: var(--accent); color: var(--accent); }
+.pill-soft:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.pill-soft:active { box-shadow: 0 1px 0 var(--border); }
 
+/* A little tag above headings, like a luggage label. */
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
-  font-size: 0.7rem;
+  gap: 0.45rem;
+  padding: 0.3rem 0.75rem 0.3rem 0.6rem;
+  border-radius: 9999px;
+  background-color: var(--accent-soft);
+  font-family: 'Fredoka', var(--font-sans);
+  font-size: 0.72rem;
   font-weight: 600;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 .eyebrow::before {
   content: '';
-  width: 0.45rem;
-  height: 0.45rem;
+  width: 0.5rem;
+  height: 0.5rem;
   border-radius: 9999px;
   background-color: var(--accent);
   display: inline-block;
+  flex-shrink: 0;
+}
+
+/* A wavy line under page titles, like the sea on a postcard. */
+.title-wave {
+  display: block;
+  width: 4.5rem;
+  height: 0.6rem;
+  margin-top: 0.45rem;
+  color: var(--accent);
 }
 
 /* Hand-drawn-style checkbox */
@@ -369,7 +448,7 @@ body {
   width: 100%;
   background-color: var(--bg-elevated) !important;
   color: var(--ink) !important;
-  border: 1px solid var(--border) !important;
+  border: 1.5px solid var(--border) !important;
   border-radius: 1rem;
   padding: 0.75rem 1rem;
   font-family: var(--font-sans);
@@ -394,7 +473,7 @@ body {
 .editorial-select:focus,
 .editorial-textarea:focus {
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
 }
 .editorial-input:disabled,
 .editorial-select:disabled,
@@ -410,7 +489,7 @@ body {
 select.editorial-input,
 .editorial-select {
   padding-right: 2.5rem;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' stroke='%238A919C' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' stroke='%23978B7D' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
   background-repeat: no-repeat;
   background-position: right 1rem center;
   background-size: 0.75rem;
