@@ -25,6 +25,8 @@ import { BLANK_TRIP_DESCRIPTION, coverPlacesOf, currentDescription, sanitizeTrip
 import { tripMoment, tripWhen } from './lib/tripCalendar';
 import { usePlacePhoto } from './hooks/usePlacePhoto';
 import { countryName } from './lib/countries';
+import { forgetCover, isCoverAddress } from './lib/coverPhoto';
+import { CoverMenu } from './components/CoverMenu';
 
 // The sample trip in Demo Mode, and the one trip the private edition opens.
 // Each tab's code loads the first time it's opened, so the trip itself shows sooner.
@@ -268,6 +270,8 @@ const sanitizeItinerary = (value: unknown, fallback: Itinerary): Itinerary => {
     secondaryButtonLabel: typeof source.secondaryButtonLabel === 'string' && source.secondaryButtonLabel.trim() ? source.secondaryButtonLabel.trim() : (fallback.secondaryButtonLabel || 'See the map'),
     secondaryButtonTab,
     coverHeadline: typeof source.coverHeadline === 'string' && source.coverHeadline.trim() ? source.coverHeadline.trim() : (fallback.coverHeadline || NO_COVER_TEXT),
+    // Only the travellers choose a cover: a trip without one keeps the automatic photo.
+    ...(isCoverAddress(source.coverPhoto) ? { coverPhoto: source.coverPhoto } : {}),
     coverLabel: typeof source.coverLabel === 'string' && source.coverLabel.trim() ? source.coverLabel.trim() : (fallback.coverLabel || 'Custom cover'),
     coverYear: typeof source.coverYear === 'string' && source.coverYear.trim() ? source.coverYear.trim() : (fallback.coverYear || String(new Date().getFullYear())),
     heroDayBadge: typeof source.heroDayBadge === 'string' && source.heroDayBadge.trim() ? source.heroDayBadge.trim() : (fallback.heroDayBadge || String(sanitizedDays.length)),
@@ -367,10 +371,19 @@ function App() {
   );
   const displayItinerary = customItinerary || activeItinerary;
 
-  // A trip without a photo of its own gets one of its first place, else of its main country.
+  // The cover the travellers chose; else the photo the trip came with; else
+  // one of its first place, else of its main country.
+  const ownCover = displayItinerary.coverPhoto;
   const builtInCover = heroImages[activeItineraryId];
-  const coverPlaces = builtInCover ? [] : coverPlacesOf(displayItinerary);
+  const coverPlaces = ownCover || builtInCover ? [] : coverPlacesOf(displayItinerary);
   const placeCover = usePlacePhoto(coverPlaces);
+  const cover = ownCover
+    ? { src: ownCover, alt: `${displayItinerary.name || 'Trip'} cover`, credit: null }
+    : builtInCover
+      ? { src: builtInCover, alt: displayItinerary.cities.join(' & '), credit: null }
+      : placeCover
+        ? { src: placeCover.url, alt: placeCover.title, credit: placeCover.page }
+        : null;
 
   /** "Dec 8 – 14, 2026 · Japan · South Korea": when and where, for the top of the home page. */
   const tripLine = (() => {
@@ -394,6 +407,14 @@ function App() {
   const itineraryStorageKey = tripStorageKey(activeItineraryId);
   const handleItineraryChange = (nextItinerary: Itinerary) => {
     setCustomItinerary(sanitizeItinerary(nextItinerary, activeItinerary));
+  };
+
+  /** Sets the trip's own cover, or goes back to the automatic one with null. */
+  const changeCover = (next: string | null) => {
+    const previous = displayItinerary.coverPhoto;
+    if ((previous ?? null) === next) return;
+    handleItineraryChange({ ...displayItinerary, coverPhoto: next ?? undefined });
+    forgetCover(previous);
   };
 
   const commitHeroText = (field: keyof Itinerary, value: string) => {
@@ -1241,16 +1262,16 @@ function App() {
               style={{ backgroundColor: 'var(--bg-elevated)' }}
             >
               <div className="relative overflow-hidden rounded-2xl">
-                {builtInCover || placeCover ? (
+                {cover ? (
                   <>
                     <img
-                      src={builtInCover || placeCover!.url}
-                      alt={builtInCover ? displayItinerary.cities.join(' & ') : placeCover!.title}
+                      src={cover.src}
+                      alt={cover.alt}
                       className="w-full h-[280px] md:h-[420px] object-cover"
                     />
-                    {!builtInCover && placeCover && (
+                    {cover.credit && (
                       <a
-                        href={placeCover.page}
+                        href={cover.credit}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-semibold"
@@ -1271,6 +1292,13 @@ function App() {
                     >{isHomeHeroEditing ? (displayItinerary.coverHeadline || NO_COVER_TEXT) : coverText(displayItinerary.coverHeadline)}</span>
                   </div>
                 )}
+                <CoverMenu
+                  key={activeItineraryId}
+                  tripId={activeItineraryId}
+                  hasOwnCover={Boolean(ownCover)}
+                  resetLabel={builtInCover ? 'Use the original photo' : 'Use the automatic photo'}
+                  onChange={changeCover}
+                />
               </div>
               <div className="flex items-center justify-between px-2 pt-3 pb-1">
                 <span className="font-display-italic text-lg" style={{ color: 'var(--ink)' }}>

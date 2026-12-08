@@ -1,5 +1,6 @@
 import type { Itinerary } from '../data';
 import { routeOf } from './tripCalendar';
+import { isCoverAddress } from './coverPhoto';
 import { COUNTRIES, countryFlag, countryName, currencyOfCountry, findCountry, guessHomeCountry } from './countries';
 
 export type TripStatus = 'active' | 'archived';
@@ -18,6 +19,8 @@ export interface TripSummary {
   live?: boolean;
   /** Places to find a cover photo of, best first. */
   coverPlaces?: string[];
+  /** The cover the travellers chose, when they did. Read from the trip, not kept in the list. */
+  cover?: string;
 }
 
 /** Trips saved before countries were recorded were all Malaysia → China. */
@@ -146,6 +149,7 @@ export const toTripSummary = (itinerary: Itinerary, updatedAt = new Date().toISO
   dayCount: itinerary.days.length,
   cityCount: itinerary.cities.length,
   coverPlaces: coverPlacesOf(itinerary),
+  ...(isCoverAddress(itinerary.coverPhoto) ? { cover: itinerary.coverPhoto } : {}),
 });
 
 const LAST_HOME_KEY = 'last-home-country';

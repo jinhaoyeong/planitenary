@@ -16,14 +16,15 @@ interface TripDashboardProps {
   storageKeyFor: (tripId: string) => string;
   /** A trip always shown first, that cannot be renamed or archived here: the private edition's own. */
   pinnedTrip?: Itinerary;
-  /** A trip's own cover photo, when it comes with one. */
+  /** The photo a trip came with, when it has one. */
   coverFor?: (tripId: string) => string | undefined;
 }
 
-/** A trip's cover: its own photo, else one of the place it starts in. */
-function TripCover({ trip, ownCover }: { trip: TripSummary; ownCover?: string }) {
-  const found = usePlacePhoto(ownCover ? [] : trip.coverPlaces ?? []);
-  const src = ownCover ?? found?.url;
+/** A trip's cover: the one you chose, else the one it came with, else one of the place it starts in. */
+function TripCover({ trip, builtInCover }: { trip: TripSummary; builtInCover?: string }) {
+  const chosen = trip.cover ?? builtInCover;
+  const found = usePlacePhoto(chosen ? [] : trip.coverPlaces ?? []);
+  const src = chosen ?? found?.url;
   return (
     <div className="relative aspect-[16/9] overflow-hidden rounded-t-[inherit]" style={{ backgroundColor: 'var(--accent-soft)' }}>
       {src ? (
@@ -93,7 +94,13 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
 
   const persistLocalTrips = (next: TripSummary[]) => {
     if (!user) return;
-    localStorage.setItem(localTripsKey(user.id), JSON.stringify(next));
+    // Covers are read from each trip; the list only says which trips there are.
+    const kept = next.map((summary) => {
+      const copy = { ...summary };
+      delete copy.cover;
+      return copy;
+    });
+    localStorage.setItem(localTripsKey(user.id), JSON.stringify(kept));
   };
 
   const loadTrips = async () => {
@@ -281,7 +288,7 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {shelf.map((trip) => (
             <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card overflow-hidden" style={{ backgroundColor: 'var(--bg-elevated)' }}>
-              <TripCover trip={trip} ownCover={coverFor?.(trip.id)} />
+              <TripCover trip={trip} builtInCover={coverFor?.(trip.id)} />
               <div className="p-5">
               <h2 className="font-display text-2xl">{trip.title}</h2>
               <p className="mt-1.5 text-sm line-clamp-2" style={{ color: 'var(--ink-muted)' }}>{trip.description}</p>

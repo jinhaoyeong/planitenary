@@ -77,6 +77,11 @@ export interface Itinerary {
   secondaryButtonLabel?: string;
   secondaryButtonTab?: 'itinerary' | 'maps' | 'draft' | 'budget' | 'checklist' | 'documents' | 'photos' | 'profile';
   coverHeadline?: string;
+  /**
+   * The travellers' own cover photo: a shared file (/api/files/…) or an image
+   * kept inside the trip. Missing means the automatic one.
+   */
+  coverPhoto?: string;
   coverLabel?: string;
   coverYear?: string;
   heroDayBadge?: string;
