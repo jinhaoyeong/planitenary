@@ -1,9 +1,11 @@
-import { useState, type ReactNode } from 'react';
-import { ChevronRight, History, LayoutTemplate, Moon, PawPrint, Sun, UserRound, Users } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { ChevronRight, CloudOff, History, LayoutTemplate, Moon, PawPrint, RefreshCw, Smartphone, Sun, UserRound, Users } from 'lucide-react';
 import { clsx } from 'clsx';
 import { PageHeader } from './ui/PageHeader';
 import { useTravellerLabels } from '../hooks/useTravellerLabels';
 import { DEFAULT_TRAVELLER_LABELS, EDITION, setTravellerLabels } from '../edition';
+import { getSyncStatus, isCloudSyncOn, onSyncStatus, syncNow, type SyncStatus } from '../lib/cloudSync';
+import { useMinuteClock } from '../hooks/useMinuteClock';
 
 interface SettingsPageProps {
   tripName: string;
@@ -150,11 +152,68 @@ function VoterNames() {
   );
 }
 
+const ago = (time: number, now: Date) => {
+  const minutes = Math.floor((now.getTime() - time) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  return new Date(time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+};
+
+const describeSync = (sync: SyncStatus, now: Date) => {
+  switch (sync.state) {
+    case 'syncing':
+      return 'Swapping changes…';
+    case 'synced':
+      return `Up to date · ${sync.lastSynced ? ago(sync.lastSynced, now) : 'just now'}`;
+    case 'offline':
+      return `No signal. Changes made here go across when it's back${sync.lastSynced ? ` · last ${ago(sync.lastSynced, now)}` : ''}.`;
+    case 'locked':
+      return 'Enter the passcode again to reconnect.';
+    case 'error':
+      return "Couldn't reach the server. Trying again shortly.";
+    default:
+      return 'Starts once the app is unlocked with signal.';
+  }
+};
+
+/** How the two phones are getting on, and a way to swap changes right now. */
+function SyncRow() {
+  const [sync, setSync] = useState<SyncStatus>(getSyncStatus);
+  const now = useMinuteClock();
+  useEffect(() => onSyncStatus(setSync), []);
+  const trouble = sync.state === 'offline' || sync.state === 'error' || sync.state === 'locked';
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5" aria-live="polite">
+      <RowIcon>{trouble ? <CloudOff className="w-4 h-4" /> : <Smartphone className="w-4 h-4" />}</RowIcon>
+      <RowText label="Shared between both phones" detail={describeSync(sync, now)} />
+      <button
+        type="button"
+        onClick={() => void syncNow()}
+        disabled={sync.state === 'syncing' || sync.state === 'off' || sync.state === 'locked'}
+        className="pill-btn pill-ghost !py-1.5 !px-3 text-xs shrink-0 disabled:opacity-40"
+        aria-label="Sync now"
+      >
+        <RefreshCw className={clsx('w-3.5 h-3.5', sync.state === 'syncing' && 'animate-spin')} />
+        Sync
+      </button>
+    </div>
+  );
+}
+
 export function SettingsPage({ tripName, theme, onToggleTheme, showPets, onTogglePets, onEditFrontPage, onOpenRestore, onOpenProfile }: SettingsPageProps) {
   return (
     <div className="max-w-2xl mx-auto">
-      <PageHeader title="Settings" subtitle="Saved on this phone." />
+      <PageHeader title="Settings" />
       <div className="space-y-8">
+        {isCloudSyncOn() && (
+          <Section
+            title="Both phones"
+            note={<>Trips, plans, budget, checklist, drafts, documents and photos are shared. The look, pets and names on votes stay on each phone.{getSyncStatus().tooBig.length > 0 && ' Something here is too big to share, usually a large document inside a draft or plan.'}</>}
+          >
+            <SyncRow />
+          </Section>
+        )}
+
         <Section title="Look">
           <div className="flex items-center gap-3 px-4 py-3.5">
             <RowIcon>{theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}</RowIcon>

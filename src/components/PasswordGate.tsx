@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, type ReactNode } from 'react'
 import { motion, AnimatePresence, useMotionValue, useTransform, animate } from 'framer-motion';
 import { Lock, ShieldAlert, Unlock } from 'lucide-react';
 import { EDITION } from '../edition';
+import { setLockedHandler, startCloudSync } from '../lib/cloudSync';
 
 /* ─── disable React DevTools in production ─── */
 if (import.meta.env.PROD && typeof window !== 'undefined') {
@@ -16,36 +17,22 @@ if (import.meta.env.PROD && typeof window !== 'undefined') {
 /* ─── constants ─── */
 const SESSION_KEY = 'ctb_session';
 const ATTEMPT_KEY = 'ctb_attempts';
+const VERIFIER_KEY = 'unlock-verifier';
 const INACTIVITY_LIMIT = 20 * 60 * 1000;
 const CHECK_INTERVAL = 30 * 1000;
 const PIN_LENGTH = 6;
 const MAX_ATTEMPTS = 5;
 const LOCKOUT_ESCALATION = [30, 60, 120, 300]; // seconds — escalates each round
-
-const CORRECT_HASH = EDITION.passcodeHash ?? '';
+const PBKDF2_ITERATIONS = 150_000;
 
 /* ─── premium easings ─── */
 const EASE_OUT_EXPO = [0.16, 1, 0.3, 1] as const;
 const EASE_OUT_QUART = [0.25, 1, 0.5, 1] as const;
 
-async function sha256(text: string): Promise<string> {
-  const data = new TextEncoder().encode(text);
-  const buf = await crypto.subtle.digest('SHA-256', data);
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-/* ─── signed session token ─── */
-async function generateSessionToken(timestamp: number): Promise<string> {
-  return sha256(CORRECT_HASH + ':ctb:' + timestamp);
-}
-
-/* ─── session helpers ─── */
+/* ─── this tab's unlocked session ─── */
 interface SessionData {
   lastActivity: number;
   createdAt: number;
-  token: string;
 }
 
 function readSession(): SessionData | null {
@@ -53,12 +40,7 @@ function readSession(): SessionData | null {
     const raw = sessionStorage.getItem(SESSION_KEY);
     if (!raw) return null;
     const p = JSON.parse(raw);
-    if (
-      typeof p.lastActivity !== 'number' ||
-      typeof p.createdAt !== 'number' ||
-      typeof p.token !== 'string'
-    )
-      return null;
+    if (typeof p.lastActivity !== 'number' || typeof p.createdAt !== 'number') return null;
     return p as SessionData;
   } catch {
     return null;
@@ -68,40 +50,116 @@ function readSession(): SessionData | null {
 function touchSession() {
   const session = readSession();
   if (!session) return;
-  sessionStorage.setItem(
-    SESSION_KEY,
-    JSON.stringify({ ...session, lastActivity: Date.now() }),
-  );
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ ...session, lastActivity: Date.now() }));
 }
 
-async function createSession(): Promise<void> {
+function createSession() {
   const now = Date.now();
-  const token = await generateSessionToken(now);
-  sessionStorage.setItem(
-    SESSION_KEY,
-    JSON.stringify({ lastActivity: now, createdAt: now, token }),
-  );
+  sessionStorage.setItem(SESSION_KEY, JSON.stringify({ lastActivity: now, createdAt: now }));
 }
 
 function clearSession() {
   sessionStorage.removeItem(SESSION_KEY);
 }
 
-/** Synchronous quick-check (structure + timing). Used for initial render. */
-function isSessionQuickValid(): boolean {
+function isSessionValid(): boolean {
   const session = readSession();
   if (!session) return false;
   return Date.now() - session.lastActivity < INACTIVITY_LIMIT;
 }
 
-/** Full async validation — verifies the signed token wasn't forged. */
-async function isSessionFullyValid(): Promise<boolean> {
-  const session = readSession();
-  if (!session) return false;
-  if (Date.now() - session.lastActivity >= INACTIVITY_LIMIT) return false;
-  const expected = await generateSessionToken(session.createdAt);
-  return session.token === expected;
+/* ─── the passcode, remembered on this phone so it opens without signal ─── */
+interface Verifier {
+  salt: string;
+  hash: string;
+  iterations: number;
 }
+
+const toBase64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+const fromBase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
+
+/** A slow one-way scramble of the passcode, so the saved copy can't be read back. */
+async function scramble(code: string, salt: Uint8Array, iterations: number): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(code), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: salt as BufferSource, iterations }, key, 256);
+  return toBase64(new Uint8Array(bits));
+}
+
+function readVerifier(): Verifier | null {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(VERIFIER_KEY) || 'null') as Verifier | null;
+    if (!parsed || typeof parsed.salt !== 'string' || typeof parsed.hash !== 'string' || typeof parsed.iterations !== 'number') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+async function rememberPasscode(code: string) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const hash = await scramble(code, salt, PBKDF2_ITERATIONS);
+  localStorage.setItem(VERIFIER_KEY, JSON.stringify({ salt: toBase64(salt), hash, iterations: PBKDF2_ITERATIONS }));
+}
+
+function forgetPasscode() {
+  localStorage.removeItem(VERIFIER_KEY);
+}
+
+/** True or false when this phone has the passcode remembered, null when it doesn't. */
+async function matchesRememberedPasscode(code: string): Promise<boolean | null> {
+  const verifier = readVerifier();
+  if (!verifier) return null;
+  try {
+    return (await scramble(code, fromBase64(verifier.salt), verifier.iterations)) === verifier.hash;
+  } catch {
+    return null;
+  }
+}
+
+/* ─── the server, which holds the real passcode ─── */
+type ServerAnswer =
+  | { kind: 'ok' }
+  | { kind: 'wrong' }
+  | { kind: 'too-many'; retryAfter: number }
+  | { kind: 'not-set-up' }
+  | { kind: 'offline' };
+
+async function askServer(code: string): Promise<ServerAnswer> {
+  try {
+    const response = await fetch('/api/unlock', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ passcode: code }),
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (response.ok) return { kind: 'ok' };
+    if (response.status === 401) return { kind: 'wrong' };
+    if (response.status === 429) {
+      const body = (await response.json().catch(() => ({}))) as { retryAfter?: number };
+      return { kind: 'too-many', retryAfter: Math.max(1, Number(body.retryAfter) || 60) };
+    }
+    if (response.status === 503) return { kind: 'not-set-up' };
+    return { kind: 'offline' };
+  } catch {
+    return { kind: 'offline' };
+  }
+}
+
+/** Whether the server still knows this phone: null when it can't be reached. */
+async function serverKnowsPhone(): Promise<boolean | null> {
+  try {
+    const response = await fetch('/api/session', { credentials: 'same-origin', cache: 'no-store' });
+    if (response.ok) return true;
+    if (response.status === 401) return false;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/** The passcode typed in this tab, kept in memory only, to reconnect quietly. */
+let typedPasscode: string | null = null;
 
 /* ─── persistent attempt tracking (survives refresh) ─── */
 interface AttemptData {
@@ -137,38 +195,75 @@ function clearAttemptData(): void {
    Wrapper — owns the auth state + inactivity timers
    ═══════════════════════════════════════════════════ */
 export function PasswordGateWrapper({ children }: { children: ReactNode }) {
-  const [authenticated, setAuthenticated] = useState(() => isSessionQuickValid());
-  const [showContent, setShowContent] = useState(() => isSessionQuickValid());
+  const [authenticated, setAuthenticated] = useState(() => isSessionValid());
+  const [showContent, setShowContent] = useState(() => isSessionValid());
   const [revealPhase, setRevealPhase] = useState<'idle' | 'revealing'>('idle');
-
-  /* — verify signed token on mount (catches forged sessions) — */
-  useEffect(() => {
-    if (!authenticated) return;
-    isSessionFullyValid().then((valid) => {
-      if (!valid) {
-        clearSession();
-        setAuthenticated(false);
-        setShowContent(false);
-        setRevealPhase('idle');
-      }
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [notice, setNotice] = useState<string | null>(null);
+  // A fresh passcode screen each time it locks, even if the last one is
+  // still on its way out.
+  const [gateKey, setGateKey] = useState(0);
 
   const lock = useCallback(() => {
     clearSession();
     setShowContent(false);
     setRevealPhase('idle');
     setAuthenticated(false);
+    setGateKey((key) => key + 1);
   }, []);
 
-  const unlock = useCallback(() => {
-    createSession(); // async — writes signed token to sessionStorage
+  /* — the passcode was changed on the other phone or the server — */
+  const passcodeChanged = useCallback(() => {
+    forgetPasscode();
+    typedPasscode = null;
+    setNotice('The passcode has changed. Enter the new one.');
+    lock();
+  }, [lock]);
+
+  /* — make sure the server knows this phone, then start sharing — */
+  const connect = useCallback(async (code: string | null) => {
+    if (code) typedPasscode = code;
+    const known = await serverKnowsPhone();
+    if (known === false) {
+      if (!typedPasscode) {
+        setNotice('Enter the passcode again to keep both phones in step.');
+        lock();
+        return;
+      }
+      const answer = await askServer(typedPasscode);
+      if (answer.kind === 'wrong') {
+        passcodeChanged();
+        return;
+      }
+      if (answer.kind !== 'ok') return; // try again on the next unlock
+    }
+    startCloudSync();
+  }, [lock, passcodeChanged]);
+
+  /* — when the server stops recognising this phone mid-way — */
+  useEffect(() => {
+    setLockedHandler(() => {
+      void connect(null);
+    });
+    return () => setLockedHandler(null);
+  }, [connect]);
+
+  /* — already unlocked in this tab (a reload): carry on sharing — */
+  useEffect(() => {
+    if (authenticated) void connect(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const unlock = useCallback((code: string, alreadyConnected: boolean) => {
+    createSession();
     clearAttemptData();
+    setNotice(null);
     setAuthenticated(true);
     setShowContent(true);
     setRevealPhase('revealing');
-  }, []);
+    typedPasscode = code;
+    if (alreadyConnected) startCloudSync();
+    else void connect(code);
+  }, [connect]);
 
   /* — activity listeners — */
   useEffect(() => {
@@ -185,7 +280,7 @@ export function PasswordGateWrapper({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!authenticated) return;
     const id = setInterval(() => {
-      if (!isSessionQuickValid()) lock();
+      if (!isSessionValid()) lock();
     }, CHECK_INTERVAL);
     return () => clearInterval(id);
   }, [authenticated, lock]);
@@ -193,7 +288,7 @@ export function PasswordGateWrapper({ children }: { children: ReactNode }) {
   /* — check on tab re-focus — */
   useEffect(() => {
     const onVisibility = () => {
-      if (document.visibilityState === 'visible' && authenticated && !isSessionQuickValid()) {
+      if (document.visibilityState === 'visible' && authenticated && !isSessionValid()) {
         lock();
       }
     };
@@ -201,7 +296,7 @@ export function PasswordGateWrapper({ children }: { children: ReactNode }) {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, [authenticated, lock]);
 
-  const wasAlreadyValid = isSessionQuickValid() && revealPhase === 'idle';
+  const wasAlreadyValid = isSessionValid() && revealPhase === 'idle';
 
   return (
     <>
@@ -215,7 +310,7 @@ export function PasswordGateWrapper({ children }: { children: ReactNode }) {
       {/* Gate overlay — exits on top of content with split-curtain */}
       <AnimatePresence>
         {!authenticated && (
-          <PasswordGate key="gate" onUnlock={unlock} />
+          <PasswordGate key={`gate-${gateKey}`} onUnlock={unlock} notice={notice} />
         )}
       </AnimatePresence>
     </>
@@ -274,9 +369,13 @@ const boxVariants = {
   },
 };
 
-function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
+function PasswordGate({ onUnlock, notice }: {
+  onUnlock: (code: string, alreadyConnected: boolean) => void;
+  notice: string | null;
+}) {
   const [digits, setDigits] = useState<string[]>(Array(PIN_LENGTH).fill(''));
   const [error, setError] = useState(false);
+  const [message, setMessage] = useState<string | null>(notice);
   const [checking, setChecking] = useState(false);
   const [success, setSuccess] = useState(false);
   const [filledIndex, setFilledIndex] = useState(-1);
@@ -333,15 +432,59 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
     async (code: string) => {
       if (checking || isLockedOut) return;
       setChecking(true);
-      const hash = await sha256(code);
 
-      if (hash === CORRECT_HASH) {
+      const succeed = (alreadyConnected: boolean) => {
+        setMessage(null);
         setSuccess(true);
         setTimeout(() => {
           window.scrollTo({ top: 0, behavior: 'instant' });
-          onUnlock();
+          onUnlock(code, alreadyConnected);
         }, 350);
-      } else {
+      };
+      const tryAgain = (text: string) => {
+        setMessage(text);
+        clearInputs();
+      };
+
+      // This phone remembers the passcode: open straight away, even without
+      // signal, and check in with the server in the background.
+      const remembered = await matchesRememberedPasscode(code);
+      if (remembered) {
+        succeed(false);
+        setChecking(false);
+        return;
+      }
+
+      // First time on this phone, or the passcode has changed: ask the server.
+      const answer = await askServer(code);
+      if (answer.kind === 'ok') {
+        await rememberPasscode(code).catch(() => undefined);
+        succeed(true);
+        setChecking(false);
+        return;
+      }
+      if (answer.kind === 'too-many') {
+        const updated: AttemptData = { ...attemptRef.current, count: 0, lockUntil: Date.now() + answer.retryAfter * 1000 };
+        attemptRef.current = updated;
+        persistAttemptData(updated);
+        setLockCountdown(answer.retryAfter);
+        clearInputs();
+        setChecking(false);
+        return;
+      }
+      if (answer.kind === 'not-set-up') {
+        tryAgain("The passcode hasn't been set up on the server yet.");
+        setChecking(false);
+        return;
+      }
+      if (answer.kind === 'offline' && remembered === null) {
+        tryAgain('Connect to the internet to unlock on this phone the first time.');
+        setChecking(false);
+        return;
+      }
+
+      {
+        setMessage(null);
         const data = attemptRef.current;
         const nextCount = data.count + 1;
 
@@ -371,7 +514,6 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
       }
       setChecking(false);
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [checking, isLockedOut, onUnlock],
   );
 
@@ -656,7 +798,9 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
               style={{ color: 'var(--warn)' }}
             >
               <ShieldAlert size={16} />
-              <span>Too many attempts. Try again in {lockCountdown}s</span>
+              <span>
+                Too many attempts. Try again in {lockCountdown > 90 ? `${Math.ceil(lockCountdown / 60)} min` : `${lockCountdown}s`}
+              </span>
             </motion.div>
           )}
 
@@ -673,7 +817,21 @@ function PasswordGate({ onUnlock }: { onUnlock: () => void }) {
             </motion.p>
           )}
 
-          {!error && !isLockedOut && !success && (
+          {!error && !isLockedOut && !success && message && (
+            <motion.p
+              key="message"
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className="text-sm"
+              role="status"
+              style={{ color: 'var(--ink)' }}
+            >
+              {message}
+            </motion.p>
+          )}
+
+          {!error && !isLockedOut && !success && !message && (
             <motion.p
               key="hint"
               initial={{ opacity: 0 }}

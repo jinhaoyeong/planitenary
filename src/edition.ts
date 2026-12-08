@@ -2,8 +2,9 @@
  * Who this copy of the app is for.
  *
  * The private edition is the copy two people share behind a passcode, with
- * no accounts. Set `passcodeHash` to null to get the open edition instead:
- * sign-in and a list of trips for anyone.
+ * no accounts; its server on Cloudflare checks the passcode and keeps both
+ * phones in step. Build with VITE_OPEN_EDITION=true to get the open edition
+ * instead: sign-in and a list of trips for anyone.
  *
  * Everything particular to the private edition lives here.
  */
@@ -38,8 +39,11 @@ export interface WalletCopy {
 export interface Edition {
   /** The app's name, in the header, the browser tab and on the home screen. */
   appName: string;
-  /** SHA-256 of the 6-digit passcode, or null for the open edition. */
-  passcodeHash: string | null;
+  /**
+   * Whether this copy sits behind the shared passcode. The passcode itself is
+   * only on the server (`npx wrangler secret put PASSCODE`), never in the app.
+   */
+  passcodeProtected: boolean;
   /** The trip a private edition opens straight into. */
   sharedTripId: string;
   welcome: {
@@ -60,7 +64,7 @@ const forceOpenEdition = import.meta.env.VITE_OPEN_EDITION === 'true';
 
 export const EDITION: Edition = {
   appName: forceOpenEdition ? 'Trip Planner' : 'Our Trips',
-  passcodeHash: forceOpenEdition ? null : '66be2f269f74cc3fc0e1da335772e1cffd29b85e7cad9d296f23323aaab41b82',
+  passcodeProtected: !forceOpenEdition,
   sharedTripId: 'cq-cd',
   welcome: {
     eyebrow: 'Our Trips',
@@ -90,7 +94,7 @@ export const EDITION: Edition = {
   },
 };
 
-export const isPrivateEdition = EDITION.passcodeHash !== null;
+export const isPrivateEdition = EDITION.passcodeProtected;
 
 /**
  * The private edition's own wallet wording for its shared trip, or undefined

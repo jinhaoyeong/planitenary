@@ -132,6 +132,19 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
 
   useEffect(() => { void loadTrips(); }, [user?.id, localOnly]);
 
+  // The other phone (or another tab) added, renamed or changed a trip.
+  useEffect(() => {
+    if (!localOnly || !user) return;
+    const userId = user.id;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === localTripsKey(userId) || event.key?.startsWith('itinerary-')) {
+        setTrips(readLocalTrips(userId, storageKeyFor));
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [localOnly, user, storageKeyFor]);
+
   const openTrip = async (summary: TripSummary) => {
     if (!user) return;
     if (localOnly) {

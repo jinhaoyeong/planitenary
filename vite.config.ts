@@ -32,7 +32,25 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg}'],
+        // The server's addresses are never the app's page.
+        navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
+          {
+            // Shared photos, documents and screenshots never change once
+            // saved, so keep each one for opening without signal.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/files/'),
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'shared-files',
+              expiration: {
+                maxEntries: 400,
+                maxAgeSeconds: 60 * 60 * 24 * 365
+              },
+              cacheableResponse: {
+                statuses: [200]
+              }
+            }
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',
@@ -65,4 +83,11 @@ export default defineConfig({
       }
     })
   ],
+  server: {
+    // `npx wrangler dev` runs the sync server here while developing.
+    proxy: {
+      // Keep the app's own address, so the server sees the same site as in use.
+      '/api': { target: 'http://127.0.0.1:8787', changeOrigin: false }
+    }
+  },
 })

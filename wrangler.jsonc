@@ -1,11 +1,25 @@
-// Cloudflare deploy: serves the built app from ./dist. Build with `npm run build`,
-// then deploy with `npx wrangler deploy`.
+// Cloudflare deploy: the built app from ./dist, plus a small server under /api
+// that keeps both phones in step (worker/index.ts, data in a D1 database).
+// Build with `npm run build`, then deploy with `npx wrangler deploy`.
 {
   "name": "our-trips",
+  "main": "./worker/index.ts",
   "compatibility_date": "2026-12-01",
   "assets": {
     "directory": "./dist",
-    // Any address that isn't a file opens the app itself.
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    // Any address that isn't a file opens the app itself...
+    "not_found_handling": "single-page-application",
+    // ...except the server's own addresses.
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "our-trips",
+      "database_id": "000b3b92-d40c-4ccf-8ea3-5c8958fc6477",
+      "migrations_dir": "./worker/migrations"
+    }
+  ],
+  "observability": { "enabled": true }
 }

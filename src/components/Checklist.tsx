@@ -38,6 +38,13 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
   const checklistStorageKey = `checklist-data-${itineraryId}`;
   const checklistSyncReadyRef = useRef(false);
   const hasLocalChecklistRef = useRef(false);
+  /** The list as last read from storage: saving it again would change nothing. */
+  const loadedItemsRef = useRef<ChecklistItem[] | null>(null);
+  /**
+   * True from loading until the next save check, which still sees the list
+   * from before the load and must not write it over the one just loaded.
+   */
+  const justLoadedRef = useRef(false);
 
   // Load checklist from Supabase/LocalStorage
   useEffect(() => {
@@ -45,11 +52,14 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
     hasLocalChecklistRef.current = false;
     // 1. Try local storage first for instant load
     const saved = loadFromStorage<ChecklistItem[]>(checklistStorageKey);
+    justLoadedRef.current = true;
     if (saved) {
+      loadedItemsRef.current = saved;
       setItems(saved);
       hasLocalChecklistRef.current = true;
     } else {
       // A trip with no list yet starts from its own defaults, not the last trip's list.
+      loadedItemsRef.current = defaultItems;
       setItems(defaultItems);
     }
 
@@ -108,9 +118,30 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
     checklistSyncReadyRef.current = true;
   }, [user?.id, isDemoUser, isLocalTestUser, checklistId, checklistStorageKey]);
 
+  // The other phone (or another tab) changed this list.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== checklistStorageKey || !event.newValue) return;
+      const incoming = loadFromStorage<ChecklistItem[]>(checklistStorageKey);
+      if (!incoming) return;
+      hasLocalChecklistRef.current = true;
+      loadedItemsRef.current = incoming;
+      setItems((prev) => (JSON.stringify(prev) === JSON.stringify(incoming) ? prev : incoming));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [checklistStorageKey]);
+
   // Save changes to Supabase/LocalStorage
   useEffect(() => {
     if (!checklistSyncReadyRef.current) return;
+    if (justLoadedRef.current) {
+      justLoadedRef.current = false;
+      // Still the list from before the load (another trip's, or the defaults).
+      if (items !== loadedItemsRef.current) return;
+    }
+    // Just loaded (or just arrived from the other phone): already saved.
+    if (items === loadedItemsRef.current) return;
     // Save to local storage immediately
     saveToStorage(checklistStorageKey, items);
     if (!hasLocalChecklistRef.current && JSON.stringify(items) === JSON.stringify(defaultItems)) return;

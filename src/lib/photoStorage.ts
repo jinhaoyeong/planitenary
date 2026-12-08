@@ -1,5 +1,6 @@
 import type { DayPhoto } from '../data';
 import { supabase, isSupabaseConfigured, getSupabaseUserId } from './supabase';
+import { deleteSharedFile, isCloudSyncOn, uploadSharedFile } from './cloudSync';
 
 const DB_NAME = 'china-trip-photos';
 const DB_VERSION = 1;
@@ -137,6 +138,170 @@ const downloadPhotoDataUrl = async (storagePath: string): Promise<string | null>
   } catch {
     return null;
   }
+};
+
+/* ─── the private edition: photos shared through the app's own server ───
+ *
+ * Each trip has a shared list of its photos (`photo-records-{trip}`, synced
+ * like any other list); the pictures themselves are files on the server.
+ * This phone keeps its own copies in IndexedDB as before, so they show
+ * without signal.
+ */
+
+interface SharedPhotoRecord {
+  id: string;
+  day: number;
+  caption?: string;
+  createdAt: string;
+  path: string;
+}
+
+interface QueuedPhoto {
+  tripId: string;
+  day: number;
+  id: string;
+}
+
+const recordsKey = (tripId: string) => `photo-records-${tripId}`;
+/** Photos this phone has seen in a shared list: gone from it means removed. */
+const KNOWN_KEY = 'photo-sync-known';
+/** Photos taken on this phone and not on the server yet. */
+const QUEUE_KEY = 'photo-sync-queue';
+
+const readList = <T,>(key: string): T[] => {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+};
+
+const readRecords = (tripId: string) =>
+  readList<SharedPhotoRecord>(recordsKey(tripId)).filter((record) => record && typeof record.id === 'string' && typeof record.path === 'string');
+const writeRecords = (tripId: string, records: SharedPhotoRecord[]) => localStorage.setItem(recordsKey(tripId), JSON.stringify(records));
+const readKnown = () => new Set(readList<string>(KNOWN_KEY));
+const saveKnown = (known: Set<string>) => localStorage.setItem(KNOWN_KEY, JSON.stringify([...known].slice(-5000)));
+const readQueue = () => readList<QueuedPhoto>(QUEUE_KEY);
+const saveQueue = (queue: QueuedPhoto[]) => localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+
+const queuePhoto = (tripId: string, day: number, id: string) => {
+  const queue = readQueue();
+  if (queue.some((item) => item.id === id)) return;
+  saveQueue([...queue, { tripId, day, id }]);
+};
+
+const storedRequest = <T,>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest): Promise<T> =>
+  openDB().then((db) => new Promise<T>((resolve, reject) => {
+    const request = run(db.transaction(STORE_NAME, mode).objectStore(STORE_NAME));
+    request.onsuccess = () => resolve(request.result as T);
+    request.onerror = () => reject(request.error);
+  }));
+
+const getStored = (key: string) => storedRequest<StoredPhoto | undefined>('readonly', (store) => store.get(key));
+const putStored = (item: StoredPhoto) => storedRequest<unknown>('readwrite', (store) => store.put(item));
+const deleteStored = (key: string) => storedRequest<unknown>('readwrite', (store) => store.delete(key));
+const allStored = () => storedRequest<StoredPhoto[]>('readonly', (store) => store.getAll());
+
+/** This trip's photos on this phone (the day key is `{trip}-{day}`). */
+const isTripDayKey = (dayKey: string, tripId: string) =>
+  dayKey.startsWith(`${tripId}-`) && /^\d+$/.test(dayKey.slice(tripId.length + 1));
+
+let flushing: Promise<void> | null = null;
+
+/** Send photos taken on this phone to the server, and add them to the shared list. */
+export const flushPhotoQueue = (): Promise<void> => {
+  if (!isCloudSyncOn()) return Promise.resolve();
+  if (!flushing) {
+    flushing = (async () => {
+      for (const item of readQueue()) {
+        const stored = await getStored(`${getDayKey(item.tripId, item.day)}-${item.id}`);
+        if (stored) {
+          const path = await uploadSharedFile(dataUrlToBlob(stored.photo.dataUrl), item.id);
+          if (!path) break; // no signal: next time
+          const records = readRecords(item.tripId);
+          if (!records.some((record) => record.id === item.id)) {
+            writeRecords(item.tripId, [...records, {
+              id: item.id,
+              day: item.day,
+              caption: stored.photo.caption,
+              createdAt: stored.photo.createdAt,
+              path,
+            }]);
+          }
+          const known = readKnown();
+          known.add(item.id);
+          saveKnown(known);
+        }
+        saveQueue(readQueue().filter((queued) => queued.id !== item.id));
+      }
+    })().finally(() => {
+      flushing = null;
+    });
+  }
+  return flushing;
+};
+
+const reconciling = new Map<string, Promise<void>>();
+
+/**
+ * Bring this phone's photos of a trip in line with the shared list: fetch
+ * the other phone's new ones, drop the ones it removed, and queue this
+ * phone's own ones that were never sent.
+ */
+const syncTripWithShared = (tripId: string): Promise<void> => {
+  const running = reconciling.get(tripId);
+  if (running) return running;
+  const work = (async () => {
+    const records = readRecords(tripId);
+    const shared = new Set(records.map((record) => record.id));
+    const known = readKnown();
+    const queued = new Set(readQueue().map((item) => item.id));
+    const local = (await allStored()).filter((item) => isTripDayKey(item.dayKey, tripId));
+
+    let queuedAny = false;
+    for (const item of local) {
+      if (shared.has(item.photo.id) || queued.has(item.photo.id)) continue;
+      if (known.has(item.photo.id)) {
+        await deleteStored(item.key); // removed on the other phone
+      } else {
+        queuePhoto(tripId, Number(item.dayKey.slice(tripId.length + 1)), item.photo.id);
+        queuedAny = true;
+      }
+    }
+
+    const localById = new Map(local.map((item) => [item.photo.id, item]));
+    for (const record of records) {
+      known.add(record.id);
+      const dayKey = getDayKey(tripId, record.day);
+      const existing = localById.get(record.id);
+      if (existing) {
+        const moved = existing.dayKey !== dayKey;
+        if (moved || existing.photo.caption !== record.caption || existing.photo.createdAt !== record.createdAt) {
+          if (moved) await deleteStored(existing.key);
+          await putStored({
+            key: `${dayKey}-${record.id}`,
+            dayKey,
+            photo: { ...existing.photo, caption: record.caption, createdAt: record.createdAt },
+          });
+        }
+        continue;
+      }
+      const dataUrl = await downloadPhotoDataUrl(record.path);
+      if (!dataUrl) continue; // no signal: next time
+      await putStored({
+        key: `${dayKey}-${record.id}`,
+        dayKey,
+        photo: { id: record.id, dataUrl, caption: record.caption, createdAt: record.createdAt },
+      });
+    }
+    saveKnown(known);
+    if (queuedAny) void flushPhotoQueue();
+  })().finally(() => {
+    reconciling.delete(tripId);
+  });
+  reconciling.set(tripId, work);
+  return work;
 };
 
 // Upload photo to Supabase Storage
@@ -291,6 +456,12 @@ export const savePhoto = async (
     request.onerror = () => reject(request.error);
   });
 
+  if (isCloudSyncOn()) {
+    queuePhoto(itineraryId, dayNumber, photoId);
+    void flushPhotoQueue();
+    return photo;
+  }
+
   // Sync to Supabase in background
   if (isSupabaseConfigured()) {
     const blob = dataUrlToBlob(dataUrl);
@@ -321,6 +492,10 @@ export const getPhotos = async (
   const db = await openDB();
   const dayKey = getDayKey(itineraryId, dayNumber);
 
+  if (isCloudSyncOn()) {
+    await syncTripWithShared(itineraryId).catch((error) => console.error('Failed to sync shared photos:', error));
+  }
+
   const localStoredPhotos = await new Promise<StoredPhoto[]>((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readonly');
     const store = transaction.objectStore(STORE_NAME);
@@ -335,7 +510,7 @@ export const getPhotos = async (
 
   const localPhotoMap = new Map(localStoredPhotos.map((item) => [item.photo.id, item]));
 
-  if (isSupabaseConfigured()) {
+  if (isSupabaseConfigured() && !isCloudSyncOn()) {
     try {
       const remoteRecords = await fetchPhotoRecords(itineraryId, dayNumber);
       const remoteIds = new Set(remoteRecords.map((record) => record.id));
@@ -419,8 +594,16 @@ export const deletePhoto = async (
   const dayKey = getDayKey(itineraryId, dayNumber);
   const key = `${dayKey}-${photoId}`;
 
-  // Get the photo record first to find storage path
-  if (isSupabaseConfigured()) {
+  if (isCloudSyncOn()) {
+    const records = readRecords(itineraryId);
+    const record = records.find((item) => item.id === photoId);
+    if (record) {
+      writeRecords(itineraryId, records.filter((item) => item.id !== photoId));
+      void deleteSharedFile(record.path);
+    }
+    saveQueue(readQueue().filter((item) => item.id !== photoId));
+  } else if (isSupabaseConfigured()) {
+    // Get the photo record first to find storage path
     const records = await fetchPhotoRecords(itineraryId, dayNumber);
     const record = records.find((r) => r.id === photoId);
     if (record) {
@@ -471,6 +654,14 @@ export const updatePhotoCaption = async (
     getRequest.onerror = () => reject(getRequest.error);
   });
 
+  if (isCloudSyncOn()) {
+    const records = readRecords(itineraryId);
+    if (records.some((item) => item.id === photoId)) {
+      writeRecords(itineraryId, records.map((item) => (item.id === photoId ? { ...item, caption } : item)));
+    }
+    return;
+  }
+
   // Sync caption update to Supabase
   if (isSupabaseConfigured()) {
     const records = await fetchPhotoRecords(itineraryId, dayNumber);
@@ -490,6 +681,9 @@ export const getAllPhotosForItinerary = async (
   itineraryId: string
 ): Promise<Record<number, DayPhoto[]>> => {
   const db = await openDB();
+  if (isCloudSyncOn()) {
+    await syncTripWithShared(itineraryId).catch((error) => console.error('Failed to sync shared photos:', error));
+  }
 
   return new Promise((resolve, reject) => {
     const transaction = db.transaction(STORE_NAME, 'readonly');
@@ -562,6 +756,17 @@ export const restorePhotosForItinerary = async (
     transaction.onerror = () => reject(transaction.error);
     transaction.onabort = () => reject(transaction.error);
   });
+
+  if (isCloudSyncOn()) {
+    // Restored photos the shared list no longer has go back up, rather than
+    // being taken for ones the other phone removed.
+    const shared = new Set(readRecords(itineraryId).map((record) => record.id));
+    const known = readKnown();
+    for (const dayPhotos of Object.values(photosByDay || {})) {
+      for (const photo of dayPhotos) if (!shared.has(photo.id)) known.delete(photo.id);
+    }
+    saveKnown(known);
+  }
 };
 
 // Subscribe to real-time photo changes
@@ -569,6 +774,15 @@ export const subscribeToPhotoChanges = (
   itineraryId: string,
   onChange: () => void
 ): (() => void) => {
+  if (isCloudSyncOn()) {
+    const key = recordsKey(itineraryId);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === key) onChange();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }
+
   if (!isSupabaseConfigured()) {
     return () => {};
   }
@@ -605,6 +819,7 @@ export const subscribeToPhotoChanges = (
 export const syncAllPhotosFromRemote = async (
   itineraryId: string
 ): Promise<void> => {
+  if (isCloudSyncOn()) return syncTripWithShared(itineraryId);
   if (!isSupabaseConfigured()) return;
 
   const db = await openDB();

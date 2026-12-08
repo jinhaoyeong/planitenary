@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ActivityType, Itinerary } from '../data';
 import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { isCloudSyncOn, isSharedFilePath, uploadSharedFile } from '../lib/cloudSync';
 import { useAuth } from '../contexts/AuthContext';
 import { PageHeader } from './ui/PageHeader';
 
@@ -50,7 +51,7 @@ const toSafeHttpLink = (value: string) => normalizeLink(value).replace(/^http:\/
 const normalizeMediaUrl = (value: string) => {
   const trimmed = value.trim();
   if (!trimmed) return '';
-  if (trimmed.startsWith('data:')) return trimmed;
+  if (trimmed.startsWith('data:') || isSharedFilePath(trimmed)) return trimmed;
   if (trimmed.startsWith('//')) return `https:${trimmed}`;
   if (/^https?:\/\//i.test(trimmed)) return trimmed.replace(/^http:\/\//i, 'https://');
   return toSafeHttpLink(trimmed);
@@ -125,6 +126,16 @@ const uploadScreenshotsToSupabase = async (fileList: FileList | null, itineraryI
     .slice(0, MAX_SCREENSHOTS);
 
   if (selectedFiles.length === 0) return [];
+
+  // The private edition shares screenshots through its own server, and keeps
+  // any it can't send yet inside the draft until there's signal.
+  if (isCloudSyncOn()) {
+    const kept: string[] = [];
+    for (const file of selectedFiles) {
+      kept.push((await uploadSharedFile(file)) ?? (await fileToDataUrl(file)));
+    }
+    return kept.filter(Boolean);
+  }
 
   if (!isSupabaseConfigured() || !userId) {
     return filesToDataUrls(fileList);

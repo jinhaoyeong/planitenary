@@ -19,6 +19,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { SkeletonCard } from './ui/Skeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
+import { deleteSharedFile, isCloudSyncOn, isSharedFilePath, uploadSharedFile } from '../lib/cloudSync';
 
 const BUCKET = 'trip-documents';
 
@@ -35,7 +36,7 @@ export interface TripDocumentRow {
 }
 
 function publicUrlForPath(path: string): string {
-  if (path.startsWith('data:') || path.startsWith('blob:') || path.startsWith('http://') || path.startsWith('https://')) {
+  if (path.startsWith('data:') || path.startsWith('blob:') || path.startsWith('http://') || path.startsWith('https://') || isSharedFilePath(path)) {
     return path;
   }
   const { data } = supabase.storage.from(BUCKET).getPublicUrl(path);
@@ -52,6 +53,18 @@ const readLocalFile = (file: File): Promise<ParsedFile> => new Promise((resolve,
   reader.onerror = () => reject(reader.error ?? new Error(`Could not read ${file.name}.`));
   reader.readAsDataURL(file);
 });
+
+/**
+ * Keep an attachment for the private edition: on the server for both phones
+ * when there's signal, otherwise inside the list until it can be sent.
+ */
+const keepLocalFile = async (file: File): Promise<ParsedFile> => {
+  if (isCloudSyncOn()) {
+    const path = await uploadSharedFile(file);
+    if (path) return { path, name: file.name, type: file.type || 'application/octet-stream' };
+  }
+  return readLocalFile(file);
+};
 
 function isImageMime(mime: string): boolean {
   return mime.startsWith('image/');
@@ -128,6 +141,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
   const [sessionCategories, setSessionCategories] = useState<string[]>([]);
 
   const localMode = isDemoUser || isLocalTestUser;
+  const shared = localMode && isCloudSyncOn();
   const configured = isSupabaseConfigured() && Boolean(user) && !localMode;
   const canUseDocuments = configured || localMode;
   const localStorageKey = `documents-${isDemoUser ? 'demo' : user?.id ?? 'local'}-${itineraryId}`;
@@ -190,6 +204,16 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
     void fetchRows();
   }, [fetchRows]);
 
+  // The other phone (or another tab) changed the documents.
+  useEffect(() => {
+    if (!localMode) return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === localStorageKey) void fetchRows();
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [localMode, localStorageKey, fetchRows]);
+
   useEffect(() => {
     if (!configured) return;
     const channel = supabase
@@ -245,7 +269,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
 
       // Demo/local accounts keep attachments on this device as data URLs.
       if (localMode && files.length > 0) {
-        uploadedFiles.push(...await Promise.all(files.map(readLocalFile)));
+        uploadedFiles.push(...await Promise.all(files.map(keepLocalFile)));
       } else if (files.length > 0) {
         for (const file of files) {
           const safeName = file.name.replace(/[^\w.-]/g, '_').slice(0, 120) || 'attachment';
@@ -365,7 +389,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
 
   const handleDelete = async (row: TripDocumentRow) => {
     if (!canUseDocuments) return;
-    const ok = window.confirm(`${localMode ? 'Remove' : 'Remove for everyone'} “${row.title}”?`);
+    const ok = window.confirm(`${!localMode ? 'Remove for everyone' : shared ? 'Remove for both phones:' : 'Remove'} “${row.title}”?`);
     if (!ok) return;
     setDeletingId(row.id);
     try {
@@ -373,6 +397,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
         const nextRows = rows.filter(item => item.id !== row.id);
         saveToStorage(localStorageKey, nextRows);
         setRows(nextRows);
+        parseDocumentData(row).files.forEach((file) => void deleteSharedFile(file.path));
       } else {
         const parsedFiles = parseDocumentData(row).files;
         if (parsedFiles.length > 0 && parsedFiles[0].path) {
@@ -710,7 +735,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
           </h2>
           <p className="mt-1.5 text-sm md:text-base max-w-xl" style={{ color: 'var(--ink-muted)' }}>
             Tickets, visas, bookings and scans. Tap a file to open it full screen.{' '}
-            {localMode ? 'Saved on this phone only.' : 'Shared between both phones.'}
+            {localMode && !shared ? 'Saved on this phone only.' : 'Shared between both phones.'}
           </p>
         </div>
         <button

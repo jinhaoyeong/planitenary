@@ -518,6 +518,20 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itinerary.id, transportAtHome, foodAtHome, activitiesAtHome, costs, homeCurrency, user?.id, isDemoUser, isLocalTestUser]); // Explicitly include dependencies
 
+  // The other phone (or another tab) changed this budget.
+  useEffect(() => {
+    const key = getBudgetStorageKey(itinerary.id);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== key || !event.newValue) return;
+      const incoming = normalizeBudget(loadFromStorage<CustomBudget>(key));
+      if (!incoming) return;
+      hasLocalBudgetRef.current = true;
+      setCustomBudget((prev) => (JSON.stringify(prev) === JSON.stringify(incoming) ? prev : incoming));
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [itinerary.id]);
+
   useEffect(() => {
     if (!budgetSyncReadyRef.current) return;
     const updatedAt = new Date().toISOString();
