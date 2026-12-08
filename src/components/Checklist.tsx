@@ -253,23 +253,23 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
 
       {/* Controls */}
       <div className="bg-white dark:bg-slate-900 p-5 md:p-6 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-6 transition-colors duration-300">
-        <div className="flex flex-col md:flex-row justify-between gap-6">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           {/* Filters */}
           <div className="space-y-3">
             <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Filter by Category</label>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
               {categories.map(cat => (
                 <button
                   key={cat}
                   onClick={() => setActiveCategory(cat)}
                   className={clsx(
-                    "px-3 py-2 md:px-4 md:py-2.5 rounded-3xl text-xs md:text-sm font-medium transition-all flex items-center gap-1.5 md:gap-2",
+                    "h-9 px-2 sm:px-3 text-xs gap-1.5 md:h-11 md:px-4 md:text-sm md:gap-2 rounded-full font-medium transition-all flex items-center justify-center",
                     activeCategory === cat
                       ? "bg-emerald-500 dark:bg-emerald-600 text-white shadow-md"
                       : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
                   )}
                 >
-                  <CategoryIcon category={cat} className="w-3.5 h-3.5 md:w-4 md:h-4" />
+                  <CategoryIcon category={cat} className="hidden sm:block w-3.5 h-3.5 md:w-4 md:h-4" />
                   {cat}
                 </button>
               ))}
@@ -277,39 +277,46 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
           </div>
 
           {/* Add Item */}
-          <div className="space-y-3 flex-1">
-             <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Add Custom Item</label>
+          <div className="space-y-3 flex-1 min-w-0 lg:max-w-xl">
+             <label htmlFor="checklist-new-item" className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Add Custom Item</label>
              <div className="flex flex-col sm:flex-row gap-2 min-w-0">
-               <input 
-                 type="text" 
+               <input
+                 id="checklist-new-item"
+                 type="text"
                  value={newItemText}
                  onChange={(e) => setNewItemText(e.target.value)}
                  onKeyDown={(e) => e.key === 'Enter' && addItem()}
                  placeholder="Add new checklist item..."
-                 className="editorial-input flex-1 min-w-0"
+                 className="editorial-input h-11 flex-1 min-w-0"
                />
-               <div className="flex gap-2">
-                 <select
-                   value={newItemCategory}
-                   onChange={(e) => setNewItemCategory(e.target.value as Category)}
-                   className="editorial-input flex-1 sm:flex-none"
-                 >
-                   <option value="Packing">Packing</option>
-                   <option value="Pre-trip">Pre-trip</option>
-                   <option value="Daily">Daily</option>
-                 </select>
-                 <button 
+               <div className="flex gap-2 shrink-0">
+                 {/* The field styles fill their box, so the box sets the width. */}
+                 <div className="flex-1 sm:flex-none sm:w-36">
+                   <select
+                     value={newItemCategory}
+                     onChange={(e) => setNewItemCategory(e.target.value as Category)}
+                     aria-label="Category for the new item"
+                     className="editorial-select h-11"
+                   >
+                     <option value="Packing">Packing</option>
+                     <option value="Pre-trip">Pre-trip</option>
+                     <option value="Daily">Daily</option>
+                   </select>
+                 </div>
+                 <button
+                   type="button"
                    onClick={addItem}
-                   className="p-2.5 bg-emerald-500 dark:bg-emerald-600 text-white rounded-3xl hover:bg-emerald-600 dark:hover:bg-emerald-500 transition-colors"
+                   disabled={!newItemText.trim()}
+                   className="pill-btn pill-primary h-11 shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
                  >
-                   <Plus className="w-5 h-5" />
+                   <Plus className="w-4 h-4" /> Add
                  </button>
                </div>
              </div>
           </div>
         </div>
-        
-        <div className="flex justify-end pt-2 border-t border-slate-50 dark:border-slate-800">
+
+        <div className="flex justify-end pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
            <button 
              onClick={resetProgress}
              className="text-xs md:text-sm text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 flex items-center gap-1 transition-colors px-2 py-1"
