@@ -60,12 +60,12 @@ export function SecurityPanel() {
       </p>
 
       {!cloudAccount && (
-        <div className="mt-5 rounded-2xl p-4 text-sm" style={{ background: 'var(--accent-soft)', color: 'var(--ink)', border: '1px solid var(--border)' }}>
+        <div className="mt-5 rounded-2xl p-4 text-sm" style={{ background: 'var(--accent-soft)', color: 'var(--ink)', border: '2px solid var(--outline)' }}>
           Security changes are available for cloud accounts. Demo and local test accounts remain device-only — sign in with email/password to manage 2FA.
         </div>
       )}
       {status && (
-        <div className="mt-5 rounded-2xl p-4 text-sm" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+        <div className="mt-5 rounded-2xl p-4 text-sm" style={{ background: 'var(--bg)', border: '2px solid var(--outline)' }}>
           {status}
         </div>
       )}
@@ -74,7 +74,7 @@ export function SecurityPanel() {
         <TotpEnrollmentCard />
       </div>
 
-      <div className="mt-5 rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+      <div className="mt-5 rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '2px solid var(--outline)' }}>
         <h3 className="font-display text-2xl">Confirm sensitive changes</h3>
         <p className="text-sm mt-2" style={{ color: 'var(--ink-muted)' }}>
           Password, email, and phone updates require your current password
@@ -105,7 +105,7 @@ export function SecurityPanel() {
       </div>
 
       <div className="mt-6 grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <div className="rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+        <div className="rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '2px solid var(--outline)' }}>
           <KeyRound className="w-5 h-5" style={{ color: 'var(--accent)' }} />
           <h3 className="font-display text-2xl mt-3">Change password</h3>
           <input
@@ -141,7 +141,7 @@ export function SecurityPanel() {
           </button>
         </div>
 
-        <div className="rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+        <div className="rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '2px solid var(--outline)' }}>
           <Mail className="w-5 h-5" style={{ color: 'var(--accent)' }} />
           <h3 className="font-display text-2xl mt-3">Change email</h3>
           <p className="text-xs mt-2 truncate" style={{ color: 'var(--ink-muted)' }}>Current: {user.email}</p>
@@ -177,7 +177,7 @@ export function SecurityPanel() {
           </button>
         </div>
 
-        <div className="rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+        <div className="rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '2px solid var(--outline)' }}>
           <Phone className="w-5 h-5" style={{ color: 'var(--accent)' }} />
           <h3 className="font-display text-2xl mt-3">Phone number</h3>
           <input
@@ -242,7 +242,7 @@ export function SecurityPanel() {
         </div>
       </div>
 
-      <div className="mt-5 rounded-3xl p-4 sm:p-5 flex items-start gap-3" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+      <div className="mt-5 rounded-3xl p-4 sm:p-5 flex items-start gap-3" style={{ background: 'var(--bg)', border: '2px solid var(--outline)' }}>
         <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
         <div>
           <h3 className="font-semibold">Security notification emails</h3>

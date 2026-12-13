@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, DollarSign, Calendar, Edit2, Save, Plus, X, Wallet, Receipt } from 'lucide-react';
+import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, Calendar, Edit2, Save, Plus, X, Wallet, Receipt } from 'lucide-react';
 import type { Itinerary } from '../data';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
@@ -11,6 +12,7 @@ import { LEGACY_BUDGET_CURRENCY, describeTripPlaces, listPlaces, tripCurrencies,
 import { TripPlacesDialog } from './TripPlacesDialog';
 import { walletFor, type WalletCopy } from '../edition';
 import { useAuth } from '../contexts/AuthContext';
+import { PageHeader } from './ui/PageHeader';
 import { CurrencySelector, CompactCurrencySelector } from './CurrencySelector';
 import { useDayCountries } from '../hooks/useDayCountries';
 import { currencyOfCountry } from '../lib/countries';
@@ -235,12 +237,15 @@ const BudgetCard = ({
   return (
     <div className="bg-white dark:bg-slate-900 p-4 md:p-6 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 hover:shadow-lg hover:-translate-y-1 transition-all relative overflow-hidden group h-full flex flex-col">
       <div className="flex justify-between items-start mb-4">
-        <div className="p-2.5 md:p-3 rounded-3xl bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 group-hover:bg-rose-50 dark:group-hover:bg-rose-900/30 group-hover:text-rose-500 dark:group-hover:text-rose-400 transition-colors shrink-0">
+        <div
+          className="w-11 h-11 md:w-12 md:h-12 rounded-xl flex items-center justify-center shrink-0"
+          style={{ backgroundColor: 'var(--accent-soft)', border: '2px solid var(--outline)', color: 'var(--ink)' }}
+        >
           <Icon className="w-5 h-5 md:w-6 md:h-6" />
         </div>
         {percentage && (
-          <span className="px-2 py-1 bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[11px] md:text-xs font-bold rounded-xl border border-slate-100 dark:border-slate-700 group-hover:border-rose-100 dark:group-hover:border-rose-900/50 group-hover:text-rose-500 dark:group-hover:text-rose-400 transition-colors shrink-0">
-            {percentage}%
+          <span className="text-[13px] font-bold shrink-0 pt-1" style={{ color: 'var(--ink-muted)' }}>
+            {percentage}% of the total
           </span>
         )}
       </div>
@@ -272,13 +277,13 @@ const BudgetCard = ({
           />
         </div>
       ) : (
-        <div className="text-xl md:text-2xl font-bold text-slate-900 dark:text-slate-200 mb-2 leading-tight break-words">{range}</div>
+        <div className="font-display text-lg md:text-xl mb-2 leading-tight break-words tabular-nums" style={{ color: 'var(--ink)' }}>{range}</div>
       )}
       
-      <p className="text-xs md:text-sm text-slate-500 dark:text-slate-400 mb-4 min-h-[40px]">{description}</p>
+      <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 min-h-[40px]">{description}</p>
 
       <div className="mt-auto pt-4 border-t border-slate-50 dark:border-slate-800 space-y-2">
-        <h4 className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2 group-hover:text-rose-400 transition-colors">Estimated Costs</h4>
+        <h4 className="text-sm font-bold mb-2" style={{ color: 'var(--ink)' }}>What’s in it</h4>
 
         {details && details.map((detail, idx) => (
           isEditing && detail.id ? (
@@ -303,7 +308,7 @@ const BudgetCard = ({
               </div>
             </div>
           ) : (
-            <div key={idx} className="flex justify-between gap-2 text-xs md:text-sm">
+            <div key={idx} className="flex justify-between gap-2 text-sm">
               <span className="text-slate-600 dark:text-slate-300 break-words">{detail.label}</span>
               <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap shrink-0">{getDisplayItemCost(detail)}</span>
             </div>
@@ -315,17 +320,17 @@ const BudgetCard = ({
             onClick={() => onAddItem(categoryKey)}
             className="w-full py-1.5 text-xs bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl flex items-center justify-center gap-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-medium mt-2"
           >
-            <Plus className="w-3 h-3" /> Add Item
+            <Plus className="w-3 h-3" /> Add item
           </button>
         )}
       </div>
       
       {/* Progress Bar Visual */}
       {!isEditing && percentage && (
-        <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-xl mt-4 overflow-hidden">
+        <div className="w-full h-3 rounded-full mt-4 overflow-hidden" style={{ border: '2px solid var(--outline)' }}>
           <div 
-            className="h-full bg-slate-800 dark:bg-rose-500 group-hover:bg-rose-500 transition-colors duration-500"
-            style={{ width: `${percentage}%` }}
+            className="h-full"
+            style={{ width: `${percentage}%`, backgroundColor: 'var(--accent)' }}
           ></div>
         </div>
       )}
@@ -774,17 +779,17 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
     <div className="space-y-6 md:space-y-8 pb-20">
 
       {/* Header Section */}
-      <div className="text-center max-w-4xl mx-auto mb-6 md:mb-10 px-4">
-        <div className="py-4">
-          <h2 className="font-display text-3xl md:text-4xl tracking-tight" style={{ color: 'var(--ink)' }}>Budget</h2>
-          <p className="mt-1.5 max-w-2xl mx-auto text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
-            {activeView === 'budget'
+      <div>
+        <div>
+          <PageHeader
+            title="Budget"
+            subtitle={activeView === 'budget'
               ? (itinerary.cities.length > 0
                 ? `Estimate for ${wallet ? `${wallet.audience} in ` : ''}${listPlaces(itinerary.cities)}, in ${currencySymbol} (${display}).`
                 : 'Add where you’re going to get a first estimate.')
               : `What you’ve spent so far, in ${currencySymbol} (${display}).`}
-          </p>
-          <div className="mt-3 mb-6 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-sm" style={{ color: 'var(--ink-muted)' }}>
+          />
+          <div className="-mt-3 mb-5 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm" style={{ color: 'var(--ink-muted)' }}>
             <span>{describeTripPlaces(places.home, places.destinations)}</span>
             {onItineraryChange && (
               <button
@@ -799,39 +804,31 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
           </div>
 
           {/* Segmented Control for Views */}
-          <div className="flex justify-center mb-6">
-            <div className="bg-slate-100 dark:bg-slate-800 p-1 rounded-2xl flex items-center shadow-inner inline-flex">
+          <div className="mb-4 flex w-full sm:w-auto sm:inline-flex p-1 gap-1 rounded-2xl" style={{ backgroundColor: 'var(--surface)', border: '2px solid var(--outline)' }}>
+            {([
+              { view: 'budget', label: 'The estimate', icon: Wallet },
+              { view: 'expenses', label: 'What we spent', icon: Receipt },
+            ] as const).map(({ view, label, icon: Icon }) => (
               <button
-                onClick={() => setActiveView('budget')}
-                className={clsx(
-                  "px-4 md:px-6 py-2.5 rounded-xl text-sm font-bold transition-all duration-200 flex items-center gap-2",
-                  activeView === 'budget'
-                    ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                )}
+                key={view}
+                type="button"
+                onClick={() => setActiveView(view)}
+                aria-pressed={activeView === view}
+                className="flex-1 sm:flex-none min-h-11 px-3 sm:px-5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                style={activeView === view
+                  ? { backgroundColor: 'var(--ink)', color: 'var(--bg)' }
+                  : { color: 'var(--ink)' }}
               >
-                <DollarSign className="w-4 h-4" />
-                Budget Plan
+                <Icon className="w-4 h-4" aria-hidden="true" />
+                {label}
               </button>
-              <button
-                onClick={() => setActiveView('expenses')}
-                className={clsx(
-                  "px-4 md:px-6 py-2.5 rounded-xl text-sm font-bold transition-all duration-200 flex items-center gap-2",
-                  activeView === 'expenses'
-                    ? "bg-white dark:bg-slate-700 text-emerald-600 dark:text-emerald-400 shadow-sm"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
-                )}
-              >
-                <Receipt className="w-4 h-4" />
-                Actual Expenses
-              </button>
-            </div>
+            ))}
           </div>
 
           {/* Currency Selector and Edit Button - Separate section below title */}
-          <div className="flex flex-col sm:flex-row justify-center items-stretch sm:items-center gap-3 sm:gap-4 w-full">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4 w-full">
             {/* Mobile: Compact Selector | Desktop: Full Selector */}
-            <div className="sm:hidden w-full flex justify-center">
+            <div className="sm:hidden flex">
               <CompactCurrencySelector money={money} />
             </div>
             <div className="hidden sm:block max-w-full overflow-x-auto">
@@ -841,12 +838,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             {activeView === 'budget' && (
               <button
                 onClick={() => setIsEditing(!isEditing)}
-                className={clsx(
-                  "flex items-center justify-center gap-2 px-4 py-2.5 rounded-3xl text-xs font-bold transition-all border shrink-0 w-full sm:w-auto",
-                  isEditing
-                    ? "bg-rose-500 text-white shadow-lg shadow-rose-500/30 border-rose-600"
-                    : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-emerald-200 dark:hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
-                )}
+                className={clsx('pill-btn pill-sm', isEditing ? 'pill-primary' : 'pill-ghost')}
               >
                 {isEditing ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
                 {isEditing ? 'Done' : 'Edit'}
@@ -862,7 +854,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
           <div className="relative z-10">
             <div className="eyebrow justify-center mb-4">{wallet?.totalEyebrow ?? 'Total estimate'}</div>
             <div
-              className="font-display text-5xl sm:text-6xl md:text-[7rem] leading-[0.92] break-words tracking-tight"
+              className="font-display text-[2rem] sm:text-5xl md:text-7xl leading-tight break-words tabular-nums"
               style={{ color: 'var(--ink)' }}
             >
               {currencySymbol}{Math.round(toDisplay(totalMin)).toLocaleString()}
@@ -873,12 +865,12 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
               {wallet?.rangeNote ?? `For ${itinerary.days.length} ${itinerary.days.length === 1 ? 'day' : 'days'}. It updates as you add plans with costs.`}
             </div>
 
-            <div className="flex flex-col sm:flex-row justify-center gap-3 md:gap-4 text-xs md:text-sm font-medium">
-              <span className="bg-slate-50 dark:bg-slate-800 px-3 md:px-4 py-1.5 rounded-xl flex items-center justify-center gap-2 border-2 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300">
-                <Calendar className="w-4 h-4 text-slate-400 dark:text-slate-500" /> {itinerary.days.length} {itinerary.days.length === 1 ? 'Day' : 'Days'}
+            <div className="flex flex-wrap justify-center gap-2.5 text-sm font-bold">
+              <span className="px-3 py-1 rounded-lg inline-flex items-center gap-2" style={{ border: '2px solid var(--outline)' }}>
+                <Calendar className="w-4 h-4" aria-hidden="true" /> {itinerary.days.length} {itinerary.days.length === 1 ? 'day' : 'days'}
               </span>
-              <span className="bg-slate-50 dark:bg-slate-800 px-3 md:px-4 py-1.5 rounded-xl flex items-center justify-center gap-2 border-2 border-slate-200 dark:border-slate-600 text-slate-600 dark:text-slate-300">
-                <CreditCard className="w-4 h-4 text-slate-400 dark:text-slate-500" /> Mid-range
+              <span className="px-3 py-1 rounded-lg inline-flex items-center gap-2" style={{ border: '2px solid var(--outline)' }}>
+                <CreditCard className="w-4 h-4" aria-hidden="true" /> Mid-range
               </span>
             </div>
           </div>
@@ -890,27 +882,30 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-4 md:p-6 border border-slate-100 dark:border-slate-800 shadow-sm">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 mb-4">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 md:p-3 bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-3xl">
-                <Wallet className="w-5 h-5 md:w-6 md:h-6" />
+              <div
+                className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+                style={{ backgroundColor: 'var(--accent-soft)', border: '2px solid var(--outline)', color: 'var(--ink)' }}
+              >
+                <Wallet className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="text-lg md:text-xl font-bold text-slate-900 dark:text-white">Actual Expenses</h3>
+                <h3 className="text-lg md:text-xl font-bold text-slate-900 dark:text-white">What we spent</h3>
                 <p className="text-sm text-slate-500 dark:text-slate-400">Add what you spend as you go</p>
               </div>
             </div>
             <button
               onClick={() => setShowAddExpenseModal(true)}
-              className="flex items-center gap-2 bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-2xl text-sm font-bold transition-colors w-full sm:w-auto justify-center"
+              className="pill-btn pill-primary w-full sm:w-auto justify-center"
             >
-              <Plus className="w-4 h-4" /> Add Expense
+              <Plus className="w-4 h-4" /> Add expense
             </button>
           </div>
 
           {/* Settlement Summary */}
           <div className="grid grid-cols-1 gap-3 mb-4">
-            <div className="bg-slate-50 dark:bg-slate-800/50 p-4 rounded-2xl border border-slate-100 dark:border-slate-700/50 text-center">
-              <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Total Spent</div>
-              <div className="text-xl font-bold text-slate-900 dark:text-white">
+            <div className="p-4 rounded-2xl border-2 text-center" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--outline)' }}>
+              <div className="text-sm font-semibold mb-1" style={{ color: 'var(--ink-muted)' }}>Total so far</div>
+              <div className="font-display text-2xl tabular-nums" style={{ color: 'var(--ink)' }}>
                 {currencySymbol} {money.amount(getExpensesTotal(), display, 2)}
               </div>
             </div>
@@ -920,7 +915,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
           <div className="space-y-2.5">
             {(customBudget.expenses || []).length === 0 ? (
               <div className="text-center py-4 text-slate-400 dark:text-slate-500 text-sm">
-                No expenses recorded yet. Start tracking your spending!
+                Nothing yet. Tap “Add expense” after you pay for something.
               </div>
             ) : (
               [...(customBudget.expenses || [])].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()).map(expense => (
@@ -1124,9 +1119,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
         }}
       />
 
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {showAddItemModal && addItemCategory && (
-          <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-2 sm:p-4 pt-10 sm:pt-4 overflow-y-auto">
+          <div className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-2 sm:p-4 pt-10 sm:pt-4 overflow-y-auto">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1148,7 +1143,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
               </button>
 
               <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-white mb-5 sm:mb-6 pr-8">
-                Add Item to {categoryLabels[addItemCategory]}
+                Add item to {categoryLabels[addItemCategory]}
               </h3>
 
               <div className="space-y-4">
@@ -1174,18 +1169,18 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
 
                 <button
                   onClick={confirmAddCategoryItem}
-                  className="w-full bg-slate-900 dark:bg-emerald-600 text-white font-bold py-3.5 rounded-3xl hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg shadow-slate-900/20 flex items-center justify-center gap-2 mt-4"
+                  className="pill-btn pill-primary w-full justify-center min-h-12"
                 >
                   <Save className="w-5 h-5" />
-                  Save Item
+                  Save item
                 </button>
               </div>
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
 
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {showAddExpenseModal && (
           <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
             <motion.div
@@ -1209,7 +1204,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
               </button>
 
               <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">
-                Add New Expense
+                Add an expense
               </h3>
 
               <div className="space-y-4">
@@ -1240,16 +1235,16 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
                 <button
                   onClick={handleAddExpense}
                   disabled={!expenseDraft.description || !expenseDraft.amount}
-                  className="w-full bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 disabled:hover:bg-emerald-500 text-white font-bold py-3.5 rounded-3xl transition-all shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 mt-4"
+                  className="pill-btn pill-primary w-full justify-center min-h-12"
                 >
                   <Save className="w-5 h-5" />
-                  Save Expense
+                  Save expense
                 </button>
               </div>
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
 
     </div>
   );

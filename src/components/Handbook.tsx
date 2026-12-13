@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { ActivityType, Itinerary } from '../data';
 import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -179,6 +180,7 @@ export const Draft = ({
   const [screenshots, setScreenshots] = useState<string[]>([]);
   const [day, setDay] = useState<number>(itinerary.days[0]?.day ?? 1);
   const [type, setType] = useState<ActivityType>('other');
+  const [showDetails, setShowDetails] = useState(false);
   const [editingDraft, setEditingDraft] = useState<DraftItem | null>(null);
   const [readingDraft, setReadingDraft] = useState<DraftItem | null>(null);
   const [readerMode, setReaderMode] = useState<'rednote' | 'image' | null>(null);
@@ -564,12 +566,13 @@ export const Draft = ({
     setTime('');
     setScreenshots([]);
     setType('other');
+    setShowDetails(false);
   };
 
   const removeDraft = (id: string, options?: { skipConfirm?: boolean }) => {
     const targetDraft = drafts.find((item) => item.id === id);
     if (!options?.skipConfirm) {
-      const confirmed = window.confirm(`Delete draft "${targetDraft?.name || 'this item'}"?`);
+      const confirmed = window.confirm(`Delete the idea "${targetDraft?.name || 'this item'}"?`);
       if (!confirmed) return;
     }
     setDrafts((prev) => prev.filter((item) => item.id !== id));
@@ -644,7 +647,7 @@ export const Draft = ({
             {
               time: item.time,
               name: item.name,
-              description: detail || 'Added from draft',
+              description: detail || 'Added from Ideas',
               type: item.type
             }
           ]
@@ -676,11 +679,12 @@ export const Draft = ({
 
   return (
     <div className="space-y-8 md:space-y-12">
-      <PageHeader title="Draft" subtitle="Places you come across before you decide. Move the good ones into a day." />
+      <PageHeader title="Ideas" subtitle="Save places you come across. When you decide, move the good ones into a day." />
       <div className="editorial-card p-5 md:p-7 space-y-4">
         <span className="eyebrow">Add an idea</span>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <input
+            aria-label="Place or idea name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Place or idea name"
@@ -689,10 +693,12 @@ export const Draft = ({
           <input
             value={link}
             onChange={(e) => setLink(e.target.value)}
-            placeholder="Link (Google Maps, website, social post, etc.)"
+            aria-label="Link"
+            placeholder="Link, if you have one"
             className="editorial-input"
           />
           <select
+            aria-label="Which day it might fit"
             value={day}
             onChange={(e) => setDay(Number(e.target.value))}
             className="editorial-input"
@@ -703,14 +709,16 @@ export const Draft = ({
               </option>
             ))}
           </select>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {showDetails && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
+              aria-label="Time"
               value={time}
               onChange={(e) => setTime(e.target.value)}
               placeholder="Time (optional)"
               className="editorial-input"
             />
             <select
+              aria-label="Kind of place"
               value={type}
               onChange={(e) => setType(e.target.value as ActivityType)}
               className="editorial-input"
@@ -721,16 +729,27 @@ export const Draft = ({
                 </option>
               ))}
             </select>
-          </div>
+          </div>}
         </div>
-        <textarea
+        <button
+          type="button"
+          onClick={() => setShowDetails((current) => !current)}
+          aria-expanded={showDetails}
+          className="inline-flex items-center gap-2 min-h-10 text-sm font-bold underline underline-offset-4"
+          style={{ color: 'var(--ink)' }}
+        >
+          {showDetails ? <X className="w-4 h-4" aria-hidden="true" /> : <Plus className="w-4 h-4" aria-hidden="true" />}
+          {showDetails ? 'Hide the extra details' : 'Add a time, type, notes or screenshots'}
+        </button>
+        {showDetails && <textarea
+          aria-label="Notes"
           value={note}
           onChange={(e) => setNote(e.target.value)}
           rows={3}
-          placeholder="Add quick notes, must-try items, budget, reminders..."
+          placeholder="What to try, how much it costs, anything to remember"
           className="editorial-input"
-        />
-        <div className="space-y-2">
+        />}
+        {showDetails && <div className="space-y-2">
           <label className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 dark:text-slate-200">
             <ImagePlus className="w-4 h-4" />
             Screenshots
@@ -760,21 +779,21 @@ export const Draft = ({
               ))}
             </div>
           )}
-        </div>
+        </div>}
         <button
           onClick={addDraft}
-          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-rose-500 text-white font-semibold hover:bg-rose-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="pill-btn pill-primary w-full sm:w-auto justify-center min-h-12"
           disabled={!name.trim()}
         >
           <Plus className="w-4 h-4" />
-          Save Draft
+          Save idea
         </button>
       </div>
 
       <div className="space-y-3">
         {drafts.length === 0 && (
-          <div className="bg-white dark:bg-slate-900 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 p-8 text-center text-slate-500 dark:text-slate-400">
-            No drafts yet. Save your first idea above.
+          <div className="rounded-2xl p-8 text-center text-[15px]" style={{ border: '2px dashed var(--outline)', color: 'var(--ink-muted)' }}>
+            No ideas yet. Save your first one above and it shows up here.
           </div>
         )}
         {drafts.map((item) => (
@@ -871,7 +890,7 @@ export const Draft = ({
                 <div className="flex flex-col sm:flex-row flex-wrap gap-2">
                   <button
                     onClick={saveEditDraft}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="pill-btn pill-primary w-full sm:w-auto justify-center min-h-12"
                     disabled={!editingDraft.name.trim()}
                   >
                     <Save className="w-4 h-4" />
@@ -879,7 +898,7 @@ export const Draft = ({
                   </button>
                   <button
                     onClick={cancelEditDraft}
-                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-semibold hover:bg-slate-300 dark:hover:bg-slate-600 transition-colors"
+                    className="pill-btn pill-soft w-full sm:w-auto justify-center min-h-12"
                   >
                     <X className="w-4 h-4" />
                     Cancel
@@ -930,19 +949,19 @@ export const Draft = ({
                       <div className="flex flex-col sm:flex-row flex-wrap gap-2">
                         <button
                           onClick={() => openRedNoteReader(item)}
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 transition-opacity"
+                          className="pill-btn pill-primary w-full sm:w-auto justify-center min-h-12"
                         >
                           <BookOpen className="w-3.5 h-3.5" />
-                          Read Post
+                          Read the post
                         </button>
                         <a
                           href={toSafeHttpLink(item.link)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors"
+                          className="pill-btn pill-primary w-full sm:w-auto justify-center min-h-12"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />
-                          Open Source
+                          Open the link
                         </a>
                       </div>
                     </div>
@@ -975,18 +994,18 @@ export const Draft = ({
                 {item.note && <p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{item.note}</p>}
                 <button
                   onClick={() => finalizeDraft(item)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-emerald-500 text-white text-sm font-semibold hover:bg-emerald-600 transition-colors"
+                  className="pill-btn pill-primary w-full sm:w-auto justify-center min-h-12"
                 >
                   <CheckCircle2 className="w-4 h-4" />
-                  Finalize to Itinerary
+                  Move into the plan
                 </button>
               </>
             )}
           </div>
         ))}
       </div>
-      {readingDraft && readerMode && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-1.5 sm:p-4">
+      {readingDraft && readerMode && createPortal(
+        <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-1.5 sm:p-4">
           <div className="w-full max-w-5xl h-[96dvh] sm:h-auto sm:max-h-[90vh] bg-white dark:bg-slate-900 rounded-lg sm:rounded-lg border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
               <h3 className="text-sm md:text-base font-bold text-slate-900 dark:text-white line-clamp-1">
@@ -1036,7 +1055,8 @@ export const Draft = ({
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

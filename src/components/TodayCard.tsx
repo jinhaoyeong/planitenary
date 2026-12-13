@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ArrowRight, CalendarClock, Navigation, Sun } from 'lucide-react';
+import { ArrowRight, Navigation, Sun } from 'lucide-react';
 import type { Activity, DayPlan, Itinerary } from '../data';
 import { countryFlag, countryName } from '../lib/countries';
 import { googleMapsSearchUrl, packFor } from '../lib/destinationPacks';
@@ -11,15 +11,15 @@ const placeQuery = (activity: Activity, city: string) =>
 function DirectionsLinks({ activity, city, country }: { activity: Activity; city: string; country: string }) {
   const query = placeQuery(activity, city);
   const localMap = packFor(country).localMap;
-  const linkStyle = { backgroundColor: 'var(--bg)', color: 'var(--accent)' };
+  const linkStyle = { backgroundColor: 'var(--surface)', color: 'var(--ink)' };
   return (
     <div className="flex flex-wrap gap-2 mt-3">
       {localMap && (
-        <a href={localMap.url(query)} target="_blank" rel="noopener noreferrer" className="pill-btn !py-2 !px-4 inline-flex items-center gap-1.5 text-xs font-bold" style={linkStyle}>
+        <a href={localMap.url(query)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm" style={linkStyle}>
           <Navigation className="w-3.5 h-3.5" /> {localMap.name}
         </a>
       )}
-      <a href={googleMapsSearchUrl(query)} target="_blank" rel="noopener noreferrer" className="pill-btn !py-2 !px-4 inline-flex items-center gap-1.5 text-xs font-bold" style={linkStyle}>
+      <a href={googleMapsSearchUrl(query)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm" style={linkStyle}>
         <Navigation className="w-3.5 h-3.5" /> Google Maps
       </a>
     </div>
@@ -29,7 +29,7 @@ function DirectionsLinks({ activity, city, country }: { activity: Activity; city
 function StopLine({ label, activity, detail }: { label: string; activity: Activity; detail?: string | null }) {
   return (
     <div className="flex items-baseline gap-3 min-w-0">
-      <span className="text-[10px] font-bold uppercase tracking-widest w-10 shrink-0" style={{ color: 'var(--accent)' }}>{label}</span>
+      <span className="text-sm font-bold w-10 shrink-0" style={{ color: 'var(--accent)' }}>{label}</span>
       <span className="text-sm font-semibold tabular-nums shrink-0" style={{ color: 'var(--ink-muted)' }}>{activity.time}</span>
       <span className="min-w-0">
         <span className="font-semibold" style={{ color: 'var(--ink)' }}>{activity.name}</span>
@@ -41,7 +41,7 @@ function StopLine({ label, activity, detail }: { label: string; activity: Activi
 
 /**
  * The top of the itinerary while travelling: what is on today, what is next
- * and how to get there. Before the trip it counts down; afterwards it steps aside.
+ * and how to get there. Before and after the trip, TripHome's next step shows instead.
  */
 export function TodayCard({ itinerary, countryOf, showCountry, onOpenDay, now }: {
   itinerary: Itinerary;
@@ -53,30 +53,11 @@ export function TodayCard({ itinerary, countryOf, showCountry, onOpenDay, now }:
 }) {
   const moment = useMemo(() => tripMoment(itinerary, now), [itinerary, now]);
 
-  if (moment.phase === 'undated' || moment.phase === 'after') return null;
+  if (moment.phase !== 'during') return null;
 
   const total = itinerary.days.length;
   const place = (day: DayPlan) => `${day.city}${showCountry ? ` ${countryFlag(countryOf(day))}` : ''}`;
-  const cardStyle = { backgroundColor: 'var(--bg-elevated)', borderColor: 'color-mix(in srgb, var(--accent) 35%, var(--border))' };
-
-  if (moment.phase === 'before' && moment.next) {
-    const { day, date } = moment.next;
-    const countdown = moment.daysUntil === 1 ? 'Starts tomorrow' : `Starts in ${moment.daysUntil} days`;
-    return (
-      <section aria-label="Trip countdown" className="max-w-3xl mx-auto rounded-3xl border p-5 md:p-6" style={cardStyle}>
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
-          <CalendarClock className="w-4 h-4" /> {countdown}
-        </div>
-        <h2 className="font-display text-3xl md:text-4xl mt-2" style={{ color: 'var(--ink)' }}>{day.title}</h2>
-        <p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>
-          Day {day.day} · {longDayDate(date)} · {place(day)}
-        </p>
-        <button type="button" onClick={() => onOpenDay(day.day)} className="pill-btn pill-primary mt-4 inline-flex items-center gap-2">
-          Open day {day.day} <ArrowRight className="w-4 h-4" />
-        </button>
-      </section>
-    );
-  }
+  const cardStyle = { boxShadow: '5px 5px 0 var(--outline)' };
 
   const today = moment.today;
   if (!today) {
@@ -84,8 +65,8 @@ export function TodayCard({ itinerary, countryOf, showCountry, onOpenDay, now }:
     if (!moment.next) return null;
     const { day, date } = moment.next;
     return (
-      <section aria-label="Today" className="max-w-3xl mx-auto rounded-3xl border p-5 md:p-6" style={cardStyle}>
-        <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
+      <section aria-label="Today" className="editorial-card p-5 md:p-7" style={cardStyle}>
+        <div className="eyebrow">
           <Sun className="w-4 h-4" /> Today · {longDayDate(now)}
         </div>
         <p className="mt-2" style={{ color: 'var(--ink)' }}>Nothing is planned for today. Next up is day {day.day}, {longDayDate(date)}, in {place(day)}.</p>
@@ -104,11 +85,11 @@ export function TodayCard({ itinerary, countryOf, showCountry, onOpenDay, now }:
   const headTo = nextActivity ?? currentActivity;
 
   return (
-    <section aria-label="Today" className="max-w-3xl mx-auto rounded-3xl border p-5 md:p-6" style={cardStyle}>
-      <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
+    <section aria-label="Today" className="editorial-card p-5 md:p-7" style={cardStyle}>
+      <div className="eyebrow">
         <Sun className="w-4 h-4" /> Today · {longDayDate(now)} · Day {today.day} of {total}
       </div>
-      <h2 className="font-display text-3xl md:text-4xl mt-2" style={{ color: 'var(--ink)' }}>{today.title}</h2>
+      <h2 className="font-display text-xl md:text-3xl leading-tight mt-3" style={{ color: 'var(--ink)' }}>{today.title}</h2>
       <p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>
         {today.city}{showCountry ? ` · ${countryFlag(country)} ${countryName(country)}` : ''}
       </p>

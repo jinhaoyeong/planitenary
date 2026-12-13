@@ -3,28 +3,29 @@
 @variant dark (&:where(.dark, .dark *));
 
 @theme {
-  /* A holiday palette: warm sand, sea-navy ink, sunset coral. */
-  --color-cream: #FFF7EC;
+  /* Bold: blush paper, black ink and outlines, hot pink, butter yellow. */
+  --color-cream: #FFF1F6;
   --color-cream-elevated: #FFFFFF;
-  --color-ink: #1F2A44;
-  --color-ink-muted: #66708A;
-  --color-accent: #D9432A;
-  --color-accent-soft: #FCE6D4;
-  --color-border-cream: #F1DFC8;
+  --color-ink: #141014;
+  --color-ink-muted: #6D6470;
+  --color-accent: #DE1F70;
+  --color-accent-soft: #FFD6E6;
+  --color-border-cream: #F0CFDC;
 
-  --color-cream-dark: #131A2E;
-  --color-cream-elevated-dark: #1C2541;
-  --color-ink-dark: #FFF3E3;
-  --color-ink-muted-dark: #A7B0C8;
-  --color-accent-dark: #FF8566;
-  --color-accent-soft-dark: #3B2A2C;
-  --color-border-dark: #2C3658;
+  --color-cream-dark: #141014;
+  --color-cream-elevated-dark: #211B21;
+  --color-ink-dark: #FFF1F6;
+  --color-ink-muted-dark: #B3A8B2;
+  --color-accent-dark: #FF4F95;
+  --color-accent-soft-dark: #4A1A30;
+  --color-border-dark: #3A2F38;
 
   /* Legacy aliases so existing code still compiles with new palette */
-  --color-primary: #D9432A;
-  --color-secondary: #1F2A44;
+  --color-primary: #DE1F70;
+  --color-secondary: #141014;
 
-  --font-sans: 'Nunito', system-ui, sans-serif;
+  /* DM Sans for reading; Unbounded, wide and round, for headings. */
+  --font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 
   /* Rose and pink were the old brand colour and are used all over the app;
      they now follow the accent, so every screen takes the current theme. */
@@ -54,48 +55,68 @@
 
 /* Runtime theme variables (remapped to dark in .dark scope) */
 :root {
-  --bg: #FFF7EC;
+  --bg: #FFF1F6;
   --bg-elevated: #FFFFFF;
-  --ink: #1F2A44;
-  --ink-muted: #66708A;
-  --accent: #D9432A;
-  /* A warm apricot wash rather than a pink one. */
-  --accent-soft: #FCE6D4;
-  /* Text and icons drawn on the accent colour. */
+  --surface: #FFFFFF;
+  --ink: #141014;
+  --ink-muted: #6D6470;
+  /* Hot pink for what can be pressed; deep enough for white words on it. */
+  --accent: #DE1F70;
+  --accent-soft: #FFD6E6;
   --accent-ink: #FFFFFF;
-  --border: #F1DFC8;
+  --accent-deep: #A3134F;
+  /* The brighter pink, for big shapes and big numbers. */
+  --pop: #FF3D8B;
+  /* Butter yellow: stickers, highlights, today. */
+  --sun: #FFE14D;
+  /* The black line round cards and buttons, and the shadow they cast. */
+  --outline: #141014;
+  /* Soft lines inside cards, between rows. */
+  --border: #F0CFDC;
+  --hairline: rgba(20, 16, 20, 0.12);
+  --fill: rgba(20, 16, 20, 0.06);
+  --card-edge: var(--outline);
   --warn: #B45309;
-  /* Holiday colours for the little touches: the stamp, the tape, the ribbon. */
-  --sun: #F7B538;
-  --sea: #129C98;
-  --sky: #5BBDEB;
-  --palm: #3DA56A;
-  --ribbon: #1F2A44;
-  --ribbon-ink: #FFF7EC;
-  --ribbon-dot: #F7B538;
-  --shadow-lift: 0 2px 0 rgba(146, 104, 60, 0.08), 0 14px 30px -18px rgba(120, 72, 30, 0.35);
+  --glass: rgba(255, 241, 246, 0.86);
+  --glass-strong: rgba(255, 255, 255, 0.95);
+  --glass-edge: var(--outline);
+  --glass-shadow: 3px 3px 0 var(--outline);
+  --sea: #0E8F84;
+  --sky: #4B8FE0;
+  --palm: #2E9E62;
+  --ribbon: #141014;
+  --ribbon-ink: #FFF1F6;
+  --ribbon-dot: #FF3D8B;
+  --shadow-lift: 3px 3px 0 var(--outline);
 }
 
 .dark {
-  --bg: #131A2E;
-  --bg-elevated: #1C2541;
-  --ink: #FFF3E3;
-  --ink-muted: #A7B0C8;
-  --accent: #FF8566;
-  --accent-soft: #3B2A2C;
-  --accent-ink: #1A1020;
-  --border: #2C3658;
+  --bg: #141014;
+  --bg-elevated: #211B21;
+  --surface: #211B21;
+  --ink: #FFF1F6;
+  --ink-muted: #B3A8B2;
+  --accent: #FF4F95;
+  --accent-soft: #4A1A30;
+  --accent-ink: #141014;
+  --accent-deep: #B8305A;
+  --pop: #FF4F95;
+  --sun: #FFE14D;
+  --outline: #E9DCE3;
+  --border: #3A2F38;
+  --hairline: rgba(255, 241, 246, 0.14);
+  --fill: rgba(255, 241, 246, 0.08);
   --warn: #F5A524;
-  --sun: #F9BE4E;
-  --sea: #3FD0C9;
+  --glass: rgba(20, 16, 20, 0.86);
+  --glass-strong: rgba(33, 27, 33, 0.96);
+  --sea: #3FD3C1;
   --sky: #7CCBF0;
-  --palm: #5CC98A;
-  --ribbon: #FF8566;
-  --ribbon-ink: #1A1020;
-  --ribbon-dot: #1A1020;
+  --palm: #5CCB8E;
+  --ribbon: #000000;
+  --ribbon-ink: #FFF1F6;
+  --ribbon-dot: #FF4F95;
   /* How far place colours move towards the text colour, to stay readable. */
   --place-lift: 30%;
-  --shadow-lift: 0 2px 0 rgba(0,0,0,0.25), 0 16px 34px -18px rgba(0,0,0,0.7);
 }
 
 html {
@@ -104,8 +125,8 @@ html {
   transition: --accent 0.6s ease, --accent-soft 0.6s ease;
 }
 
-@property --accent { syntax: '<color>'; inherits: true; initial-value: #D9432A; }
-@property --accent-soft { syntax: '<color>'; inherits: true; initial-value: #FCE6D4; }
+@property --accent { syntax: '<color>'; inherits: true; initial-value: #DE1F70; }
+@property --accent-soft { syntax: '<color>'; inherits: true; initial-value: #FFD6E6; }
 
 @media (prefers-reduced-motion: reduce) {
   html { transition: none; }
@@ -118,44 +139,98 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-/* A warm glow of sun and sea behind every page. The page colour itself is on
-   <html>, so this sits between the two. */
-body::before {
-  content: '';
-  position: fixed;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background:
-    radial-gradient(42rem 30rem at 100% -6%, color-mix(in srgb, var(--sun) 24%, transparent), transparent 70%),
-    radial-gradient(36rem 28rem at -8% 108%, color-mix(in srgb, var(--sea) 14%, transparent), transparent 70%);
-}
-.dark body::before {
-  background:
-    radial-gradient(42rem 30rem at 100% -6%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
-    radial-gradient(36rem 28rem at -8% 108%, color-mix(in srgb, var(--sea) 12%, transparent), transparent 70%);
-}
-
 #root {
   min-height: 100svh;
 }
 
+/* The lock screen covers the app completely. */
+.lock-backdrop {
+  background-color: var(--bg);
+  background-image: radial-gradient(color-mix(in srgb, var(--ink) 9%, transparent) 1.5px, transparent 1.5px);
+  background-size: 22px 22px;
+}
+
+/* ---------- Surfaces ---------- *
+ * Everything that sits on the page wears the same black outline; things you
+ * can press also cast a hard shadow, and sink into it when pressed.
+ * ------------------------------------------------------------------ */
+.glass {
+  background-color: var(--surface);
+  border: 2px solid var(--outline);
+  box-shadow: 2px 2px 0 var(--outline);
+}
+.glass-strong { background-color: var(--surface); }
+/* A dark chip laid over a photo. */
+.glass-photo {
+  background-color: rgba(20, 16, 20, 0.82);
+  color: #FFFFFF;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+}
+.glass-photo:is(button, a):hover { background-color: #141014; }
+
+/* A sticker: a small label in yellow, outlined, a little tilted when it's fun. */
+.sticker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background-color: var(--sun);
+  color: #141014;
+  border: 2px solid var(--outline);
+  border-radius: 0.55rem;
+  padding: 0.1rem 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+/* A chip: white, outlined, round. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 2px solid var(--outline);
+  border-radius: 9999px;
+  padding: 0.25rem 0.7rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+/* The cover when a trip has no photo yet: hot pink with a dot pattern. */
+.hero-fallback {
+  background-color: var(--pop);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.28) 2px, transparent 2px);
+  background-size: 20px 20px;
+}
+
 /* ---------- Display helpers ---------- *
- * Headings in a round, friendly face. The "italic" helper marks emphasised
- * words: they are written by hand, like a note on a postcard, and keep the
- * accent colour they are given.
+ * Headings in Unbounded: wide, round and heavy, set tight.
  * ------------------------------------------------------------------ */
 .font-display {
-  font-family: 'Fredoka', var(--font-sans);
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-family: 'Unbounded', 'DM Sans', -apple-system, sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.035em;
 }
 .font-display-italic {
-  font-family: 'Caveat', cursive;
-  font-style: normal;
-  font-weight: 700;
-  letter-spacing: 0;
+  font-family: 'Unbounded', 'DM Sans', -apple-system, sans-serif;
+  font-weight: 600;
+  letter-spacing: -0.03em;
 }
+/* A highlighted word, as if marked with a pink marker. */
+.mark {
+  background-color: var(--pop);
+  color: #FFFFFF;
+  padding: 0 0.18em;
+  border-radius: 0.2em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.dark .mark { color: #141014; }
+
+/* Small capital labels, spaced as iOS spaces them rather than wide apart. */
+.tracking-widest { letter-spacing: 0.06em; }
+.tracking-wider { letter-spacing: 0.04em; }
 
 /* ---------- Semantic cascade: remap legacy Tailwind classes ---------- *
  * The codebase is large and uses slate/rose/white everywhere. Rather than
@@ -174,7 +249,7 @@ body::before {
 .bg-white\/10  { background-color: color-mix(in srgb, var(--ink) 6%, transparent) !important; }
 .bg-white\/20  { background-color: color-mix(in srgb, var(--ink) 10%, transparent) !important; }
 .bg-slate-900  { background-color: var(--ink) !important; }
-.bg-slate-900\/80 { background-color: color-mix(in srgb, var(--ink) 80%, transparent) !important; }
+.bg-slate-900\/80 { background-color: color-mix(in srgb, #141014 80%, transparent) !important; }
 .bg-slate-950  { background-color: var(--bg) !important; }
 .bg-slate-800  { background-color: var(--bg-elevated) !important; }
 
@@ -248,8 +323,51 @@ body::before {
 .focus\:border-emerald-500:focus { --tw-ring-color: color-mix(in srgb, var(--accent) 30%, transparent) !important; border-color: var(--accent) !important; }
 
 /* Modal / lightbox backdrops → warm ink scrim */
-.bg-slate-900\/60, .bg-black\/50 { background-color: color-mix(in srgb, var(--ink) 60%, transparent) !important; }
-.hover\:bg-black\/70:hover { background-color: color-mix(in srgb, var(--ink) 75%, transparent) !important; }
+.bg-slate-900\/60, .bg-black\/50 { background-color: color-mix(in srgb, #141014 60%, transparent) !important; }
+.hover\:bg-black\/70:hover { background-color: color-mix(in srgb, #141014 75%, transparent) !important; }
+
+/* Full-screen photo and document viewers are dark in both looks, so their text stays white. */
+.photo-viewer { color: #FFFFFF; }
+.photo-viewer :is(.text-white, .text-white\/80, .text-white\/50) { color: #FFFFFF !important; }
+.photo-viewer .bg-white\/10 { background-color: rgba(255, 255, 255, 0.16) !important; }
+.photo-viewer .hover\:bg-white\/20:hover { background-color: rgba(255, 255, 255, 0.28) !important; }
+
+/* Older cards, buttons and dialogs: the same black outline as the new ones. */
+.bg-white:is(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl):is(.border-slate-100, .border-slate-200, .border-rose-100) {
+  border: 2px solid var(--outline) !important;
+  box-shadow: none;
+}
+:is(button, a, select).bg-white:is(.border, .border-2) {
+  border: 2px solid var(--outline) !important;
+  color: var(--ink) !important;
+  box-shadow: none;
+}
+button.bg-slate-50:not(.border) {
+  background-color: var(--surface) !important;
+  box-shadow: inset 0 0 0 1.5px var(--outline);
+}
+.shadow-2xl {
+  border: 2px solid var(--outline) !important;
+  box-shadow: 5px 5px 0 var(--outline);
+}
+/* Small labels in plain sentence case, big enough to read. */
+.uppercase:is(.tracking-wider, .tracking-widest) {
+  text-transform: none;
+  letter-spacing: 0;
+}
+:is(.text-\[10px\], .text-\[11px\], .text-xs).uppercase:is(.tracking-wider, .tracking-widest) { font-size: 0.8125rem; }
+
+/* The browser's own "Choose files" button, dressed like the rest. */
+input[type='file']::file-selector-button {
+  margin-right: 0.75rem;
+  padding: 0.5rem 0.9rem;
+  border: 2px solid var(--outline);
+  border-radius: 0.75rem;
+  background-color: var(--surface);
+  color: var(--ink);
+  font: 700 0.85rem var(--font-sans);
+  cursor: pointer;
+}
 
 /* Selection */
 ::selection { background-color: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--ink); }
@@ -262,7 +380,12 @@ body::before {
   filter: invert(92%) hue-rotate(180deg) brightness(90%) contrast(88%);
 }
 
-/* Radius scale — round and friendly */
+/* Map pins, lifted off the map a little. */
+.trip-pin svg {
+  filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.28));
+}
+
+/* Radius scale */
 .rounded-md  { border-radius: 0.5rem; }
 .rounded-lg  { border-radius: 0.75rem; }
 .rounded-xl  { border-radius: 1rem; }
@@ -271,18 +394,17 @@ body::before {
 
 /* ---------- Marquee strip ---------- */
 @keyframes marquee {
-  from { transform: translateX(0); }
-  to   { transform: translateX(-50%); }
+  0% { transform: translateX(0); }
+  100% { transform: translateX(-33.333%); }
 }
 .animate-marquee {
   animation: marquee 40s linear infinite;
 }
-/* The strip under the cover: a navy ribbon by day, a coral one at night,
-   with one plain dot between the words. */
+/* The strip under the cover: a black band, the trip's words, pink dots. */
 .ribbon {
   background-color: var(--ribbon);
   color: var(--ribbon-ink);
-  box-shadow: 0 4px 0 color-mix(in srgb, var(--ink) 22%, transparent);
+  border-block: 2px solid var(--outline);
 }
 .ribbon-dot {
   width: 0.45rem;
@@ -295,58 +417,60 @@ body::before {
 /* ---------- Passcode PIN box ---------- */
 .pin-box:focus {
   border-color: var(--accent) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+  box-shadow: 3px 3px 0 var(--accent);
 }
 
-/* ---------- Editorial primitives ---------- *
- * Chunky and tactile, like stickers and luggage tags: round corners, a solid
- * edge underneath, buttons that press down.
- * ------------------------------------------------------------------ */
+/* ---------- Primitives ---------- */
 .editorial-card {
-  background-color: var(--bg-elevated);
-  border: 1.5px solid var(--border);
-  border-radius: 1.5rem;
-  box-shadow: var(--shadow-lift);
-  transition: transform 0.25s ease, box-shadow 0.25s ease;
+  background-color: var(--surface);
+  border: 2px solid var(--outline);
+  border-radius: 1.25rem;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
 }
-.editorial-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 3px 0 color-mix(in srgb, var(--border) 90%, var(--ink)), 0 20px 36px -20px rgba(120, 72, 30, 0.4);
+/* A card you can press: it lifts on hover and casts its shadow. */
+@media (hover: hover) {
+  .card-press:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 4px 4px 0 var(--outline);
+  }
 }
-.dark .editorial-card:hover {
-  box-shadow: 0 3px 0 rgba(0,0,0,0.3), 0 20px 36px -18px rgba(0,0,0,0.75);
-}
+.card-press:active { transform: translate(1px, 1px); box-shadow: 0 0 0 var(--outline); }
 
 .pill-btn {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
-  padding: 0.75rem 1.5rem;
-  border-radius: 9999px;
-  font-family: 'Fredoka', var(--font-sans);
-  font-weight: 600;
+  padding: 0.7rem 1.25rem;
+  border-radius: 0.9rem;
+  font-family: var(--font-sans);
+  font-weight: 700;
   font-size: 0.95rem;
-  letter-spacing: 0.01em;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.2s ease, color 0.2s ease;
-  border: 2px solid transparent;
+  letter-spacing: -0.01em;
+  border: 2px solid var(--outline);
+  box-shadow: 3px 3px 0 var(--outline);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.15s ease, color 0.15s ease;
   white-space: nowrap;
 }
-.pill-btn:active { transform: translateY(2px); }
+@media (hover: hover) {
+  .pill-btn:hover:not(:disabled) { transform: translate(-1px, -1px); box-shadow: 4px 4px 0 var(--outline); }
+}
+.pill-btn:active:not(:disabled) { transform: translate(3px, 3px); box-shadow: 0 0 0 var(--outline); }
+.pill-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 /* A smaller button, for toolbars. */
 .pill-btn.pill-sm {
-  padding: 0.5rem 1rem;
-  font-size: 0.875rem;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.85rem;
   gap: 0.4rem;
+  border-radius: 0.75rem;
+  box-shadow: 2px 2px 0 var(--outline);
 }
+.pill-btn.pill-sm:active:not(:disabled) { transform: translate(2px, 2px); box-shadow: 0 0 0 var(--outline); }
 
 .pill-primary {
   background-color: var(--accent);
   color: var(--accent-ink);
-  box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 60%, #2a0a00);
 }
-.pill-primary:hover { background-color: color-mix(in srgb, var(--accent) 92%, #fff); }
-.pill-primary:active { box-shadow: 0 1px 0 color-mix(in srgb, var(--accent) 60%, #2a0a00); transform: translateY(3px); }
-.pill-primary:disabled { box-shadow: none; transform: none; }
+.pill-primary:hover:not(:disabled) { background-color: var(--accent); }
 
 /* Auth form primary action: keep the button shape visible in both modes. */
 .auth-submit {
@@ -356,111 +480,137 @@ body::before {
   min-height: 3.25rem;
   background-color: var(--accent);
   color: var(--accent-ink);
-  border: 1px solid color-mix(in srgb, var(--accent) 78%, var(--ink));
-  box-shadow: 0 1px 0 color-mix(in srgb, var(--ink) 12%, transparent);
+  border: 2px solid var(--outline);
+  box-shadow: 3px 3px 0 var(--outline);
 }
-.auth-submit:hover:not(:disabled) {
-  background-color: color-mix(in srgb, var(--accent) 88%, #000);
-  border-color: color-mix(in srgb, var(--accent) 65%, var(--ink));
-}
+.auth-submit:hover:not(:disabled) { background-color: color-mix(in srgb, var(--accent) 90%, #000); }
 .auth-submit:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
 }
 
+/* The second button beside a main one: white. */
 .pill-ghost {
-  background-color: var(--bg-elevated);
+  background-color: var(--surface);
   color: var(--ink);
-  border-color: var(--ink);
-  box-shadow: 0 3px 0 var(--ink);
 }
-.pill-ghost:hover { background-color: var(--accent-soft); }
-.pill-ghost:active { box-shadow: 0 1px 0 var(--ink); }
+@media (hover: hover) {
+  .pill-ghost:hover:not(:disabled) { background-color: var(--sun); color: #141014; }
+}
 
+/* A quiet button: outlined, no shadow. */
 .pill-soft {
-  background-color: var(--bg-elevated);
+  background-color: var(--surface);
   color: var(--ink);
-  border-color: var(--border);
-  box-shadow: 0 3px 0 var(--border);
+  box-shadow: none;
 }
-.pill-soft:hover { border-color: var(--accent); color: var(--accent); box-shadow: 0 3px 0 color-mix(in srgb, var(--accent) 45%, var(--border)); }
-.pill-soft:active { box-shadow: 0 1px 0 var(--border); }
+@media (hover: hover) {
+  .pill-soft:hover:not(:disabled) { background-color: var(--sun); color: #141014; box-shadow: none; transform: none; }
+}
+.pill-soft:active:not(:disabled) { transform: translate(1px, 1px); }
 
-/* A little tag above headings, like a luggage label. */
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.3rem 0.75rem 0.3rem 0.6rem;
-  border-radius: 9999px;
-  background-color: var(--accent-soft);
-  font-family: 'Fredoka', var(--font-sans);
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink);
-}
-.eyebrow::before {
-  content: '';
-  width: 0.5rem;
-  height: 0.5rem;
-  border-radius: 9999px;
-  background-color: var(--accent);
-  display: inline-block;
-  flex-shrink: 0;
-}
-
-/* A wavy line under page titles, like the sea on a postcard. */
-.title-wave {
-  display: block;
-  width: 4.5rem;
-  height: 0.6rem;
-  margin-top: 0.45rem;
-  color: var(--accent);
-}
-
-/* Hand-drawn-style checkbox */
-.editorial-checkbox {
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: 9999px;
-  border: 2px solid var(--ink);
-  background-color: transparent;
+.filter-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 0.2s ease, transform 0.15s ease;
+  gap: 0.4rem;
+  min-height: 2.5rem;
+  padding: 0.35rem 0.85rem;
+  border: 2px solid var(--outline);
+  border-radius: 0.75rem;
+  background-color: var(--surface);
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+.filter-chip:active { transform: scale(0.97); }
+@media (hover: hover) {
+  .filter-chip:hover { background-color: var(--sun); color: #141014; }
+}
+.filter-chip[aria-pressed='true'] { background-color: var(--ink); color: var(--bg); }
+
+/* A short label above a heading: a yellow sticker. */
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  background-color: var(--sun);
+  color: #141014;
+  border: 2px solid var(--outline);
+  border-radius: 0.55rem;
+  padding: 0.1rem 0.55rem;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+/* A square checkbox with a bold tick. */
+.editorial-checkbox {
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.45rem;
+  border: 2px solid var(--outline);
+  background-color: var(--surface);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 0.15s ease, transform 0.12s ease;
   cursor: pointer;
   flex-shrink: 0;
 }
 .editorial-checkbox[data-checked="true"] {
   background-color: var(--accent);
-  border-color: var(--accent);
 }
 .editorial-checkbox[data-checked="true"]::after {
   content: '';
-  width: 0.55rem;
-  height: 0.3rem;
-  border-left: 2px solid var(--accent-ink);
-  border-bottom: 2px solid var(--accent-ink);
+  width: 0.6rem;
+  height: 0.32rem;
+  border-left: 2.5px solid var(--accent-ink);
+  border-bottom: 2.5px solid var(--accent-ink);
   transform: rotate(-45deg) translate(1px,-1px);
 }
 
-/* ---------- Editorial form primitives ---------- */
+/* The search field above the days. */
+.search-field {
+  height: 3rem;
+  padding: 0 1.25rem 0 2.75rem;
+  border-radius: 0.9rem;
+  background-color: var(--surface);
+  color: var(--ink);
+  border: 2px solid var(--outline);
+  box-shadow: 3px 3px 0 var(--outline);
+  font-size: 0.95rem;
+  font-weight: 500;
+  outline: none;
+  transition: box-shadow 0.15s ease;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search-field::placeholder { color: var(--ink-muted); }
+.search-field:focus { box-shadow: 3px 3px 0 var(--accent); }
+
+/* ---------- Form primitives ---------- */
+/* Full width unless a class on the field (w-24, flex-1) says otherwise. */
+@layer components {
+  .editorial-input,
+  .editorial-select,
+  .editorial-textarea { width: 100%; }
+}
 .editorial-input,
 .editorial-select,
 .editorial-textarea {
-  width: 100%;
-  background-color: var(--bg-elevated) !important;
+  background-color: var(--surface) !important;
   color: var(--ink) !important;
-  border: 1.5px solid var(--border) !important;
-  border-radius: 1rem;
-  padding: 0.75rem 1rem;
+  border: 2px solid var(--outline) !important;
+  border-radius: 0.8rem;
+  padding: 0.7rem 0.95rem;
   font-family: var(--font-sans);
-  font-size: 0.9rem;
+  font-size: 0.92rem;
+  font-weight: 500;
   line-height: 1.4;
-  transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease;
+  transition: box-shadow 0.15s ease;
   -webkit-appearance: none;
   appearance: none;
   outline: none;
@@ -468,18 +618,12 @@ body::before {
 .editorial-input::placeholder,
 .editorial-textarea::placeholder {
   color: var(--ink-muted);
-  opacity: 0.8;
-}
-.editorial-input:hover,
-.editorial-select:hover,
-.editorial-textarea:hover {
-  border-color: color-mix(in srgb, var(--ink) 25%, var(--border)) !important;
+  opacity: 0.85;
 }
 .editorial-input:focus,
 .editorial-select:focus,
 .editorial-textarea:focus {
-  border-color: var(--accent) !important;
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 20%, transparent);
+  box-shadow: 3px 3px 0 var(--accent);
 }
 .editorial-input:disabled,
 .editorial-select:disabled,
@@ -495,10 +639,14 @@ body::before {
 select.editorial-input,
 .editorial-select {
   padding-right: 2.5rem;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' stroke='%23978B7D' stroke-width='1.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' stroke='%23141014' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
   background-repeat: no-repeat;
   background-position: right 1rem center;
   background-size: 0.75rem;
+}
+.dark select.editorial-input,
+.dark .editorial-select {
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'><path d='M2 4l4 4 4-4' stroke='%23FFF1F6' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/></svg>");
 }
 textarea.editorial-input {
   resize: vertical;
@@ -506,9 +654,9 @@ textarea.editorial-input {
 }
 .editorial-input.is-compact,
 .editorial-select.is-compact {
-  padding: 0.5rem 0.75rem;
+  padding: 0.45rem 0.7rem;
   font-size: 0.8rem;
-  border-radius: 0.75rem;
+  border-radius: 0.65rem;
 }
 .editorial-select.is-compact {
   padding-right: 2rem;

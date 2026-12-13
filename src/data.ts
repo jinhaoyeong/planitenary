@@ -71,7 +71,7 @@ export interface Itinerary {
   destinationCountries?: string[];
   /**
    * The big home-page heading, when it should differ from the trip name.
-   * Wrap words in *stars* to set them in the accent italic; a line break
+   * Wrap words in *stars* to mark them in pink; a line break
    * starts a new line.
    */
   heroHeadline?: string;

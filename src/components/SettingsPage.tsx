@@ -22,14 +22,13 @@ interface SettingsPageProps {
 function Section({ title, note, children }: { title: string; note?: ReactNode; children: ReactNode }) {
   return (
     <section>
-      <h3 className="px-1 mb-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>{title}</h3>
+      <h2 className="px-1 mb-2 text-base font-bold" style={{ color: 'var(--ink)' }}>{title}</h2>
       <div
-        className="rounded-3xl border overflow-hidden divide-y divide-[var(--border)]"
-        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }}
+        className="editorial-card overflow-hidden divide-y-2 divide-[var(--border)]"
       >
         {children}
       </div>
-      {note && <p className="px-1 mt-2 text-xs leading-relaxed" style={{ color: 'var(--ink-muted)' }}>{note}</p>}
+      {note && <p className="px-1 mt-2.5 text-[13px] leading-relaxed" style={{ color: 'var(--ink-muted)' }}>{note}</p>}
     </section>
   );
 }
@@ -37,8 +36,8 @@ function Section({ title, note, children }: { title: string; note?: ReactNode; c
 function RowIcon({ children }: { children: ReactNode }) {
   return (
     <span
-      className="w-9 h-9 rounded-2xl flex items-center justify-center shrink-0"
-      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+      className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
       aria-hidden
     >
       {children}
@@ -49,8 +48,8 @@ function RowIcon({ children }: { children: ReactNode }) {
 function RowText({ label, detail }: { label: string; detail?: string }) {
   return (
     <span className="min-w-0 flex-1 text-left">
-      <span className="block text-sm font-semibold" style={{ color: 'var(--ink)' }}>{label}</span>
-      {detail && <span className="block text-xs mt-0.5 leading-snug" style={{ color: 'var(--ink-muted)' }}>{detail}</span>}
+      <span className="block text-[15px] font-bold" style={{ color: 'var(--ink)' }}>{label}</span>
+      {detail && <span className="block text-[13px] mt-0.5 leading-snug" style={{ color: 'var(--ink-muted)' }}>{detail}</span>}
     </span>
   );
 }
@@ -83,12 +82,13 @@ function SwitchRow({ icon, label, detail, checked, onChange }: { icon: ReactNode
       <RowIcon>{icon}</RowIcon>
       <RowText label={label} detail={detail} />
       <span
-        className="relative w-11 h-6 rounded-full transition-colors shrink-0"
-        style={{ backgroundColor: checked ? 'var(--accent)' : 'color-mix(in srgb, var(--ink-muted) 35%, transparent)' }}
+        className="relative w-[3.25rem] h-8 rounded-full transition-colors shrink-0"
+        style={{ backgroundColor: checked ? 'var(--accent)' : 'var(--surface)', border: '2px solid var(--outline)' }}
         aria-hidden
       >
         <span
-          className={clsx('absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200', checked && 'translate-x-5')}
+          className={clsx('absolute top-1 left-1 w-5 h-5 rounded-full transition-transform duration-200', checked && 'translate-x-5')}
+          style={{ backgroundColor: checked ? 'var(--accent-ink)' : 'var(--outline)' }}
         />
       </span>
     </button>
@@ -208,7 +208,7 @@ export function SettingsPage({ tripName, theme, onToggleTheme, showPets, onToggl
         {isCloudSyncOn() && (
           <Section
             title="Both phones"
-            note={<>Trips, plans, budget, checklist, drafts, documents and photos are shared. The look, pets and names on votes stay on each phone.{getSyncStatus().tooBig.length > 0 && ' Something here is too big to share, usually a large document inside a draft or plan.'}</>}
+            note={<>Trips, plans, budget, checklist, ideas, documents and photos are shared. The look, pets and names on votes stay on each phone.{getSyncStatus().tooBig.length > 0 && ' Something here is too big to share, usually a large document inside an idea or plan.'}</>}
           >
             <SyncRow />
           </Section>
@@ -218,7 +218,7 @@ export function SettingsPage({ tripName, theme, onToggleTheme, showPets, onToggl
           <div className="flex items-center gap-3 px-4 py-3.5">
             <RowIcon>{theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}</RowIcon>
             <RowText label="Theme" />
-            <div className="inline-flex p-1 rounded-full shrink-0" style={{ backgroundColor: 'var(--bg)' }} role="radiogroup" aria-label="Theme">
+            <div className="inline-flex p-1 gap-1 rounded-xl shrink-0" style={{ backgroundColor: 'var(--surface)', border: '2px solid var(--outline)' }} role="radiogroup" aria-label="Theme">
               {(['light', 'dark'] as const).map((option) => (
                 <button
                   key={option}
@@ -226,10 +226,10 @@ export function SettingsPage({ tripName, theme, onToggleTheme, showPets, onToggl
                   role="radio"
                   aria-checked={theme === option}
                   onClick={() => { if (theme !== option) onToggleTheme(); }}
-                  className="px-3.5 py-1.5 rounded-full text-xs font-semibold capitalize transition-colors"
+                  className="px-3.5 min-h-9 rounded-lg text-sm font-bold capitalize transition-colors"
                   style={theme === option
-                    ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }
-                    : { color: 'var(--ink-muted)' }}
+                    ? { backgroundColor: 'var(--ink)', color: 'var(--bg)' }
+                    : { color: 'var(--ink)' }}
                 >
                   {option}
                 </button>
@@ -262,7 +262,7 @@ export function SettingsPage({ tripName, theme, onToggleTheme, showPets, onToggl
           <LinkRow
             icon={<History className="w-4 h-4" />}
             label="Restore from a backup"
-            detail="Bring back plans, budget, checklist, drafts or photos."
+            detail="Bring back plans, budget, checklist, ideas or photos."
             onClick={onOpenRestore}
           />
         </Section>

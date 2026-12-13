@@ -322,7 +322,7 @@ export const DEFAULT_TRIP_SETTINGS: TripAppSettings = {
   labels: {
     itineraryTab: 'Itinerary',
     mapsTab: 'Maps',
-    draftTab: 'Draft',
+    draftTab: 'Ideas',
     budgetTab: 'Budget',
     checklistTab: 'Checklist',
     documentsTab: 'Documents',

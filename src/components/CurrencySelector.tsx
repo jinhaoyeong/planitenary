@@ -5,14 +5,14 @@ import type { TripMoney } from '../hooks/useTripMoney';
 import { currencyName, rateBetween } from '../lib/currency';
 
 /** "1 MYR = 1.60 CNY" for the trip's home and main local currency. */
-const rateText = (money: TripMoney, compact = false) => {
+const rateText = (money: TripMoney) => {
   const rate = rateBetween(money.home, money.local, money.rates);
   if (rate === null || money.home === money.local) return null;
   // Small rates (1 MYR = 0.21 USD) read better the other way round.
   const [from, to, value] = rate >= 0.1 ? [money.home, money.local, rate] : [money.local, money.home, 1 / rate];
   const digits = value >= 100 ? 0 : 2;
   const shown = value.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  return compact ? shown : `1 ${from} = ${shown} ${to}`;
+  return `1 ${from} = ${shown} ${to}`;
 };
 
 function updatedText(money: TripMoney): string {
@@ -96,10 +96,10 @@ export function CurrencySelector({ money }: { money: TripMoney }) {
 }
 
 export function CompactCurrencySelector({ money }: { money: TripMoney }) {
-  const rate = rateText(money, true);
+  const rate = rateText(money);
 
   return (
-    <div className="flex items-center gap-2 justify-center w-full">
+    <div className="flex flex-wrap items-center gap-2">
       {/* Compact Toggle */}
       <div className="bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 flex shrink-0">
         {money.options.map((code) => (
@@ -130,7 +130,7 @@ export function CompactCurrencySelector({ money }: { money: TripMoney }) {
               "hover:border-emerald-300 dark:hover:border-emerald-600 flex items-center gap-1",
               money.rates.isLoading && "opacity-50 cursor-not-allowed"
             )}
-            title={rateText(money) ?? undefined}
+            title="Get today’s rate"
           >
             {money.rates.isLoading ? (
               <Loader2 className="w-3 h-3 text-slate-400 animate-spin" />

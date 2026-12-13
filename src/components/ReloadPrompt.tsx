@@ -51,7 +51,7 @@ export const ReloadPrompt = () => {
               <button
                 onClick={close}
                 className="p-2 rounded-full"
-                style={{ color: 'var(--ink-muted)', border: '1px solid var(--border)' }}
+                style={{ color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}
                 aria-label="Dismiss"
               >
                 <X className="w-4 h-4" />

@@ -118,7 +118,7 @@ export function CountryPicker({ id, value, onChange, label, placeholder = 'Choos
           role="listbox"
           aria-label={label}
           className="mt-1.5 max-h-60 overflow-y-auto overscroll-contain rounded-2xl p-1"
-          style={{ border: '1.5px solid var(--border)', backgroundColor: 'var(--bg-elevated)', boxShadow: 'var(--shadow-lift)' }}
+          style={{ border: '2px solid var(--outline)', backgroundColor: 'var(--bg-elevated)', boxShadow: 'var(--shadow-lift)' }}
         >
           {matches.length === 0 ? (
             <li className="px-3 py-2.5 text-sm" style={{ color: 'var(--ink-muted)' }}>No country called “{query.trim()}”.</li>

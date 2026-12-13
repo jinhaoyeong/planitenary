@@ -110,19 +110,17 @@ export function CoverMenu({ tripId, hasOwnCover, resetLabel, onChange }: {
 
   return (
     <>
-      <div ref={menuRef} className="absolute top-3 right-3 z-10 flex flex-col items-end">
+      <div ref={menuRef} className="absolute top-3 left-3 md:top-4 md:left-4 z-20 flex flex-col items-start">
         <button
           type="button"
           onClick={() => setOpen((value) => !value)}
           disabled={busy}
-          aria-label={busy ? 'Saving the cover' : 'Change cover'}
-          title="Change cover"
           aria-haspopup="menu"
           aria-expanded={open}
-          className="w-10 h-10 rounded-full flex items-center justify-center shadow-md backdrop-blur-md transition-transform active:scale-95"
-          style={{ backgroundColor: 'rgba(0,0,0,0.45)', color: '#fff' }}
+          className="glass-photo h-9 px-3 rounded-xl inline-flex items-center gap-1.5 text-[13px] font-bold transition-transform active:scale-95"
         >
-          {busy ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Camera className="w-[18px] h-[18px]" />}
+          {busy ? <RefreshCw className="w-4 h-4 animate-spin" aria-hidden="true" /> : <Camera className="w-4 h-4" aria-hidden="true" />}
+          {busy ? 'Saving…' : 'Change photo'}
         </button>
 
         <AnimatePresence>
@@ -133,8 +131,8 @@ export function CoverMenu({ tripId, hasOwnCover, resetLabel, onChange }: {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.97 }}
               transition={{ duration: 0.16 }}
-              className="mt-2 w-60 p-1.5 rounded-2xl shadow-xl origin-top-right"
-              style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '1px solid var(--border)' }}
+              className="glass glass-strong mt-2 w-60 p-1.5 rounded-2xl origin-top-left"
+              style={{ color: 'var(--ink)' }}
             >
               <button type="button" role="menuitem" className={item} onClick={() => fileRef.current?.click()}>
                 <ImagePlus className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} /> Upload a photo
@@ -211,7 +209,7 @@ export function CoverMenu({ tripId, hasOwnCover, resetLabel, onChange }: {
                 exit={{ opacity: 0, y: 40 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 34 }}
                 className="w-full sm:max-w-lg p-5 sm:p-6 relative z-10 rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[85vh] flex flex-col"
-                style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '1px solid var(--border)', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+                style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '2px solid var(--outline)', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
               >
                 <button onClick={() => setPicking(false)} aria-label="Close" className="absolute top-4 right-4 p-2" style={{ color: 'var(--ink-muted)' }}>
                   <X className="w-5 h-5" />

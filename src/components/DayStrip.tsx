@@ -35,8 +35,8 @@ export function DayStrip({ days, dates, selectedDay, todayDay, colourOf, onSelec
     if (next) onSelect(next.day);
   };
 
-  const arrowClass = 'hidden md:flex w-9 h-9 shrink-0 items-center justify-center rounded-full transition-opacity disabled:opacity-30';
-  const arrowStyle = { border: '1.5px solid var(--border)', boxShadow: '0 3px 0 var(--border)', color: 'var(--ink)', backgroundColor: 'var(--bg-elevated)' };
+  const arrowClass = 'glass hidden md:flex w-10 h-10 shrink-0 items-center justify-center rounded-xl transition-opacity disabled:opacity-30';
+  const arrowStyle = { color: 'var(--ink)' };
 
   return (
     <div className="flex items-center gap-2">
@@ -57,43 +57,34 @@ export function DayStrip({ days, dates, selectedDay, todayDay, colourOf, onSelec
           const label = date ? date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }) : day.date;
           return (
             <li key={day.day} className={moved ? 'pl-2 snap-start' : 'snap-start'}>
-              {/* A tear-off calendar page: a band in the place's colour, then the day. */}
+              {/* The weekday in the place's colour, the date large, the place beneath. Today is yellow. */}
               <button
                 type="button"
                 data-day={day.day}
                 onClick={() => onSelect(day.day)}
                 aria-current={selected ? 'date' : undefined}
                 aria-label={`Day ${day.day}${label ? `, ${label}` : ''}${day.city ? `, ${day.city}` : ''}`}
-                className="relative block w-[4.6rem] md:w-[5.4rem] rounded-2xl overflow-hidden text-center transition-[transform,box-shadow] duration-200 active:translate-y-0.5"
-                // The open day is picked up like a sticker: outlined in ink and tilted.
-                style={selected
-                  ? {
-                      backgroundColor: 'var(--bg-elevated)',
-                      border: '2px solid var(--ink)',
-                      boxShadow: '0 3px 0 var(--ink)',
-                      color: 'var(--ink)',
-                      transform: 'rotate(-3deg) translateY(-1px)',
-                    }
-                  : {
-                      backgroundColor: 'var(--bg-elevated)',
-                      border: `1.5px solid ${today ? 'var(--accent)' : 'var(--border)'}`,
-                      boxShadow: `0 3px 0 ${today ? 'color-mix(in srgb, var(--accent) 45%, var(--border))' : 'var(--border)'}`,
-                      color: 'var(--ink)',
-                    }}
+                className="relative flex flex-col items-center w-20 md:w-[5.25rem] rounded-2xl px-1 pt-2.5 pb-2 text-center transition-[transform,background-color] duration-200 active:scale-95"
+                style={{
+                  border: '2px solid var(--outline)',
+                  ...(selected
+                    ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', boxShadow: '3px 3px 0 var(--outline)' }
+                    : today
+                      ? { backgroundColor: 'var(--sun)', color: '#141014' }
+                      : { backgroundColor: 'var(--surface)', color: 'var(--ink)' }),
+                }}
               >
                 <span
-                  className="relative flex items-center justify-center h-6 md:h-7 px-1 font-display text-[10px] md:text-[11px] uppercase tracking-[0.1em] truncate"
-                  style={{ backgroundColor: colourOf(day.city), color: 'var(--accent-ink)' }}
+                  aria-hidden
+                  className="text-xs font-bold leading-none"
+                  style={{ color: selected || today ? 'inherit' : colourOf(day.city) }}
                 >
-                  <span aria-hidden className="absolute left-1.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--bg-elevated)', opacity: 0.7 }} />
-                  {today ? 'Today' : label || '—'}
-                  <span aria-hidden className="absolute right-1.5 top-1/2 -translate-y-1/2 w-1 h-1 rounded-full" style={{ backgroundColor: 'var(--bg-elevated)', opacity: 0.7 }} />
+                  {today ? 'Today' : date ? date.toLocaleDateString(undefined, { weekday: 'short' }) : 'Day'}
                 </span>
-                <span aria-hidden className="block pt-1.5 font-display text-[9px] uppercase tracking-[0.18em]" style={{ color: 'var(--ink-muted)' }}>Day</span>
-                <span aria-hidden className="block font-display text-[1.65rem] md:text-[1.9rem] leading-none" style={{ color: selected ? 'var(--accent)' : 'var(--ink)' }}>
-                  {String(day.day).padStart(2, '0')}
+                <span aria-hidden className="font-display text-2xl md:text-[1.7rem] leading-none mt-1.5 tabular-nums">
+                  {date ? date.getDate() : day.day}
                 </span>
-                <span aria-hidden className="block px-1.5 pt-1 pb-2 text-[10px] md:text-[11px] font-bold truncate" style={{ color: 'var(--ink-muted)' }}>
+                <span aria-hidden className="max-w-full px-0.5 mt-1.5 text-[11px] font-semibold leading-tight truncate" style={{ color: selected || today ? 'inherit' : 'var(--ink-muted)' }}>
                   {day.city || 'No place'}
                 </span>
               </button>

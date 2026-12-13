@@ -32,7 +32,7 @@ export const WelcomeScreen = ({ onStart }: { onStart: () => void }) => {
         <span className="eyebrow">{copy.eyebrow}</span>
 
         <h1
-          className="mt-8 font-display text-[3.5rem] sm:text-7xl md:text-8xl leading-[0.95] tracking-tight"
+          className="mt-8 font-display text-[2.6rem] sm:text-6xl md:text-7xl leading-[1.2]"
           style={{ color: 'var(--ink)' }}
         >
           <AccentText text={copy.headline} />

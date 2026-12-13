@@ -6,6 +6,7 @@ import { X, ChevronLeft, ChevronRight, Trash2, Plus, ImagePlus, Edit3, Check, Ca
 import type { Itinerary, DayPhoto } from '../data';
 import { getAllPhotosForItinerary, savePhoto, deletePhoto, updatePhotoCaption, subscribeToPhotoChanges } from '../lib/photoStorage';
 import { clsx } from 'clsx';
+import { PageHeader } from './ui/PageHeader';
 
 interface Props {
   itinerary: Itinerary;
@@ -198,23 +199,18 @@ export function PhotoWall({ itinerary }: Props) {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display text-3xl md:text-4xl tracking-tight" style={{ color: 'var(--ink)' }}>
-            Photo Wall
-          </h2>
-          <p className="mt-2 text-sm" style={{ color: 'var(--ink-muted)' }}>
-            {totalPhotos} {totalPhotos === 1 ? 'photo' : 'photos'} across {sortedDayNumbers.length} {sortedDayNumbers.length === 1 ? 'day' : 'days'}
-          </p>
-        </div>
-        <button
-          onClick={() => setShowAddModal(true)}
-          className="pill-btn pill-primary shrink-0"
-        >
-          <Plus className="w-4 h-4" />
-          Add photo
-        </button>
-      </div>
+      <PageHeader
+        title="Photos"
+        subtitle={totalPhotos > 0
+          ? `${totalPhotos} ${totalPhotos === 1 ? 'photo' : 'photos'} from ${sortedDayNumbers.length} ${sortedDayNumbers.length === 1 ? 'day' : 'days'}, sorted by day. Tap one to see it full screen.`
+          : 'Your pictures from the trip, sorted by day. Shared between both phones.'}
+        action={(
+          <button onClick={() => setShowAddModal(true)} className="pill-btn pill-primary">
+            <Plus className="w-4 h-4" />
+            Add photo
+          </button>
+        )}
+      />
 
       {/* Loading */}
       {isLoading && (
@@ -228,12 +224,12 @@ export function PhotoWall({ itinerary }: Props) {
       {/* Empty state */}
       {!isLoading && totalPhotos === 0 && (
         <div
-          className="text-center py-20 px-4 rounded-3xl border"
-          style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}
+          className="text-center py-20 px-4 rounded-3xl border-2"
+          style={{ borderColor: 'var(--outline)', color: 'var(--ink-muted)' }}
         >
-          <Camera className="w-12 h-12 mx-auto mb-4 opacity-30" />
-          <p className="text-base font-semibold" style={{ color: 'var(--ink)' }}>No photos yet</p>
-          <p className="text-sm mt-1">Photos you add to a day show up here.</p>
+          <Camera className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--accent)' }} />
+          <p className="text-base font-bold" style={{ color: 'var(--ink)' }}>No photos yet</p>
+          <p className="text-sm mt-1">Tap “Add photo” to start. Photos added inside a day show up here too.</p>
         </div>
       )}
 
@@ -248,8 +244,8 @@ export function PhotoWall({ itinerary }: Props) {
             {/* Day header */}
             <div className="flex items-baseline gap-3">
               <span
-                className="font-display text-2xl md:text-3xl"
-                style={{ color: 'var(--accent)' }}
+                className="font-display text-xl md:text-2xl"
+                style={{ color: 'var(--ink)' }}
               >
                 Day {dayNum}
               </span>
@@ -269,7 +265,7 @@ export function PhotoWall({ itinerary }: Props) {
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: 0.3 }}
                     className="relative aspect-square rounded-2xl overflow-hidden group cursor-pointer"
-                    style={{ border: '1px solid var(--border)' }}
+                    style={{ border: '2px solid var(--outline)' }}
                     onClick={() => setLightboxIndex(flatIdx)}
                   >
                     <img
@@ -280,10 +276,10 @@ export function PhotoWall({ itinerary }: Props) {
                     />
                     {photo.caption && (
                       <div
-                        className="absolute inset-x-0 bottom-0 p-2 text-xs font-medium truncate opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="absolute inset-x-0 bottom-0 p-2 text-xs font-medium truncate"
                         style={{
-                          backgroundColor: 'color-mix(in srgb, var(--ink) 70%, transparent)',
-                          color: 'var(--bg-elevated)',
+                          backgroundColor: 'color-mix(in srgb, #141014 70%, transparent)',
+                          color: '#FFFFFF',
                         }}
                       >
                         {photo.caption}
@@ -309,7 +305,7 @@ export function PhotoWall({ itinerary }: Props) {
             >
               <button
                 className="absolute inset-0 w-full h-full cursor-default"
-                style={{ backgroundColor: 'color-mix(in srgb, var(--ink) 60%, transparent)' }}
+                style={{ backgroundColor: 'color-mix(in srgb, #141014 60%, transparent)' }}
                 onClick={resetAddModal}
               />
               <motion.div
@@ -320,7 +316,7 @@ export function PhotoWall({ itinerary }: Props) {
                 className="relative w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-5 overflow-y-auto overscroll-contain max-h-full"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
-                  border: '1px solid var(--border)',
+                  border: '2px solid var(--outline)',
                   boxShadow: 'var(--shadow-lift)',
                 }}
               >
@@ -339,7 +335,7 @@ export function PhotoWall({ itinerary }: Props) {
                   onClick={() => fileInputRef.current?.click()}
                   className="w-full aspect-video rounded-2xl flex flex-col items-center justify-center gap-2 cursor-pointer transition-colors hover:bg-black/5 dark:hover:bg-white/5"
                   style={{
-                    border: '2px dashed var(--border)',
+                    border: '2px dashed var(--outline)',
                     color: 'var(--ink-muted)',
                   }}
                 >
@@ -365,7 +361,7 @@ export function PhotoWall({ itinerary }: Props) {
                       <button
                         onClick={() => fileInputRef.current?.click()}
                         className="relative aspect-square rounded-xl border-2 border-dashed flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
-                        style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}
+                        style={{ borderColor: 'var(--outline)', color: 'var(--ink-muted)' }}
                       >
                         <Plus className="w-6 h-6" />
                       </button>
@@ -394,8 +390,8 @@ export function PhotoWall({ itinerary }: Props) {
                 <select
                   value={selectedDayNumber}
                   onChange={(e) => setSelectedDayNumber(Number(e.target.value))}
-                  className="editorial-input w-full bg-transparent border rounded-xl px-3 py-2"
-                  style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
+                  className="editorial-input w-full bg-transparent border-2 rounded-xl px-3 py-2"
+                  style={{ borderColor: 'var(--outline)', color: 'var(--ink)' }}
                 >
                   {itinerary.days.map((day) => (
                     <option key={day.day} value={day.day}>
@@ -452,8 +448,8 @@ export function PhotoWall({ itinerary }: Props) {
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="What's happening here?"
-                  className="editorial-input w-full bg-transparent border rounded-xl px-3 py-2"
-                  style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
+                  className="editorial-input w-full bg-transparent border-2 rounded-xl px-3 py-2"
+                  style={{ borderColor: 'var(--outline)', color: 'var(--ink)' }}
                 />
               </div>
 
@@ -478,11 +474,11 @@ export function PhotoWall({ itinerary }: Props) {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[100] flex flex-col items-center justify-center p-4 sm:p-8"
-              style={{ backgroundColor: 'color-mix(in srgb, var(--ink) 95%, transparent)' }}
+              className="photo-viewer fixed inset-0 z-[100] flex flex-col items-center justify-center p-4 sm:p-8"
+              style={{ backgroundColor: 'color-mix(in srgb, #141014 95%, transparent)' }}
             >
               {/* Top Bar */}
-              <div className="absolute top-0 inset-x-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between z-10" style={{ color: 'var(--bg)' }}>
+              <div className="absolute top-0 inset-x-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between z-10">
                 <div className="flex flex-col drop-shadow-md">
                 <span className="font-display text-xl">Day {currentLightbox.dayNumber}</span>
                 <span className="text-xs opacity-80">{currentLightbox.dayDate} · {currentLightbox.dayCity}</span>
@@ -492,12 +488,14 @@ export function PhotoWall({ itinerary }: Props) {
                   onClick={() => {
                     handleDelete();
                   }}
+                  aria-label="Delete photo"
                   className="p-2 rounded-full hover:bg-white/20 transition-colors"
                 >
                   <Trash2 className="w-5 h-5" />
                 </button>
                 <button
                   onClick={() => setLightboxIndex(null)}
+                  aria-label="Close"
                   className="p-2 rounded-full hover:bg-white/20 transition-colors"
                 >
                   <X className="w-6 h-6" />

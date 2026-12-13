@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect } from 'react';
 import type { Itinerary, Activity, ActivityType } from '../data';
-import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, Calendar, Clock, Tag, X, Save, ExternalLink } from 'lucide-react';
-import { clsx } from 'clsx';
+import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, Calendar, Clock, Tag, X, Save, ExternalLink, ArrowRight } from 'lucide-react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
@@ -9,20 +9,20 @@ import 'leaflet/dist/leaflet.css';
 import { packFor } from '../lib/destinationPacks';
 import { useDayCountries } from '../hooks/useDayCountries';
 
-// Fix for default marker icons in React Leaflet
-import icon from 'leaflet/dist/images/marker-icon.png';
-import iconShadow from 'leaflet/dist/images/marker-shadow.png';
 import { PageHeader } from './ui/PageHeader';
 import { dayPlaces } from '../lib/dayRoute';
 
-let DefaultIcon = L.icon({
-    iconUrl: icon,
-    shadowUrl: iconShadow,
-    iconSize: [25, 41],
-    iconAnchor: [12, 41]
+// A pin in the app's own colours rather than Leaflet's stock blue one; drawn
+// with the theme's variables, so it follows light and dark.
+const TripPin = L.divIcon({
+  className: 'trip-pin',
+  html: '<svg viewBox="0 0 28 40" width="28" height="40" aria-hidden="true"><path d="M14 1.5C7.1 1.5 1.5 7 1.5 13.8c0 9.3 12.5 24.7 12.5 24.7s12.5-15.4 12.5-24.7C26.5 7 20.9 1.5 14 1.5z" fill="var(--accent)" stroke="var(--accent-deep)" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="var(--bg-elevated)"/></svg>',
+  iconSize: [28, 40],
+  iconAnchor: [14, 39],
+  popupAnchor: [0, -34],
 });
 
-L.Marker.prototype.options.icon = DefaultIcon;
+L.Marker.prototype.options.icon = TripPin;
 
 interface MapsProps {
   itinerary: Itinerary;
@@ -452,16 +452,19 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search for places to add (e.g. 'City museum')..."
-            className="editorial-input" style={{ paddingLeft: '3rem', paddingRight: '1rem' }}
+            placeholder="Search for a place to add"
+            aria-label="Search for a place to add"
+            className="editorial-input" style={{ paddingLeft: '2.9rem', paddingRight: '3.4rem', minHeight: '3.1rem' }}
           />
-          <Search className="absolute left-4 top-3.5 w-5 h-5 text-slate-400" />
+          <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-slate-400 pointer-events-none" aria-hidden="true" />
           <button 
             type="submit"
-            className="absolute right-2 top-2 bg-emerald-500 text-white p-1.5 rounded-xl hover:bg-emerald-600 transition-colors"
+            aria-label="Search"
+            className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg"
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '2px solid var(--outline)' }}
             disabled={isSearching}
           >
-            {isSearching ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <Search className="w-5 h-5" />}
+            {isSearching ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <ArrowRight className="w-4 h-4" />}
           </button>
         </form>
 
@@ -490,7 +493,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
                         rel="noopener noreferrer"
                         className="flex-1 py-2 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-600 flex items-center justify-center gap-2 transition-colors"
                       >
-                        <Camera className="w-3.5 h-3.5" /> View Photos
+                        <Camera className="w-3.5 h-3.5" /> View photos
                       </a>
                       <button 
                         onClick={() => openAddModal(place)}
@@ -511,20 +514,16 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
       <div className="bg-white dark:bg-slate-900 p-4 md:p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-5 md:space-y-6 transition-colors duration-300">
         {/* City Filter */}
         <div className="space-y-3">
-          <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Filter by City</label>
+          <p className="text-sm font-bold" style={{ color: 'var(--ink)' }}>City</p>
           <div className="flex flex-wrap gap-2">
             {cities.map(city => (
               <button
                 key={city}
                 onClick={() => setSelectedCity(city)}
-                className={clsx(
-                  "px-2.5 md:px-4 py-1 md:py-1.5 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all",
-                  selectedCity === city
-                    ? "bg-slate-900 dark:bg-emerald-600 text-white shadow-md"
-                    : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-                )}
+                aria-pressed={selectedCity === city}
+                className="filter-chip"
               >
-                {city}
+                {city === 'All Cities' ? 'All cities' : city}
               </button>
             ))}
           </div>
@@ -532,29 +531,21 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
 
         {/* Type Filter */}
         <div className="space-y-3">
-          <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Filter by Activity Type</label>
+          <p className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Kind of place</p>
           <div className="flex flex-wrap gap-2">
             <button
               onClick={() => setSelectedType('All Locations')}
-              className={clsx(
-                "px-2.5 md:px-4 py-1 md:py-1.5 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all flex items-center gap-1 md:gap-1.5",
-                selectedType === 'All Locations'
-                  ? "bg-slate-900 dark:bg-emerald-600 text-white shadow-md"
-                  : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-              )}
+              aria-pressed={selectedType === 'All Locations'}
+              className="filter-chip"
             >
-              <MapPin className="w-3.5 h-3.5 md:w-4 md:h-4" /> All Locations
+              <MapPin className="w-4 h-4" aria-hidden="true" /> Everything
             </button>
             {availableTypes.map(type => (
               <button
                 key={type}
                 onClick={() => setSelectedType(activityTypeLabels[type])}
-                className={clsx(
-                  "px-2.5 md:px-4 py-1 md:py-1.5 rounded-lg md:rounded-xl text-xs md:text-sm font-medium transition-all flex items-center gap-1 md:gap-1.5",
-                  selectedType === activityTypeLabels[type]
-                    ? "bg-white dark:bg-slate-800 text-slate-800 dark:text-white border-2 border-slate-800 dark:border-emerald-500"
-                    : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 border-2 border-transparent"
-                )}
+                aria-pressed={selectedType === activityTypeLabels[type]}
+                className="filter-chip"
               >
                 <ActivityIcon type={type} />
                 {activityTypeLabels[type]}
@@ -567,7 +558,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
       {/* Actual Map Area */}
       <div
         className="rounded-3xl overflow-hidden relative h-[350px] md:h-[540px] z-0"
-        style={{ backgroundColor: 'var(--bg-elevated)', border: '1px solid var(--border)', boxShadow: 'var(--shadow-lift)' }}
+        style={{ backgroundColor: 'var(--bg-elevated)', border: '2px solid var(--outline)', boxShadow: '4px 4px 0 var(--outline)' }}
       >
         <MapContainer 
           center={mapCenter} 
@@ -666,9 +657,9 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
       )}
 
       {/* Add Activity Modal */}
-      <AnimatePresence>
+      {createPortal(<AnimatePresence>
         {showEditModal && editingLocation && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -689,7 +680,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
                 <X className="w-5 h-5" />
               </button>
 
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Edit Location Card</h3>
+              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Edit this place</h3>
 
               <div className="space-y-4">
                 <div className="space-y-2">
@@ -738,16 +729,18 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
                       type="text"
                       value={editLocationQuery}
                       onChange={(e) => setEditLocationQuery(e.target.value)}
-                      placeholder="Search place to autofill..."
+                      placeholder="Search for a place"
                       className="editorial-input" style={{ paddingLeft: '2.5rem', paddingRight: '2.5rem' }}
                     />
-                    <Search className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
                     <button
                       type="submit"
-                      className="absolute right-2 top-2 bg-emerald-500 text-white p-1 rounded-xl hover:bg-emerald-600 transition-colors"
+                      aria-label="Search"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '2px solid var(--outline)' }}
                       disabled={isEditSearching}
                     >
-                      {isEditSearching ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <Search className="w-3 h-3" />}
+                      {isEditSearching ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <ArrowRight className="w-4 h-4" />}
                     </button>
                   </form>
                   {editLocationResults.length > 0 && (
@@ -783,7 +776,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
 
                 <button
                   onClick={confirmEditActivity}
-                  className="w-full bg-slate-900 dark:bg-emerald-600 text-white font-bold py-4 rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg shadow-slate-900/20 flex items-center justify-center gap-2 mt-4"
+                  className="pill-btn pill-primary w-full justify-center min-h-12"
                 >
                   <Save className="w-5 h-5" />
                   Save Changes
@@ -794,7 +787,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
         )}
 
         {showAddModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
             <motion.div 
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -815,7 +808,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
                 <X className="w-5 h-5" />
               </button>
 
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Add to Itinerary</h3>
+              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Add to the plan</h3>
               
               <div className="space-y-4">
                 <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-xl flex flex-col gap-3 mb-6">
@@ -922,7 +915,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
 
                 <button
                   onClick={confirmAddActivity}
-                  className="w-full bg-slate-900 dark:bg-emerald-600 text-white font-bold py-4 rounded-xl hover:scale-[1.02] active:scale-[0.98] transition-all shadow-lg shadow-slate-900/20 flex items-center justify-center gap-2 mt-4"
+                  className="pill-btn pill-primary w-full justify-center min-h-12"
                 >
                   <Save className="w-5 h-5" />
                   Save to Day {selectedDay}
@@ -931,7 +924,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
             </motion.div>
           </div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>, document.body)}
     </div>
   );
 };

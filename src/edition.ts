@@ -48,7 +48,7 @@ export interface Edition {
   sharedTripId: string;
   welcome: {
     eyebrow: string;
-    /** Wrap words in *stars* to set them in the accent italic. */
+    /** Wrap words in *stars* to mark them in pink. */
     headline: string;
     blurb: string;
     cta: string;

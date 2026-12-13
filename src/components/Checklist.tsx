@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
-import { Plus, CheckSquare, Square, Trash2, RefreshCw, Package, ClipboardList, CalendarDays, Layers, Edit2, Save, X } from 'lucide-react';
+import { Plus, Trash2, RefreshCw, Package, ClipboardList, CalendarDays, Layers, Edit2, Save, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -218,7 +218,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
   };
 
   const resetProgress = () => {
-    if (window.confirm('Are you sure you want to reset all progress?')) {
+    if (window.confirm('Untick every item? Nothing is deleted.')) {
       setItems(items.map(item => ({ ...item, completed: false })));
     }
   };
@@ -237,13 +237,15 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
 
       {/* Progress Bar */}
       <div className="editorial-card p-5 md:p-7 transition-colors duration-300">
-        <div className="flex justify-between items-baseline gap-2 mb-4">
-          <span className="eyebrow">Progress</span>
-          <span className="font-display text-4xl md:text-5xl leading-none" style={{ color: 'var(--accent)' }}>
-            {progress}<span className="text-2xl md:text-3xl" style={{ color: 'var(--ink-muted)' }}>%</span>
+        <div className="flex justify-between items-center gap-2 mb-3">
+          <span className="font-bold text-base md:text-lg" style={{ color: 'var(--ink)' }}>
+            {items.filter((i) => i.completed).length} of {items.length} done
+          </span>
+          <span className="font-display text-2xl md:text-3xl leading-none tabular-nums" style={{ color: 'var(--accent)' }}>
+            {progress}%
           </span>
         </div>
-        <div className="h-[3px] rounded-full overflow-hidden" style={{ backgroundColor: 'var(--border)' }}>
+        <div className="h-4 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--surface)', border: '2px solid var(--outline)' }}>
           <div
             className="h-full transition-all duration-500 ease-out"
             style={{ width: `${progress}%`, backgroundColor: 'var(--accent)' }}
@@ -256,18 +258,14 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           {/* Filters */}
           <div className="space-y-3">
-            <label className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Filter by Category</label>
+            <p className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Show</p>
             <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
               {categories.map(cat => (
                 <button
                   key={cat}
                   onClick={() => setActiveCategory(cat)}
-                  className={clsx(
-                    "h-9 px-2 sm:px-3 text-xs gap-1.5 md:h-11 md:px-4 md:text-sm md:gap-2 rounded-full font-medium transition-all flex items-center justify-center",
-                    activeCategory === cat
-                      ? "bg-emerald-500 dark:bg-emerald-600 text-white shadow-md"
-                      : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700"
-                  )}
+                  aria-pressed={activeCategory === cat}
+                  className="filter-chip !px-1 sm:!px-4"
                 >
                   <CategoryIcon category={cat} className="hidden sm:block w-3.5 h-3.5 md:w-4 md:h-4" />
                   {cat}
@@ -278,7 +276,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
 
           {/* Add Item */}
           <div className="space-y-3 flex-1 min-w-0 lg:max-w-xl">
-             <label htmlFor="checklist-new-item" className="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Add Custom Item</label>
+             <label htmlFor="checklist-new-item" className="block text-sm font-bold" style={{ color: 'var(--ink)' }}>Add your own</label>
              <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                <input
                  id="checklist-new-item"
@@ -286,7 +284,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
                  value={newItemText}
                  onChange={(e) => setNewItemText(e.target.value)}
                  onKeyDown={(e) => e.key === 'Enter' && addItem()}
-                 placeholder="Add new checklist item..."
+                 placeholder="For example, power bank"
                  className="editorial-input h-11 flex-1 min-w-0"
                />
                <div className="flex gap-2 shrink-0">
@@ -321,7 +319,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
              onClick={resetProgress}
              className="text-xs md:text-sm text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 flex items-center gap-1 transition-colors px-2 py-1"
            >
-             <RefreshCw className="w-3.5 h-3.5" /> Reset to defaults
+             <RefreshCw className="w-3.5 h-3.5" /> Untick everything
            </button>
         </div>
       </div>
@@ -349,22 +347,23 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
               animate="visible"
               exit={{ opacity: 0, scale: 0.95 }}
               className={clsx(
-                "p-3 md:p-4 rounded-3xl border transition-all flex items-start gap-3 md:gap-4 group cursor-pointer select-none relative",
-                item.completed 
-                  ? "bg-emerald-50/50 dark:bg-emerald-900/20 border-emerald-100 dark:border-emerald-900/50" 
-                  : "bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 hover:border-emerald-200 dark:hover:border-emerald-800 hover:shadow-sm"
+                "editorial-card p-3.5 md:p-4 flex items-start gap-3 md:gap-4 cursor-pointer select-none"
               )}
+              style={item.completed ? { backgroundColor: 'var(--accent-soft)' } : undefined}
               onClick={() => {
                 if (editingItemId === item.id) return;
                 toggleItem(item.id);
               }}
             >
-              <div className={clsx(
-                "w-5 h-5 md:w-6 md:h-6 rounded-xl flex items-center justify-center transition-colors flex-shrink-0 mt-0.5",
-                item.completed ? "bg-emerald-500 dark:bg-emerald-600 text-white" : "bg-slate-100 dark:bg-slate-800 text-slate-300 dark:text-slate-600"
-              )}>
-                {item.completed ? <CheckSquare className="w-3.5 h-3.5 md:w-4 md:h-4" /> : <Square className="w-3.5 h-3.5 md:w-4 md:h-4" />}
-              </div>
+              {/* The whole row ticks the item; the box is there for the keyboard and screen readers. */}
+              <button
+                type="button"
+                role="checkbox"
+                aria-checked={item.completed}
+                aria-label={item.text}
+                data-checked={item.completed}
+                className="editorial-checkbox mt-0.5"
+              />
               
               <div className="flex-1 min-w-0">
                 {editingItemId === item.id ? (
@@ -386,14 +385,14 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
                     <div className="flex gap-2">
                       <button
                         onClick={() => saveEditItem(item.id)}
-                        className="px-2.5 py-1.5 text-xs rounded-xl bg-emerald-500 text-white inline-flex items-center gap-1"
+                        className="pill-btn pill-sm pill-primary"
                       >
                         <Save className="w-3.5 h-3.5" />
                         Save
                       </button>
                       <button
                         onClick={cancelEditItem}
-                        className="px-2.5 py-1.5 text-xs rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 inline-flex items-center gap-1"
+                        className="pill-btn pill-sm pill-soft"
                       >
                         <X className="w-3.5 h-3.5" />
                         Cancel
@@ -403,39 +402,36 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
                 ) : (
                   <>
                     <p className={clsx(
-                      "font-medium transition-all text-sm md:text-base mb-1.5",
+                      "font-semibold transition-all text-[15px] md:text-base leading-snug mb-1",
                       item.completed ? "text-slate-400 dark:text-slate-500 line-through" : "text-slate-700 dark:text-slate-300"
                     )}>
                       {item.text}
                     </p>
-                    <span className={clsx(
-                      "text-[10px] md:text-xs px-2 py-0.5 rounded-xl border inline-flex items-center gap-1 md:gap-1.5",
-                      item.category === 'Packing' && "bg-blue-50 dark:bg-blue-900/30 text-blue-500 dark:text-blue-400 border-blue-100 dark:border-blue-900/50",
-                      item.category === 'Pre-trip' && "bg-purple-50 dark:bg-purple-900/30 text-purple-500 dark:text-purple-400 border-purple-100 dark:border-purple-900/50",
-                      item.category === 'Daily' && "bg-amber-50 dark:bg-amber-900/30 text-amber-500 dark:text-amber-400 border-amber-100 dark:border-amber-900/50"
-                    )}>
-                      <CategoryIcon category={item.category} className="w-3 h-3" />
+                    <span className="text-[13px] font-medium inline-flex items-center gap-1.5" style={{ color: 'var(--ink-muted)' }}>
+                      <CategoryIcon category={item.category} className="w-3.5 h-3.5" />
                       {item.category}
                     </span>
                   </>
                 )}
               </div>
 
-              <div className="md:opacity-0 md:group-hover:opacity-100 flex items-center gap-1 transition-all absolute top-2 right-2 md:static">
+              <div className="flex items-center shrink-0 -mr-1.5 -mt-1">
                 {editingItemId !== item.id && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
                       startEditItem(item);
                     }}
-                    className="p-1.5 md:p-2 text-slate-300 dark:text-slate-600 hover:text-blue-500 dark:hover:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-900/30 rounded-xl transition-all"
+                    aria-label={`Edit ${item.text}`}
+                    className="w-9 h-9 flex items-center justify-center rounded-xl transition-colors text-slate-400 hover:text-rose-500"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                 )}
                 <button
                   onClick={(e) => { e.stopPropagation(); deleteItem(item.id); }}
-                  className="p-1.5 md:p-2 text-slate-300 dark:text-slate-600 hover:text-red-500 dark:hover:text-red-400 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-xl transition-all"
+                  aria-label={`Delete ${item.text}`}
+                  className="w-9 h-9 flex items-center justify-center rounded-xl transition-colors text-slate-400 hover:text-rose-500"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>

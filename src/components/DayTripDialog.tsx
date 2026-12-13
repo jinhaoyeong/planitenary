@@ -85,7 +85,7 @@ export function DayTripDialog({ open, from, endsIn, suggestions, plansBetween, o
               confirm();
             }}
             className="w-full sm:max-w-md p-5 sm:p-6 relative z-10 rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto"
-            style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '1px solid var(--border)', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+            style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '2px solid var(--outline)', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
           >
             <button type="button" onClick={onClose} aria-label="Close" className="absolute top-4 right-4 p-2" style={{ color: 'var(--ink-muted)' }}>
               <X className="w-5 h-5" />
@@ -118,10 +118,10 @@ export function DayTripDialog({ open, from, endsIn, suggestions, plansBetween, o
                     type="button"
                     onClick={() => setHow(way)}
                     aria-pressed={how === way}
-                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold border transition-colors"
+                    className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold border-2 transition-colors"
                     style={how === way
                       ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', borderColor: 'var(--accent)' }
-                      : { borderColor: 'var(--border)', color: 'var(--ink)' }}
+                      : { borderColor: 'var(--outline)', color: 'var(--ink)' }}
                   >
                     <Icon className="w-4 h-4" /> {way}
                   </button>

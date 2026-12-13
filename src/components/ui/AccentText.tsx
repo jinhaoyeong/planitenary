@@ -1,12 +1,17 @@
 import { Fragment } from 'react';
 
 /**
- * Renders headline copy the traveller can write themselves: `*word*` is set in
- * the accent colour, handwritten, and a line break starts a new line. Anything else is plain
- * text, so a stray asterisk never breaks the heading.
+ * Renders headline copy the traveller can write themselves: `*words*` are
+ * marked in pink, and a line break starts a new line. Anything else is plain
+ * text, so a stray asterisk never breaks the heading. With `markLast`, a
+ * headline with nothing marked gets its last word marked.
  */
-export function AccentText({ text }: { text: string }) {
-  const lines = text.split('\n');
+export function AccentText({ text, markLast = false }: { text: string; markLast?: boolean }) {
+  const words = text.trim().split(' ');
+  const marked = markLast && !/\*[^*]+\*/.test(text) && words.length > 1
+    ? `${words.slice(0, -1).join(' ')} *${words[words.length - 1]}*`
+    : text;
+  const lines = marked.split('\n');
   return (
     <>
       {lines.map((line, lineIndex) => (
@@ -14,7 +19,7 @@ export function AccentText({ text }: { text: string }) {
           {lineIndex > 0 && <br />}
           {line.split(/(\*[^*]+\*)/g).map((part, partIndex) =>
             part.length > 2 && part.startsWith('*') && part.endsWith('*') ? (
-              <span key={partIndex} className="font-display-italic" style={{ color: 'var(--accent)', fontSize: '1.15em', lineHeight: 0.9 }}>
+              <span key={partIndex} className="mark">
                 {part.slice(1, -1)}
               </span>
             ) : (

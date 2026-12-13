@@ -257,7 +257,7 @@ export const Dashboard = ({ onSelectTrip }: { onSelectTrip: (id: string) => void
                         void handleDeleteTrip(trip.id);
                       }}
                       className="pill-btn !px-3 !py-2 text-xs justify-center"
-                      style={{ border: '1px solid var(--border)', color: 'var(--warn)', backgroundColor: 'transparent' }}
+                      style={{ border: '2px solid var(--outline)', color: 'var(--warn)', backgroundColor: 'transparent' }}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                       Delete

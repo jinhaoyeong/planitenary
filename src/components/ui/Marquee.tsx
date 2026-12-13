@@ -27,10 +27,10 @@ export const Marquee = ({ items, separator, onItemChange }: Props) => {
   if (!items || items.length === 0) return null;
 
   return (
-    // A ribbon across the page, a little crooked, like tape on a scrapbook.
+    // A black band across the page at a slight angle, with the trip's words drifting by.
     <div className="relative w-full overflow-hidden py-4 md:py-6">
       <div
-        className="ribbon relative -mx-4 overflow-hidden py-2.5 md:py-3 -rotate-[1.2deg]"
+        className="ribbon relative overflow-hidden -mx-3 py-2.5 md:py-3 -rotate-1"
       >
         <motion.div
           className="will-change-transform"
@@ -40,7 +40,7 @@ export const Marquee = ({ items, separator, onItemChange }: Props) => {
             {tripled.map((item, idx) => (
               <span
                 key={idx}
-                className="inline-flex items-center gap-6 px-6 font-display text-lg sm:text-xl md:text-2xl"
+                className="inline-flex items-center gap-5 px-2.5 font-display text-sm sm:text-base md:text-lg"
               >
                 <span
                   contentEditable={Boolean(onItemChange)}

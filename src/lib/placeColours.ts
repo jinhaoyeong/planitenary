@@ -3,10 +3,10 @@ import { tripPlaceList } from './dayRoute';
 
 /**
  * Colours that tell places apart at a glance, in the order places first appear:
- * sea, sunset, palm, sky, hibiscus, lilac, amber, terracotta. Deep enough to
- * read as text on white.
+ * sea, sunset, palm, sky, lilac, amber, terracotta, indigo. Deep enough to
+ * read as text on white. None is pink, so a place never looks like a button.
  */
-const PLACE_COLOURS = ['#0E8F8B', '#E0562F', '#2F9A5B', '#2C86C9', '#C2416F', '#7E5BC9', '#C98A0C', '#B4582B'];
+const PLACE_COLOURS = ['#0E8F8B', '#E0562F', '#2F9A5B', '#2C86C9', '#7E5BC9', '#C98A0C', '#B4582B', '#3E5BA9'];
 
 /** A colour for each place on the trip, the same everywhere it shows. */
 export function placeColours(days: Pick<DayPlan, 'day' | 'city' | 'activities'>[]): (city: string) => string {

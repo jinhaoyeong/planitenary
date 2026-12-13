@@ -24,7 +24,7 @@ export const InstallPrompt = () => {
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
         className="fixed inset-0 z-[60] flex flex-col justify-end pb-8"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--ink) 70%, transparent)', backdropFilter: 'blur(6px)' }}
+        style={{ backgroundColor: 'color-mix(in srgb, #141014 70%, transparent)', backdropFilter: 'blur(6px)' }}
         onClick={() => setShowPrompt(false)}
       >
         <motion.div
@@ -37,14 +37,14 @@ export const InstallPrompt = () => {
           <button
             onClick={() => setShowPrompt(false)}
             className="absolute top-4 right-4 p-2 rounded-full"
-            style={{ color: 'var(--ink-muted)', border: '1px solid var(--border)' }}
+            style={{ color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}
             aria-label="Dismiss"
           >
             <X className="w-4 h-4" />
           </button>
 
           <div className="flex items-start gap-4 mb-5">
-            <img src="/apple-touch-icon.png" alt="App Icon" className="w-16 h-16 rounded-3xl" style={{ border: '1px solid var(--border)' }} />
+            <img src="/apple-touch-icon.png" alt="App Icon" className="w-16 h-16 rounded-3xl" style={{ border: '2px solid var(--outline)' }} />
             <div>
               <span className="eyebrow">Install</span>
               <h3 className="font-display text-3xl leading-none mt-2" style={{ color: 'var(--ink)' }}>

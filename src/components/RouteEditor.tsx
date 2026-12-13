@@ -93,7 +93,7 @@ export function RouteEditor({ days, dates, places, onSetPlace }: {
   };
 
   return (
-    <section className="max-w-7xl mx-auto rounded-3xl border p-4 md:p-5" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }}>
+    <section className="max-w-7xl mx-auto rounded-3xl border p-4 md:p-5" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
         <h3 className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Where you are each day</h3>
         <p className="text-xs" style={{ color: 'var(--ink-muted)' }}>
@@ -107,8 +107,8 @@ export function RouteEditor({ days, dates, places, onSetPlace }: {
           return (
             <li
               key={day.day}
-              className="snap-start shrink-0 w-[8.5rem] rounded-2xl border p-2.5"
-              style={{ borderColor: 'var(--border)', borderTop: `3px solid ${colourOf(day.city)}` }}
+              className="snap-start shrink-0 w-[8.5rem] rounded-2xl border-2 p-2.5"
+              style={{ borderColor: 'var(--outline)', borderTop: `3px solid ${colourOf(day.city)}` }}
             >
               <div className="text-xs font-bold" style={{ color: 'var(--ink)' }}>Day {day.day}</div>
               <div className="text-[11px] mb-2" style={{ color: 'var(--ink-muted)' }}>

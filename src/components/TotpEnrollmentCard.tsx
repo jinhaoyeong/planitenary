@@ -106,7 +106,7 @@ export function TotpEnrollmentCard({ setupOnly = false, onEnabled }: TotpEnrollm
     });
 
   return (
-    <div className="rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '1px solid var(--border)' }}>
+    <div className="rounded-3xl p-4 sm:p-5" style={{ background: 'var(--bg)', border: '2px solid var(--outline)' }}>
       <div className="flex items-start gap-3">
         <Smartphone className="w-5 h-5 shrink-0 mt-0.5" style={{ color: 'var(--accent)' }} />
         <div className="min-w-0 flex-1">
@@ -122,7 +122,7 @@ export function TotpEnrollmentCard({ setupOnly = false, onEnabled }: TotpEnrollm
           )}
 
           {status && (
-            <div className="mt-4 rounded-2xl p-3 text-sm" style={{ background: 'var(--bg-elevated, var(--bg))', border: '1px solid var(--border)' }}>
+            <div className="mt-4 rounded-2xl p-3 text-sm" style={{ background: 'var(--bg-elevated, var(--bg))', border: '2px solid var(--outline)' }}>
               {status}
             </div>
           )}

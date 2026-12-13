@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { setTravellerLabels } from '../edition';
 import { useTravellerLabels } from '../hooks/useTravellerLabels';
@@ -8,11 +8,15 @@ import { countryFlag, countryInSentence, countryName, currencyOfCountry } from '
 import { useDayCountries } from '../hooks/useDayCountries';
 import { setFocusedCountry } from '../hooks/useFocusedCountry';
 import { useMinuteClock } from '../hooks/useMinuteClock';
+import { useDayCovers } from '../hooks/useDayCovers';
 import { activityMoment, dayAfterTrip, insertDayAfter, longDayDate, movePlan, removeDayAt, setDayCity, tripDates, tripMoment, withDays, withStarterTitles } from '../lib/tripCalendar';
 import { TodayCard } from './TodayCard';
+import { TripHome, type TripTab } from './TripHome';
 import { DayPlanner } from './DayPlanner';
 import { RouteEditor, RouteSentence } from './RouteEditor';
 import { DayStrip } from './DayStrip';
+import { DayCard } from './DayCard';
+import { DateTile } from './ui/DateTile';
 import { placeColours } from '../lib/placeColours';
 import { dayBefore, dayPlaces, timeValue, tripPlaceList, withDayTrip, type DayTripPlan } from '../lib/dayRoute';
 import { DayTripDialog } from './DayTripDialog';
@@ -179,17 +183,17 @@ const tripCostSign = (itinerary: Pick<Itinerary, 'homeCountry' | 'destinationCou
   };
 };
 
-const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => '¥', localMap }: { 
+const ActivityItem = ({ activity, isEditing, onEdit, onCancel, onDelete, costSign = () => '¥', localMap }: { 
   activity: Activity; 
   isEditing: boolean;
   onEdit?: (updated: Activity) => void;
+  onCancel?: () => void;
   onDelete?: () => void;
   costSign?: (cost: string) => string;
   /** The map app locals use where Google Maps is weak (Amap in China, Naver Map in Korea). */
   localMap?: LocalMapLink;
 }) => {
   const [editedActivity, setEditedActivity] = useState(activity);
-  const [showIconPicker, setShowIconPicker] = useState(false);
   const [searchResults, setSearchResults] = useState<{display_name: string, lat: string, lon: string}[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isMoodOpen, setIsMoodOpen] = useState(false);
@@ -480,84 +484,118 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
   }, []);
 
   if (isEditing) {
+    const labelClass = 'block text-[13px] font-bold mb-1';
     return (
-      <div className="flex flex-col gap-3 p-4 bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-rose-100 dark:border-rose-900/30">
-        <div className="flex gap-2">
-          <input 
-            value={editedActivity.time}
-            onChange={(e) => setEditedActivity({...editedActivity, time: e.target.value})}
-            className="editorial-input is-compact w-20" style={{ textAlign: 'center', fontWeight: 700 }}
-            placeholder="Time"
-          />
-          <input 
-            value={editedActivity.name}
-            onChange={(e) => setEditedActivity({...editedActivity, name: e.target.value})}
-            className="editorial-input is-compact flex-1" style={{ fontWeight: 700 }}
-            placeholder="Activity Name"
-          />
+      <div className="editorial-card p-4 md:p-5 space-y-4">
+        <div className="grid grid-cols-[6rem_1fr] gap-3">
+          <label className="min-w-0">
+            <span className={labelClass}>Time</span>
+            <input
+              value={editedActivity.time}
+              onChange={(e) => setEditedActivity({...editedActivity, time: e.target.value})}
+              className="editorial-input"
+              placeholder="09:00"
+            />
+          </label>
+          <label className="min-w-0">
+            <span className={labelClass}>Name</span>
+            <input
+              value={editedActivity.name}
+              onChange={(e) => setEditedActivity({...editedActivity, name: e.target.value})}
+              className="editorial-input"
+              placeholder="Where or what"
+            />
+          </label>
         </div>
-        
+
+        <label className="block">
+          <span className={labelClass}>Notes</span>
+          <textarea
+            value={editedActivity.description}
+            onChange={(e) => setEditedActivity({...editedActivity, description: e.target.value})}
+            className="editorial-textarea"
+            rows={2}
+            placeholder="Anything to remember"
+          />
+        </label>
+
         <div className="relative">
-          <button 
-            onClick={() => setShowIconPicker(!showIconPicker)}
-            className="flex items-center gap-2 p-2 border rounded-xl text-sm w-full text-left hover:bg-slate-50 dark:hover:bg-slate-800 dark:bg-slate-800 dark:border-slate-700 dark:text-white"
-          >
-            <ActivityIcon type={editedActivity.type} />
-            <span className="text-slate-500 dark:text-slate-400">Change Icon: {ICON_OPTIONS.find(i => i.id === editedActivity.type)?.label || 'Select'}</span>
-          </button>
-          
-          {showIconPicker && (
-            <div className="absolute top-full left-0 right-0 mt-2 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-3xl shadow-xl z-20 p-2 grid grid-cols-5 gap-2">
-              {ICON_OPTIONS.map((opt) => (
+          <label className="block">
+            <span className={labelClass}>Location</span>
+            <span className="relative block">
+              <input
+                value={editedActivity.location || ''}
+                onChange={(e) => {
+                  setEditedActivity({...editedActivity, location: e.target.value});
+                  searchLocation(e.target.value);
+                }}
+                className="editorial-input"
+                placeholder="Start typing an address or area"
+              />
+              {isSearching && (
+                <Loader2 className="absolute right-3 top-1/2 -mt-2 w-4 h-4 animate-spin" style={{ color: 'var(--ink-muted)' }} aria-hidden="true" />
+              )}
+            </span>
+          </label>
+          {searchResults.length > 0 && (
+            <div className="editorial-card absolute top-full left-0 right-0 mt-1 z-30 max-h-48 overflow-y-auto">
+              {searchResults.map((result, i) => (
                 <button
-                  key={opt.id}
-                  onClick={() => {
-                    setEditedActivity({...editedActivity, type: opt.id});
-                    setShowIconPicker(false);
-                  }}
-                  className={clsx(
-                    "p-2 rounded-xl flex flex-col items-center justify-center gap-1 hover:bg-slate-100 dark:hover:bg-slate-700",
-                    editedActivity.type === opt.id ? "bg-rose-50 dark:bg-rose-900/30 text-rose-500 dark:text-rose-400" : "text-slate-600 dark:text-slate-300"
-                  )}
+                  key={i}
+                  type="button"
+                  onClick={() => selectLocation(result)}
+                  className="w-full text-left px-3 py-2.5 text-sm border-b last:border-0"
+                  style={{ borderColor: 'var(--border)', color: 'var(--ink)' }}
                 >
-                  <opt.icon className="w-4 h-4" />
-                  <span className="text-[8px]">{opt.label}</span>
+                  {result.display_name}
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        <textarea 
-          value={editedActivity.description}
-          onChange={(e) => setEditedActivity({...editedActivity, description: e.target.value})}
-          className="editorial-textarea is-compact"
-          rows={2}
-          placeholder="Description"
-        />
+        <div className="grid grid-cols-2 gap-3">
+          <label className="min-w-0">
+            <span className={labelClass}>Kind</span>
+            <select
+              value={editedActivity.type}
+              onChange={(e) => setEditedActivity({...editedActivity, type: e.target.value as ActivityType})}
+              className="editorial-select"
+            >
+              {!ICON_OPTIONS.some((option) => option.id === editedActivity.type) && (
+                <option value={editedActivity.type}>Other</option>
+              )}
+              {ICON_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
+            </select>
+          </label>
+          <label className="min-w-0">
+            <span className={labelClass}>Cost</span>
+            <input
+              value={editedActivity.cost || ''}
+              onChange={(e) => setEditedActivity({...editedActivity, cost: e.target.value})}
+              className="editorial-input"
+              placeholder="Optional"
+            />
+          </label>
+        </div>
 
-        <div className="rounded-2xl border border-amber-100 bg-amber-50/70 px-3 py-3 dark:border-amber-900/40 dark:bg-amber-950/20">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <Star className="w-4 h-4 text-amber-500 fill-amber-400/80" />
-              <span className="text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-300">Activity rating</span>
-            </div>
-            <span className="text-sm font-bold text-amber-600 dark:text-amber-300">
-              {editedActivityRating !== undefined ? `${editedActivityRating}/10` : 'Not rated'}
+        <div>
+          <div className="flex items-baseline justify-between gap-2 mb-1.5">
+            <span className="text-[13px] font-bold">Rating</span>
+            <span className="text-[13px] font-semibold" style={{ color: 'var(--ink-muted)' }}>
+              {editedActivityRating !== undefined ? `${editedActivityRating} out of 10` : 'Not rated yet'}
             </span>
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {RATING_OPTIONS.map((rating) => (
               <button
                 key={rating}
                 type="button"
+                aria-pressed={editedActivityRating === rating}
                 onClick={() => setEditedActivity({ ...editedActivity, rating })}
-                className={clsx(
-                  "min-w-9 rounded-xl px-2.5 py-1.5 text-xs font-bold transition-colors",
-                  editedActivityRating === rating
-                    ? "bg-amber-500 text-white shadow-sm shadow-amber-500/20"
-                    : "bg-white text-slate-600 hover:bg-amber-100 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                )}
+                className="filter-chip !min-h-9 !px-0 w-9"
               >
                 {rating}
               </button>
@@ -566,138 +604,70 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
               <button
                 type="button"
                 onClick={() => setEditedActivity({ ...editedActivity, rating: undefined })}
-                className="rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-500 hover:bg-white dark:text-slate-300 dark:hover:bg-slate-800"
+                className="px-2 text-sm font-bold underline underline-offset-4"
               >
                 Clear
               </button>
             )}
           </div>
         </div>
-        
-        <div className="relative">
-            <div className="flex gap-2 relative">
-              <input 
-                value={editedActivity.location || ''}
-                onChange={(e) => {
-                  setEditedActivity({...editedActivity, location: e.target.value});
-                  searchLocation(e.target.value);
-                }}
-                className="editorial-input is-compact flex-1"
-                placeholder="Search Location..."
-              />
-              {isSearching && (
-                <div className="absolute right-28 top-2.5">
-                  <Loader2 className="w-4 h-4 animate-spin text-slate-400" />
-                </div>
-              )}
-              <input 
-                value={editedActivity.cost || ''}
-                onChange={(e) => setEditedActivity({...editedActivity, cost: e.target.value})}
-                className="editorial-input is-compact w-24" style={{ textAlign: 'right' }}
-                placeholder="Cost (Optional)"
-              />
-            </div>
-            
-            {searchResults.length > 0 && (
-              <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded-3xl shadow-xl z-30 max-h-40 overflow-y-auto">
-                {searchResults.map((result, i) => (
-                  <button
-                    key={i}
-                    onClick={() => selectLocation(result)}
-                    className="w-full text-left p-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-700 border-b dark:border-slate-700 last:border-0 text-slate-900 dark:text-white"
-                  >
-                    {result.display_name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
 
-        {/* Google Links for Editing */}
-        {editedActivity.name && (
-          <div className="flex gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-            <a 
-              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(editedActivity.name + ' ' + (editedActivity.location || ''))}`}
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-colors"
-              style={{
-                backgroundColor: 'var(--bg)',
-                color: 'var(--accent)',
-              }}
-            >
-              <ExternalLink className="w-3.5 h-3.5" /> Google Maps
-            </a>
-            {localMap && (
-              <a
-                href={localMap.url(`${editedActivity.name} ${editedActivity.location || ''}`.trim())}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="flex-1 flex items-center justify-center gap-2 py-2 rounded-xl text-xs font-bold transition-colors"
-                style={{ backgroundColor: 'var(--bg)', color: 'var(--accent)' }}
-              >
-                <MapPin className="w-3.5 h-3.5" /> {localMap.name}
-              </a>
-            )}
-            <a 
-              href={`https://www.google.com/search?q=${encodeURIComponent(editedActivity.name + ' ' + (editedActivity.location || ''))}&tbm=isch`}
-              target="_blank" 
-              rel="noopener noreferrer"
-              className="flex-1 flex items-center justify-center gap-2 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
-            >
-              <Camera className="w-3.5 h-3.5" /> Photos
-            </a>
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2 mt-2">
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
           <button
-            onClick={onDelete}
-            className="px-3 py-1.5 text-xs text-red-500 hover:bg-red-50 dark:hover:bg-red-900/30 rounded-lg"
+            type="button"
+            onClick={() => onEdit?.({ ...editedActivity, rating: normalizeActivityRating(editedActivity.rating) })}
+            className="pill-btn pill-primary"
           >
-            Delete
+            <Check className="w-4 h-4" aria-hidden="true" /> Save
           </button>
           <button
-            onClick={() => onEdit?.({ ...editedActivity, rating: normalizeActivityRating(editedActivity.rating) })}
-            className="px-3 py-1.5 text-xs bg-slate-900 dark:bg-rose-600 text-white rounded-lg"
+            type="button"
+            onClick={() => {
+              setEditedActivity(activity);
+              setSearchResults([]);
+              onCancel?.();
+            }}
+            className="pill-btn pill-soft"
           >
-            Save
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            className="ml-auto inline-flex items-center gap-1.5 min-h-11 px-1 text-sm font-bold text-red-600 dark:text-red-400"
+          >
+            <Trash2 className="w-4 h-4" aria-hidden="true" /> Delete
           </button>
         </div>
       </div>
     );
   }
 
-  const actionButtonClass = "flex items-center px-2.5 py-1.5 rounded-lg text-xs font-bold border border-transparent transition-all duration-300 group/btn";
-  const renderActionButtons = () => (
-    <>
+  const actionButtonClass = 'filter-chip !text-[13px]';
+  const mapLink = (
       <a
         href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.name + ' ' + (activity.location || ''))}`}
         target="_blank"
         rel="noopener noreferrer"
         className={actionButtonClass}
-        style={{
-          backgroundColor: 'var(--bg)',
-          color: 'var(--accent)',
-        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <ExternalLink className="w-3 h-3 shrink-0" />
-        <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
-          Map
-        </span>
+        <ExternalLink className="w-4 h-4 shrink-0" aria-hidden="true" />
+        <span className="whitespace-nowrap">Open map</span>
       </a>
+  );
+  const renderActionButtons = () => (
+    <>
       {localMap && (
         <a
           href={localMap.url(`${activity.name} ${activity.location || ''}`.trim())}
           target="_blank"
           rel="noopener noreferrer"
           className={actionButtonClass}
-          style={{ backgroundColor: 'var(--bg)', color: 'var(--accent)' }}
           onClick={(e) => e.stopPropagation()}
         >
-          <MapPin className="w-3 h-3 shrink-0" />
-          <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
+          <MapPin className="w-4 h-4 shrink-0" />
+          <span className="whitespace-nowrap">
             {localMap.name}
           </span>
         </a>
@@ -706,11 +676,11 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
         href={`https://www.google.com/search?q=${encodeURIComponent(activity.name + ' ' + (activity.location || ''))}&tbm=isch`}
         target="_blank"
         rel="noopener noreferrer"
-        className={`${actionButtonClass} bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:border-slate-200 dark:hover:border-slate-600`}
+        className={actionButtonClass}
         onClick={(e) => e.stopPropagation()}
       >
-        <Camera className="w-3 h-3 shrink-0" />
-        <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
+        <Camera className="w-4 h-4 shrink-0" />
+        <span className="whitespace-nowrap">
           Photos
         </span>
       </a>
@@ -722,10 +692,10 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
           setIsMoodOpen(false);
           setIsRatingOpen((current) => !current);
         }}
-        className={`${actionButtonClass} bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 hover:border-amber-200 dark:hover:border-amber-700`}
+        className={actionButtonClass}
       >
-        <Star className="w-3 h-3 fill-current shrink-0" />
-        <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
+        <Star className="w-4 h-4 shrink-0" />
+        <span className="whitespace-nowrap">
           {activityRating !== undefined ? `${activityRating}/10` : 'Rate'}
         </span>
       </button>
@@ -741,10 +711,10 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
           setIsRatingOpen(false);
           openMoodBoard();
         }}
-        className={`${actionButtonClass} bg-rose-50 dark:bg-rose-900/30 text-rose-600 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-900/40 hover:border-rose-200 dark:hover:border-rose-700`}
+        className={actionButtonClass}
       >
-        <Heart className="w-3 h-3 shrink-0" />
-        <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
+        <Heart className="w-4 h-4 shrink-0" />
+        <span className="whitespace-nowrap">
           Mood
         </span>
       </button>
@@ -756,29 +726,14 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
             setIsMobileActionsOpen(false);
             startVoiceRecording();
           }}
-          className={`${actionButtonClass} bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 hover:border-emerald-200 dark:hover:border-emerald-700`}
+          className={actionButtonClass}
         >
-          <Mic className="w-3 h-3 shrink-0" />
-          <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
-            Voice (max 5m)
+          <Mic className="w-4 h-4 shrink-0" />
+          <span className="whitespace-nowrap">
+            Voice note (5 min max)
           </span>
         </button>
-      ) : (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            setIsMobileActionsOpen(false);
-            stopVoiceRecording();
-          }}
-          className={`${actionButtonClass} bg-rose-100 dark:bg-rose-900/40 text-rose-600 dark:text-rose-300 border-rose-200 dark:border-rose-700`}
-        >
-          <Square className="w-3 h-3 shrink-0" />
-          <span className="max-w-xs ml-1.5 md:max-w-0 md:ml-0 md:overflow-hidden md:group-hover/btn:max-w-xs md:group-hover/btn:ml-1.5 transition-all duration-300 ease-in-out whitespace-nowrap">
-            Stop ({recordingTimeLabel})
-          </span>
-        </button>
-      )}
+      ) : null}
     </>
   );
 
@@ -789,23 +744,26 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="flex gap-4 p-5 bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 hover:shadow-lg hover:-translate-y-0.5 transition-all group relative"
+      className="editorial-card flex gap-3 md:gap-5 p-4 md:p-5 relative"
       onTouchStart={handleTouchStart}
       onTouchEnd={clearLongPressTimer}
       onTouchCancel={clearLongPressTimer}
       onClick={handleCardClick}
     >
-      <div className="flex flex-col items-center min-w-[60px]">
-        <span className="text-sm font-bold text-slate-400 group-hover:text-rose-500 dark:group-hover:text-rose-400 transition-colors">{activity.time}</span>
-        <div className="h-full w-0.5 bg-slate-100 dark:bg-slate-800 mt-2 mb-2 group-hover:bg-rose-100 dark:group-hover:bg-rose-900 transition-colors"></div>
+      <div className="flex flex-col items-center gap-2 w-12 shrink-0">
+        <span className="text-[15px] font-bold tabular-nums" style={{ color: 'var(--ink)' }}>{activity.time}</span>
+        <span
+          className="w-10 h-10 rounded-xl flex items-center justify-center"
+          style={{ backgroundColor: 'var(--accent-soft)', border: '2px solid var(--outline)' }}
+          aria-hidden="true"
+        >
+          <ActivityIcon type={activity.type} />
+        </span>
       </div>
-      <div className="flex-1">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="p-2 bg-slate-50 dark:bg-slate-800 rounded-xl group-hover:bg-rose-50 dark:group-hover:bg-rose-900/30 transition-colors">
-            <ActivityIcon type={activity.type} />
-          </div>
+      <div className="flex-1 min-w-0">
+        <div className="mb-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h4 className="font-bold text-lg text-slate-800 dark:text-white group-hover:text-rose-600 dark:group-hover:text-rose-400 transition-colors">{activity.name}</h4>
+            <h4 className="font-bold text-lg leading-snug text-slate-800 dark:text-white">{activity.name}</h4>
             {activityRating !== undefined && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">
                 <Star className="w-3 h-3 fill-current" />
@@ -814,7 +772,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
             )}
           </div>
         </div>
-        <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed mb-3">{activity.description}</p>
+        {activity.description && <p className="text-[15px] text-slate-500 dark:text-slate-400 leading-relaxed mb-3">{activity.description}</p>}
 
         {(reactionA || reactionB) && (
           <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800/90 px-2 py-1">
@@ -864,21 +822,49 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
           </div>
         )}
 
-        <div className="flex flex-wrap gap-3 text-xs mb-3">
-          {activity.location && (
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-slate-800 text-slate-500 dark:text-slate-400 font-medium">
-              <MapPin className="w-3.5 h-3.5" /> {activity.location}
-            </span>
-          )}
-          {activity.cost && (
-            <span className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 font-bold border border-emerald-100/50 dark:border-emerald-800/50">
-              {costSign(activity.cost)} {activity.cost}
-            </span>
-          )}
-        </div>
+        {(activity.location || activity.cost) && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm mb-3">
+            {activity.location && (
+              <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: 'var(--ink)' }}>
+                <MapPin className="w-4 h-4 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" /> {activity.location}
+              </span>
+            )}
+            {activity.cost && (
+              <span className="font-bold" style={{ color: 'var(--ink)' }}>
+                {costSign(activity.cost)} {activity.cost}
+              </span>
+            )}
+          </div>
+        )}
 
-        <div className="hidden md:flex flex-wrap gap-2 opacity-0 group-hover:opacity-100 transition-all duration-300 md:opacity-0 min-h-[32px]">
-          {renderActionButtons()}
+        <div className="flex flex-wrap gap-2">
+          {/* While recording, Stop stays in view instead of inside the closed list. */}
+          {isRecordingVoice && (
+            <button
+              type="button"
+              onClick={stopVoiceRecording}
+              className={actionButtonClass}
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
+            >
+              <Square className="w-4 h-4 shrink-0" aria-hidden="true" />
+              Stop recording ({recordingTimeLabel})
+            </button>
+          )}
+          {mapLink}
+          <button
+            type="button"
+            onClick={() => {
+              setIsMoodOpen(false);
+              setIsRatingOpen(false);
+              setIsMobileActionsOpen((current) => !current);
+            }}
+            aria-expanded={isMobileActionsOpen}
+            aria-pressed={isMobileActionsOpen}
+            className={actionButtonClass}
+          >
+            {isMobileActionsOpen ? <X className="w-4 h-4" aria-hidden="true" /> : <Star className="w-4 h-4" aria-hidden="true" />}
+            {isMobileActionsOpen ? 'Close' : 'Rate & more'}
+          </button>
         </div>
         <AnimatePresence>
           {isMobileActionsOpen && (
@@ -887,9 +873,9 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
               animate={{ opacity: 1, height: 'auto', y: 0 }}
               exit={{ opacity: 0, height: 0, y: -6 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="md:hidden overflow-hidden"
+              className="overflow-hidden"
             >
-              <div className="flex flex-wrap gap-2 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-2.5 dark:border-slate-700 dark:bg-slate-800/60">
+              <div className="mt-2 flex flex-wrap gap-2 rounded-xl p-2.5" style={{ backgroundColor: 'var(--accent-soft)', border: '2px solid var(--outline)' }}>
                 {renderActionButtons()}
               </div>
             </motion.div>
@@ -1074,9 +1060,15 @@ const ActivityItem = ({ activity, isEditing, onEdit, onDelete, costSign = () => 
   );
 };
 
-export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }: { 
+export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, homeSignal = 0, onDayOpenChange, onOpenTab }: { 
   itinerary: Itinerary;
   onItineraryChange?: (itinerary: Itinerary) => void;
+  /** Changes whenever the plan should go back to showing all its days. */
+  homeSignal?: number;
+  /** Told when a day opens or closes, and how far down the page the days were left. */
+  onDayOpenChange?: (open: boolean, returnTo: number) => void;
+  /** Opens another part of the trip: its map, budget and so on. */
+  onOpenTab?: (tab: TripTab) => void;
 }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [newActivity, setNewActivity] = useState<Partial<Activity>>({
@@ -1089,6 +1081,18 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
+  /** Where the page was when a day was opened, to come back to. */
+  const overviewScrollRef = useRef(0);
+  const openDay = (day: number) => {
+    overviewScrollRef.current = window.scrollY;
+    setSelectedDay(day);
+  };
+  const isDayOpen = selectedDay !== null;
+  useLayoutEffect(() => {
+    if (!isDayOpen) return;
+    onDayOpenChange?.(true, 0);
+    return () => onDayOpenChange?.(false, overviewScrollRef.current);
+  }, [isDayOpen, onDayOpenChange]);
   const [dayForModal, setDayForModal] = useState<number>(1); // Separate state for modal day selection
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -1109,8 +1113,17 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   const [isEditingMode, setIsEditingMode] = useState(false);
   const [editingActivityIndex, setEditingActivityIndex] = useState<number | null>(null);
+  const [seenHomeSignal, setSeenHomeSignal] = useState(homeSignal);
+  if (seenHomeSignal !== homeSignal) {
+    setSeenHomeSignal(homeSignal);
+    overviewScrollRef.current = 0;
+    setSelectedDay(null);
+    setIsEditingMode(false);
+    setEditingActivityIndex(null);
+  }
   const [isTitleEditing, setIsTitleEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
+  const [editedName, setEditedName] = useState('');
   const [editedDescription, setEditedDescription] = useState('');
   const [editedCities, setEditedCities] = useState('');
   const [editedMarqueeItems, setEditedMarqueeItems] = useState('');
@@ -1127,6 +1140,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   // Use the prop as the source of truth; parent handles persistence and Supabase sync
   const [customItinerary, setCustomItinerary] = useState<Itinerary>(initialItinerary);
+  const dayCovers = useDayCovers(customItinerary.days, dayPhotos);
   const [isAddingDays, setIsAddingDays] = useState(false);
   const [isPlanningDayTrip, setIsPlanningDayTrip] = useState(false);
   const costSign = useMemo(
@@ -1487,7 +1501,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
   };
 
   const handleOverviewDetailsSave = () => {
-    const name = customItinerary.name.trim() || 'Untitled trip';
+    const name = editedName.trim() || customItinerary.name.trim() || 'Untitled trip';
     // Left empty, the trip describes itself from its days.
     const description = editedDescription.trim() || BLANK_TRIP_DESCRIPTION;
     // Places that have days stay on the list, even if they were left out here.
@@ -1681,6 +1695,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
     saveDays(movePlan(customItinerary.days, result.source.index, result.destination.index), {}, { deferSave: true });
   };
 
+  /** Opens the plan for changing, with the trip's details filled in as they are. */
+  const startEditingPlan = () => {
+    setEditedName(customItinerary.name);
+    setEditedDescription(isAutoDescription(customItinerary.description) ? '' : customItinerary.description);
+    setEditedCities(customItinerary.cities.join(', '));
+    setEditedMarqueeItems((customItinerary.marqueeItems ?? []).filter((item) => !TEMPLATE_STRIP_WORDS.includes(item)).join(', '));
+    setIsEditingMode(true);
+  };
+
   // Overview Mode (Default)
   if (selectedDay === null) {
     // Until a trip has days, the form to plan them is all there is to see here.
@@ -1691,77 +1714,62 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           itinerary={customItinerary}
           countryOf={countryOf}
           showCountry={isMultiCountry}
-          onOpenDay={setSelectedDay}
+          onOpenDay={openDay}
           now={now}
         />
 
+        {onOpenTab && customItinerary.days.length > 0 && !isEditingMode && (
+          <TripHome itinerary={customItinerary} now={now} onOpenTab={onOpenTab} onOpenDay={openDay} onEditPlan={startEditingPlan} />
+        )}
+
         {showOverviewTop && (<>
-        {/* Search Bar */}
-        <div className="max-w-2xl mx-auto relative">
-          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-            <Search className="h-5 w-5 text-slate-400" />
+        {/* The days, at a glance: where the trip goes, and the way to change it. */}
+        <div id="day-by-day" className="scroll-mt-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 !mt-10 md:!mt-14">
+          <div className="min-w-0">
+            <h2 className="font-display text-xl md:text-[1.75rem] leading-tight" style={{ color: 'var(--ink)' }}>
+              Day by day
+            </h2>
+            <p className="mt-1.5 text-[15px] md:text-base leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+              {customItinerary.cities.length > 0 && customItinerary.days.length > 0 ? (
+                <RouteSentence days={customItinerary.days} places={customItinerary.cities} onOpenDay={openDay} />
+              ) : (
+                <>Tell it where you’re going and for how long, and it lays out a day for each.</>
+              )}
+            </p>
           </div>
-          <input
-            type="text"
-            className="editorial-input block w-full" style={{ paddingLeft: '2.75rem' }}
-            placeholder="Search itinerary, phrases, locations..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-          />
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              onClick={() => (isEditingMode ? setIsEditingMode(false) : startEditingPlan())}
+              className={clsx('pill-btn pill-sm', isEditingMode ? 'pill-primary' : 'pill-ghost')}
+            >
+              {isEditingMode ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
+              {isEditingMode ? 'Done' : 'Edit plan'}
+            </button>
+            
+            {isEditingMode && (
+              <button
+                onClick={resetToDefault}
+                className="pill-btn pill-sm pill-ghost"
+              >
+                <RefreshCw className="w-4 h-4" />
+                Reset
+              </button>
+            )}
+          </div>
         </div>
 
-        <div className="text-center space-y-2">
-          {isEditingMode && isTitleEditing ? (
-            <div className="flex items-center justify-center gap-2">
-              <input
-                autoFocus
-                type="text"
-                value={editedTitle}
-                onChange={(e) => setEditedTitle(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && handleTitleEdit(editedTitle)}
-                className="font-display text-5xl md:text-6xl bg-transparent border-b-2 border-[color:var(--accent)] text-center focus:outline-none"
-                style={{ color: 'var(--ink)' }}
-              />
-              <button
-                onClick={() => handleTitleEdit(editedTitle)}
-                className="p-1 rounded-xl"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
-              >
-                <Save className="w-4 h-4" />
-              </button>
-            </div>
-          ) : (
-            <h2
-              className={clsx(
-                "font-display text-3xl md:text-5xl tracking-tight flex items-center justify-center gap-3",
-                isEditingMode && "cursor-pointer transition-colors"
-              )}
-              style={{ color: 'var(--ink)' }}
-              onClick={() => {
-                if (isEditingMode) {
-                  setEditedTitle(customItinerary.name || `${customItinerary.days.length}-Day Adventure`);
-                  setIsTitleEditing(true);
-                }
-              }}
-            >
-              {customItinerary.name || `${customItinerary.days.length}-Day Adventure`}
-              {isEditingMode && <Edit2 className="w-5 h-5 opacity-50" />}
-            </h2>
-          )}
-
-          <p className="text-base md:text-lg max-w-2xl mx-auto leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
-            {customItinerary.cities.length > 0 && customItinerary.days.length > 0 ? (
-              <>
-                <RouteSentence days={customItinerary.days} places={customItinerary.cities} onOpenDay={setSelectedDay} />
-              </>
-            ) : (
-              <>Tell it where you’re going and for how long, and it lays out a day for each.</>
-            )}
-          </p>
-
           {isEditingMode && selectedDay === null && (
-            <div className="mx-auto mt-5 max-w-2xl rounded-2xl border p-4 text-left" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }}>
+            <div className="editorial-card max-w-2xl p-4 sm:p-5 text-left">
               <div className="grid gap-3 sm:grid-cols-2">
+                <label className="sm:col-span-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
+                  Trip name
+                  <input
+                    value={editedName}
+                    onChange={(event) => setEditedName(event.target.value)}
+                    className="editorial-input mt-1 w-full text-sm normal-case tracking-normal"
+                    placeholder={`${customItinerary.days.length}-Day Adventure`}
+                  />
+                </label>
                 <label className="sm:col-span-2 text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
                   Trip description
                   <textarea
@@ -1803,33 +1811,20 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             </div>
           )}
           
-          <div className="flex flex-wrap justify-center gap-2 sm:gap-3 pt-2">
-            <button
-              onClick={() => {
-                const nextEditingMode = !isEditingMode;
-                if (nextEditingMode) {
-                  setEditedDescription(isAutoDescription(customItinerary.description) ? '' : customItinerary.description);
-                  setEditedCities(customItinerary.cities.join(', '));
-                  setEditedMarqueeItems((customItinerary.marqueeItems ?? []).filter((item) => !TEMPLATE_STRIP_WORDS.includes(item)).join(', '));
-                }
-                setIsEditingMode(nextEditingMode);
-              }}
-              className={clsx('pill-btn pill-sm', isEditingMode ? 'pill-primary' : 'pill-soft')}
-            >
-              {isEditingMode ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
-              {isEditingMode ? 'Done' : 'Edit plan'}
-            </button>
-            
-            {isEditingMode && (
-              <button
-                onClick={resetToDefault}
-                className="pill-btn pill-sm pill-soft"
-              >
-                <RefreshCw className="w-4 h-4" />
-                Reset
-              </button>
-            )}
+
+        {/* Search */}
+        <div className="relative">
+          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+            <Search className="h-[18px] w-[18px]" style={{ color: 'var(--ink-muted)' }} />
           </div>
+          <input
+            type="search"
+            className="search-field block w-full"
+            placeholder="Search days, places, phrases…"
+            aria-label="Search the itinerary"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
         </div>
         </>)}
 
@@ -1869,7 +1864,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               <div 
                 {...provided.droppableProps}
                 ref={provided.innerRef}
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 max-w-7xl mx-auto place-items-center"
+                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5 md:gap-6 max-w-7xl mx-auto place-items-center"
               >
                 {filteredDays.map((day, index) => (
                   <Draggable 
@@ -1891,15 +1886,25 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                         )}
                         style={provided.draggableProps.style}
                       >
+                        {!isEditingMode ? (
+                          <DayCard
+                            day={day}
+                            before={dayBefore(customItinerary.days, day)}
+                            date={dayDates.get(day.day)}
+                            today={day.day === todayDayNumber}
+                            colour={colourOfPlace(day.city)}
+                            cover={dayCovers.get(day.day)}
+                            flag={isMultiCountry ? { symbol: countryFlag(countryOf(day)), name: countryName(countryOf(day)) } : undefined}
+                            onOpen={() => openDay(day.day)}
+                          />
+                        ) : (
                         <div
                           className={clsx(
-                            "w-full h-full bg-white dark:bg-slate-900 p-6 rounded-3xl border shadow-sm transition-all group flex flex-col relative overflow-hidden",
-                            snapshot.isDragging
-                              ? "border-rose-500 shadow-2xl"
-                              : "border-slate-100 dark:border-slate-800 hover:shadow-md"
+                            "editorial-card w-full h-full p-4 sm:p-5 md:p-6 group flex flex-col relative overflow-hidden",
+                            snapshot.isDragging && "ring-2 ring-[var(--accent)] shadow-2xl"
                           )}
                         >
-                          <div className="flex justify-between items-start mb-3 md:mb-4 gap-2">
+                          <div className="flex justify-between items-start mb-2.5 md:mb-4 gap-2">
                             <div className="flex items-start md:items-center gap-2 md:gap-3 flex-wrap">
                               {isEditingMode && (
                                 <div 
@@ -1910,14 +1915,16 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                                 </div>
                               )}
                               <div
-                                className={clsx(
-                                  "font-display text-5xl md:text-6xl leading-none whitespace-nowrap transition-transform origin-left",
-                                  !isEditingMode && "group-hover:scale-105 cursor-pointer"
-                                )}
-                                style={{ color: 'var(--accent)' }}
-                                onClick={() => !isEditingMode && setSelectedDay(day.day)}
+                                className={clsx("flex items-center gap-3", !isEditingMode && "cursor-pointer")}
+                                onClick={() => !isEditingMode && openDay(day.day)}
                               >
-                                {String(day.day).padStart(2, '0')}
+                                <DateTile date={dayDates.get(day.day)} dayNumber={day.day} colour={colourOfPlace(day.city)} />
+                                <span className="flex flex-col gap-0.5">
+                                  <span className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>Day {day.day}</span>
+                                  {day.day === todayDayNumber && (
+                                    <span className="text-xs font-semibold" style={{ color: 'var(--accent)' }}>Today</span>
+                                  )}
+                                </span>
                               </div>
                             </div>
                             
@@ -1930,7 +1937,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                                   onChange={(e) => setEditedDate(e.target.value)}
                                   onKeyDown={(e) => e.key === 'Enter' && handleDateEdit(index)}
                                   placeholder="e.g. Apr 23"
-                                  className="editorial-input is-compact w-16 md:w-24" style={{ fontSize: '10px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.1em' }}
+                                  className="editorial-input is-compact w-24" style={{ fontWeight: 700 }}
                                 />
                                 <button 
                                   onClick={() => handleDateEdit(index)}
@@ -1939,12 +1946,14 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                                   <Save className="w-3 h-3" />
                                 </button>
                               </div>
-                            ) : (
+                            ) : (isEditingMode || (!dayDates.get(day.day) && day.date)) ? (
+                              // The date is on the tile; written out only to change it, or when it can't be read as a date.
                               <div 
                                 className={clsx(
-                                  "text-[10px] md:text-xs font-bold text-slate-400 uppercase tracking-widest text-right shrink-0 mt-1 md:mt-0",
+                                  "text-xs font-semibold text-right shrink-0 mt-1",
                                   isEditingMode && "cursor-pointer hover:text-rose-500 flex items-center gap-1"
                                 )}
+                                style={{ color: 'var(--ink-muted)' }}
                                 onClick={() => {
                                   if (isEditingMode) {
                                     setEditedDate(day.date);
@@ -1952,13 +1961,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                                   }
                                 }}
                               >
-                                {day.day === todayDayNumber && (
-                                  <span className="mr-2 px-2 py-0.5 rounded-full tracking-widest" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}>Today</span>
-                                )}
-                                {day.date}
+                                {day.date || (isEditingMode ? 'Add date' : '')}
                                 {isEditingMode && <Edit2 className="w-3 h-3 opacity-50" />}
                               </div>
-                            )}
+                            ) : null}
                           </div>
                           
                           {isEditingMode && editingTitleDay === day.day ? (
@@ -1999,7 +2005,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                                   setEditedDayTitle(day.title);
                                   setEditingTitleDay(day.day);
                                 }}
-                                className="group/title w-full text-left font-display text-2xl md:text-3xl leading-tight rounded-xl -mx-1 px-1 hover:bg-[var(--accent-soft)] focus-visible:bg-[var(--accent-soft)] transition-colors"
+                                className="group/title w-full text-left font-display text-[1.375rem] md:text-3xl leading-tight rounded-xl -mx-1 px-1 hover:bg-[var(--accent-soft)] focus-visible:bg-[var(--accent-soft)] transition-colors"
                                 style={{ color: 'var(--ink)' }}
                                 aria-label={`Change the title of day ${day.day}: ${day.title}`}
                               >
@@ -2013,9 +2019,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                             </h3>
                           ) : (
                             <h3
-                              className="font-display text-2xl md:text-3xl leading-tight mb-2 line-clamp-2 transition-colors cursor-pointer"
+                              className="font-display text-[1.375rem] md:text-3xl leading-tight mb-2 line-clamp-2 transition-colors cursor-pointer"
                               style={{ color: 'var(--ink)' }}
-                              onClick={() => setSelectedDay(day.day)}
+                              onClick={() => openDay(day.day)}
                             >
                               {day.title}
                             </h3>
@@ -2057,10 +2063,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
                           <div 
                             className={clsx(
-                              "mt-auto pt-4 flex items-center justify-between text-sm text-slate-500 dark:text-slate-400 border-t border-slate-50 dark:border-slate-800",
+                              "mt-auto pt-3 md:pt-4 flex items-center justify-between text-sm text-slate-500 dark:text-slate-400 border-t border-slate-50 dark:border-slate-800",
                               !isEditingMode && "cursor-pointer"
                             )}
-                            onClick={() => !isEditingMode && setSelectedDay(day.day)}
+                            onClick={() => !isEditingMode && openDay(day.day)}
                           >
                             {isEditingMode && editingCityIndex === index ? (
                               <div className="flex items-center gap-1.5">
@@ -2111,8 +2117,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
                           {isEditingMode && (() => {
                             const position = customItinerary.days.findIndex((entry) => entry.day === day.day);
-                            const actionClass = 'inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold disabled:opacity-35';
-                            const actionStyle = { borderColor: 'var(--border)', color: 'var(--ink)' };
+                            const actionClass = 'inline-flex items-center gap-1 rounded-lg border-2 px-2.5 py-1 text-xs font-semibold disabled:opacity-35';
+                            const actionStyle = { borderColor: 'var(--outline)', color: 'var(--ink)' };
                             return (
                               <div className="mt-3 flex flex-wrap gap-1.5" onClick={(event) => event.stopPropagation()}>
                                 <button type="button" className={actionClass} style={actionStyle} disabled={position <= 0} onClick={() => handleMovePlan(position, -1)} aria-label={`Move day ${day.day}'s plan a day earlier`}>
@@ -2130,15 +2136,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                               </div>
                             );
                           })()}
-
-                          {/* Decorative hover gradient */}
-                          {!isEditingMode && (
-                            <div 
-                              className="absolute inset-0 bg-gradient-to-br from-rose-50/0 to-rose-50/30 dark:to-rose-900/10 opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none cursor-pointer"
-                              onClick={() => setSelectedDay(day.day)}
-                            ></div>
-                          )}
                         </div>
+                        )}
                       </motion.div>
                     )}
                   </Draggable>
@@ -2148,6 +2147,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             )}
           </Droppable>
         </DragDropContext>
+        )}
+
+        {!isEditingMode && filteredDays.some((day) => dayCovers.get(day.day)?.credit) && (
+          <p className="text-center text-[13px]" style={{ color: 'var(--ink-muted)' }}>
+            Place photos come from Wikipedia. Add your own to a day and it shows here instead.
+          </p>
         )}
 
         {isEditingMode && customItinerary.days.length > 0 && (
@@ -2213,7 +2218,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
 
   if (!currentDay) {
     return (
-      <div className="space-y-4 rounded-3xl border p-6 text-center" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }}>
+      <div className="space-y-4 rounded-3xl border-2 p-6 text-center" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
         <div className="text-sm font-medium" style={{ color: 'var(--ink-muted)' }}>
           This day is no longer available. Returning to the overview keeps the itinerary safe.
         </div>
@@ -2239,8 +2244,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
         <div className="flex items-center justify-between gap-2">
           <button
             onClick={() => setSelectedDay(null)}
-            className="inline-flex items-center gap-1 -ml-2 px-2 py-2 rounded-full font-display text-[0.95rem]"
-            style={{ color: 'var(--ink-muted)' }}
+            className="pill-btn pill-sm pill-ghost !pl-2"
           >
             <ChevronLeft className="w-4 h-4" /> All days
           </button>
@@ -2248,7 +2252,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             <button
               onClick={() => setIsEditingMode(!isEditingMode)}
               aria-pressed={isEditingMode}
-              className={clsx('pill-btn pill-sm', isEditingMode ? 'pill-primary' : 'pill-soft')}
+              className={clsx('pill-btn pill-sm', isEditingMode ? 'pill-primary' : 'pill-ghost')}
             >
               {isEditingMode ? <Check className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
               {isEditingMode ? 'Done' : 'Edit day'}
@@ -2256,10 +2260,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
             <button
               onClick={() => setGalleryDay(selectedDay)}
               aria-label={dayPhotoCount ? `Photos, ${dayPhotoCount}` : 'Photos'}
-              className="pill-btn pill-sm pill-soft"
+              className="pill-btn pill-sm pill-ghost"
             >
               <ImageIcon className="w-4 h-4" />
-              <span className="hidden sm:inline">Photos</span>
+              Photos
               {dayPhotoCount > 0 && (
                 <span
                   className="min-w-5 h-5 px-1 rounded-full text-[11px] font-bold flex items-center justify-center"
@@ -2293,11 +2297,11 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
           {...swipeHandlers}
         >
           <div
-            className="p-5 md:p-8 rounded-3xl flex items-start justify-between gap-4"
-            style={{ backgroundColor: 'var(--bg-elevated)', border: '1.5px solid var(--border)', boxShadow: 'var(--shadow-lift)' }}
+            className="editorial-card p-5 md:p-8"
+            style={{ boxShadow: '4px 4px 0 var(--outline)' }}
           >
             <div className="min-w-0">
-              <div className="font-display text-xs md:text-sm uppercase tracking-[0.14em] mb-1.5 md:mb-2" style={{ color: 'var(--accent)' }}>
+              <div className="eyebrow mb-2.5 md:mb-3">
                 {currentDay.day === todayDayNumber ? 'Today · ' : ''}Day {currentDay.day}
                 {dayDates.get(currentDay.day) ? ` · ${longDayDate(dayDates.get(currentDay.day)!)}` : currentDay.date ? ` · ${currentDay.date}` : ''}
               </div>
@@ -2322,7 +2326,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               ) : (
                 <h2 
                   className={clsx(
-                    "font-display text-[1.75rem] md:text-4xl leading-tight mb-2 md:mb-3 flex items-center gap-3",
+                    "font-display text-2xl md:text-4xl leading-tight mb-2 md:mb-3 flex items-center gap-3",
                     isEditingMode && "cursor-pointer hover:text-[var(--accent)] transition-colors"
                   )}
                   style={{ color: 'var(--ink)' }}
@@ -2356,9 +2360,6 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 )}
               </div>
             </div>
-            <span className="font-display text-5xl md:text-6xl leading-none shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true">
-              {String(currentDay.day).padStart(2, '0')}
-            </span>
           </div>
 
           {routeRealityChecks.length > 0 && (
@@ -2366,7 +2367,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
               className="rounded-3xl border p-4 md:p-5 space-y-2"
               style={{
                 backgroundColor: 'var(--bg-elevated)',
-                borderColor: 'var(--border)',
+                borderColor: 'var(--outline)',
               }}
             >
               <div className="flex items-center gap-2 text-slate-800 dark:text-slate-100">
@@ -2386,7 +2387,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                           backgroundColor: 'color-mix(in srgb, var(--warn) 10%, var(--bg-elevated))',
                         }
                       : {
-                          borderColor: 'var(--border)',
+                          borderColor: 'var(--outline)',
                           backgroundColor: 'color-mix(in srgb, var(--bg) 70%, var(--bg-elevated))',
                         }}
                   >
@@ -2417,7 +2418,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: idx * 0.08, duration: 0.4, ease: 'easeOut' }}
                 key={`${activity.name}-${activity.time}-${originalIndex}`}
-                className="relative group/edit"
+                className={clsx('relative', isEditingMode && '[&_h4]:pr-11')}
               >
                 {currentPlaces && currentPlaces.route.length > 1 && (() => {
                   const here = currentPlaces.placeOf[originalIndex];
@@ -2431,8 +2432,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                   );
                 })()}
                 {(originalIndex === todayStops.current || originalIndex === todayStops.next) && (
-                  <div className="mb-1.5 ml-1 inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest" style={{ color: 'var(--accent)' }}>
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)' }} />
+                  <div className="sticker mb-1.5 ml-1">
                     {originalIndex === todayStops.current ? 'Now' : 'Next'}
                   </div>
                 )}
@@ -2442,13 +2442,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                   localMap={dayLocalMap}
                   isEditing={isEditingMode && editingActivityIndex === originalIndex}
                   onEdit={(updated) => handleUpdateActivity(currentDay.day, originalIndex, updated)}
+                  onCancel={() => setEditingActivityIndex(null)}
                   onDelete={() => handleDeleteActivity(currentDay.day, originalIndex)}
                 />
                 
                 {isEditingMode && editingActivityIndex !== originalIndex && (
                   <button 
                     onClick={() => setEditingActivityIndex(originalIndex)}
-                    className="absolute top-4 right-4 p-2 bg-white dark:bg-slate-800 rounded-xl shadow-sm text-slate-400 hover:text-rose-500 opacity-0 group-hover/edit:opacity-100 transition-all md:opacity-0 opacity-100"
+                    aria-label={`Edit ${activity.name}`}
+                    className="absolute top-3 right-3 w-10 h-10 flex items-center justify-center rounded-xl" style={{ backgroundColor: 'var(--sun)', color: '#141014', border: '2px solid var(--outline)' }}
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
@@ -2463,7 +2465,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                   className="w-full py-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-3xl flex items-center justify-center gap-2 text-slate-400 dark:text-slate-500 hover:border-rose-300 hover:text-rose-500 transition-all"
                 >
                   <Plus className="w-5 h-5" />
-                  Add Activity
+                  Add a plan
                 </button>
                 <button
                   onClick={() => setIsPlanningDayTrip(true)}
@@ -2514,7 +2516,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 <X className="w-5 h-5" />
               </button>
 
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Add Activity</h3>
+              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6 pr-8">Add a place or plan</h3>
               
               {/* Search Integration */}
                 <div className="mb-6 relative">
@@ -2523,16 +2525,18 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="Search place to autofill..."
+                      placeholder="Search for a place"
                       className="editorial-input w-full" style={{ paddingLeft: '2.5rem' }}
                     />
-                    <Search className="absolute left-3 top-3 w-4 h-4 text-slate-400" />
+                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
                     <button 
                       type="submit"
-                      className="absolute right-2 top-2 bg-emerald-500 text-white p-1 rounded-xl hover:bg-emerald-600 transition-colors"
+                      aria-label="Search"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '2px solid var(--outline)' }}
                       disabled={isSearching}
                     >
-                      {isSearching ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-xl animate-spin" /> : <Search className="w-3 h-3" />}
+                      {isSearching ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-xl animate-spin" /> : <ArrowRight className="w-4 h-4" />}
                     </button>
                   </form>
 
@@ -2566,7 +2570,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                             rel="noopener noreferrer"
                             className="flex-1 py-1.5 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-600 flex items-center justify-center gap-1.5 transition-colors"
                           >
-                            <Camera className="w-3 h-3" /> View Photos
+                            <Camera className="w-3 h-3" /> View photos
                           </a>
                           <button 
                             onClick={() => {
@@ -2607,10 +2611,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                             // The place its time already puts it in needs no saying.
                             place: place.toLowerCase() === modalInferredPlace.toLowerCase() ? undefined : place,
                           }))}
-                          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold border transition-colors"
+                          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold border-2 transition-colors"
                           style={chosen
                             ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', borderColor: 'var(--accent)' }
-                            : { borderColor: 'var(--border)', color: 'var(--ink)' }}
+                            : { borderColor: 'var(--outline)', color: 'var(--ink)' }}
                         >
                           <MapPin className="w-3.5 h-3.5" /> {place}
                         </button>
@@ -2657,7 +2661,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                       placeholder="Address or area"
                       className="editorial-input w-full" style={{ paddingLeft: '2.5rem' }}
                     />
-                    <MapPin className="absolute left-3 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
+                    <MapPin className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" aria-hidden="true" />
                   </div>
                 </div>
 
@@ -2718,7 +2722,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                       rel="noopener noreferrer"
                       className="flex-1 flex items-center justify-center gap-2 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
                     >
-                      <Camera className="w-3.5 h-3.5" /> Preview Photos
+                      <Camera className="w-3.5 h-3.5" /> View photos
                     </a>
                   </div>
                 )}
@@ -2726,15 +2730,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange }
                 <button
                   onClick={confirmAddActivity}
                   disabled={!newActivity.name}
-                  className={clsx(
-                    "w-full font-bold py-4 rounded-3xl flex items-center justify-center gap-2 mt-4 transition-all shadow-lg",
-                    !newActivity.name 
-                      ? "bg-slate-200 text-slate-400 cursor-not-allowed" 
-                      : "bg-slate-900 dark:bg-emerald-600 text-white hover:scale-[1.02] active:scale-[0.98] shadow-slate-900/20"
-                  )}
+                  className="pill-btn pill-primary w-full justify-center min-h-12 mt-4"
                 >
                   <Save className="w-5 h-5" />
-                  Save Activity
+                  Save to this day
                 </button>
               </div>
             </motion.div>

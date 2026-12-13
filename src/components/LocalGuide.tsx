@@ -91,7 +91,7 @@ function useVoice(lang: string | undefined) {
 
 function Fact({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children: ReactNode }) {
   return (
-    <div className="rounded-2xl border p-4" style={{ borderColor: 'var(--border)' }}>
+    <div className="rounded-2xl border-2 p-4" style={{ borderColor: 'var(--outline)' }}>
       <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
         <Icon className="w-3.5 h-3.5" style={{ color: 'var(--accent)' }} />
         {title}
@@ -192,11 +192,11 @@ export function LocalGuide({ itinerary }: { itinerary: Pick<Itinerary, 'homeCoun
                 type="button"
                 onClick={() => setPicked(code)}
                 aria-pressed={code === country}
-                className="px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors"
+                className="px-3 py-1.5 rounded-full text-xs font-semibold border-2 transition-colors"
                 style={
                   code === country
                     ? { backgroundColor: 'var(--ink)', color: 'var(--bg)', borderColor: 'var(--ink)' }
-                    : { color: 'var(--ink)', borderColor: 'var(--border)' }
+                    : { color: 'var(--ink)', borderColor: 'var(--outline)' }
                 }
               >
                 {countryFlag(code)} {countryName(code)}
@@ -278,8 +278,8 @@ export function LocalGuide({ itinerary }: { itinerary: Pick<Itinerary, 'homeCoun
                       <a
                         key={entry.label}
                         href={`tel:${entry.number}`}
-                        className="inline-flex items-baseline gap-1.5 px-3 py-1.5 rounded-full border"
-                        style={{ borderColor: 'var(--border)' }}
+                        className="inline-flex items-baseline gap-1.5 px-3 py-1.5 rounded-full border-2"
+                        style={{ borderColor: 'var(--outline)' }}
                       >
                         <span className="font-bold tabular-nums">{entry.number}</span>
                         <span className="text-xs" style={{ color: 'var(--ink-muted)' }}>{entry.label}</span>

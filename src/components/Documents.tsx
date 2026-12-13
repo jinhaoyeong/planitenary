@@ -458,11 +458,11 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
       style={{ marginTop: isInline ? undefined : 0 }}
     >
       <div
-        className={clsx("editorial-card rounded-2xl space-y-4 border", isInline ? "p-3 sm:p-4" : "p-4 sm:p-6")}
-        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }}
+        className={clsx("editorial-card rounded-2xl space-y-4 border-2", isInline ? "p-3 sm:p-4" : "p-4 sm:p-6")}
+        style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}
       >
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: 'var(--ink-muted)' }}>
+          <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--ink)' }}>
             Title
           </label>
           <input
@@ -470,18 +470,12 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             placeholder="e.g. Train tickets — city to city"
-            className="w-full rounded-xl px-3 py-3 text-base border outline-none focus:ring-2 transition-shadow"
-            style={{
-              backgroundColor: 'var(--bg)',
-              borderColor: 'var(--border)',
-              color: 'var(--ink)',
-              boxShadow: 'inset 0 1px 0 rgba(15,14,13,0.04)',
-            }}
+            className="editorial-input"
           />
         </div>
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: 'var(--ink-muted)' }}>
-            Category (Folder)
+          <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--ink)' }}>
+            Folder
           </label>
           {isAddingNewCategory ? (
             <div className="flex gap-2">
@@ -490,19 +484,13 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                 value={newCategoryName}
                 onChange={(e) => setNewCategoryName(e.target.value)}
                 placeholder="e.g. Visas, Itinerary..."
-                className="w-full rounded-xl px-3 py-3 text-base border outline-none focus:ring-2 transition-shadow"
-                style={{
-                  backgroundColor: 'var(--bg)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--ink)',
-                  boxShadow: 'inset 0 1px 0 rgba(15,14,13,0.04)',
-                }}
+                className="editorial-input"
               />
               <button
                 type="button"
                 onClick={() => setIsAddingNewCategory(false)}
                 className="px-4 py-2 rounded-xl text-sm font-semibold transition-colors"
-                style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '1px solid var(--border)' }}
+                style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
               >
                 Cancel
               </button>
@@ -512,13 +500,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
               <button
                 type="button"
                 onClick={() => setIsDropdownOpen(!isDropdownOpen)}
-                className="w-full flex items-center justify-between rounded-xl px-3 py-3 text-base border outline-none focus:ring-2 transition-shadow"
-                style={{
-                  backgroundColor: 'var(--bg)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--ink)',
-                  boxShadow: 'inset 0 1px 0 rgba(15,14,13,0.04)',
-                }}
+                className="editorial-input !flex items-center justify-between text-left"
               >
                 <span>{category}</span>
                 <ChevronDown className={clsx("w-5 h-5 transition-transform opacity-50", isDropdownOpen && "rotate-180")} />
@@ -531,8 +513,8 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute top-full left-0 right-0 mt-2 z-50 rounded-xl border shadow-xl overflow-hidden"
-                    style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)' }}
+                    className="absolute top-full left-0 right-0 mt-2 z-50 rounded-xl border-2 shadow-xl overflow-hidden"
+                    style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--outline)' }}
                   >
                     <div className="py-2">
                       {existingCategories.map(c => (
@@ -570,36 +552,28 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
           )}
         </div>
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: 'var(--ink-muted)' }}>
-            Description
+          <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--ink)' }}>
+            Notes
           </label>
           <textarea
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Notes, confirmation numbers, anything helpful…"
             rows={3}
-            className="w-full rounded-xl px-3 py-3 text-base border outline-none focus:ring-2 resize-y min-h-[5rem]"
-            style={{
-              backgroundColor: 'var(--bg)',
-              borderColor: 'var(--border)',
-              color: 'var(--ink)',
-            }}
+            className="editorial-textarea"
           />
         </div>
         <div>
-          <label className="block text-xs font-bold uppercase tracking-wider mb-1.5" style={{ color: 'var(--ink-muted)' }}>
-            Attachments (up to 10 PDFs or images)
-            <span className="ml-2 lowercase text-[10px] font-normal opacity-70">
-              (Optional)
-            </span>
+          <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--ink)' }}>
+            Files, up to 10
           </label>
           <div className="space-y-3">
             <label
               className={clsx(
-                "flex flex-col sm:flex-row sm:items-center gap-3 cursor-pointer rounded-xl border border-dashed px-4 py-4 transition-colors hover:opacity-95",
+                "flex flex-col sm:flex-row sm:items-center gap-3 cursor-pointer rounded-xl border-2 border-dashed px-4 py-4 transition-colors hover:opacity-95",
                 (files.length + existingFiles.length) >= 10 && "opacity-50 pointer-events-none"
               )}
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+              style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg)' }}
             >
               <Paperclip className="w-5 h-5 shrink-0" style={{ color: 'var(--accent)' }} />
               <div className="min-w-0 flex-1">
@@ -635,9 +609,9 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
             {(existingFiles.length > 0 || files.length > 0) && (
               <ul className="space-y-2">
                 {existingFiles.map((f, i) => (
-                  <li key={`exist-${i}`} className="flex items-center justify-between gap-2 p-2 rounded-lg text-sm border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }}>
+                  <li key={`exist-${i}`} className="flex items-center justify-between gap-2 p-2 rounded-lg text-sm border-2" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
                     <div className="flex items-center gap-2 overflow-hidden">
-                      <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink-muted)', border: '1px solid var(--border)' }}>Existing</span>
+                      <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}>Existing</span>
                       <span className="truncate" style={{ color: 'var(--ink)' }}>{f.name}</span>
                     </div>
                     <button
@@ -656,7 +630,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                   </li>
                 ))}
                 {files.map((f, i) => (
-                  <li key={`new-${i}`} className="flex items-center justify-between gap-2 p-2 rounded-lg text-sm border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }}>
+                  <li key={`new-${i}`} className="flex items-center justify-between gap-2 p-2 rounded-lg text-sm border-2" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
                     <div className="flex items-center gap-2 overflow-hidden">
                       <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}>New</span>
                       <span className="truncate" style={{ color: 'var(--ink)' }}>{f.name}</span>
@@ -682,7 +656,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
             className="pill-btn pill-primary flex-1 sm:flex-none inline-flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : (editingRow ? <Edit2 className="w-4 h-4" /> : <Plus className="w-4 h-4" />)}
-            {editingRow ? 'Save Changes' : 'Save & sync'}
+            {editingRow ? 'Save changes' : 'Save document'}
           </button>
           {isInline && (
             <button
@@ -690,7 +664,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
               onClick={() => setEditingRow(null)}
               disabled={saving}
               className="pill-btn flex-1 sm:flex-none inline-flex items-center justify-center gap-2 disabled:opacity-50"
-              style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '1px solid var(--border)' }}
+              style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
             >
               Cancel
             </button>
@@ -704,8 +678,8 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
     return (
       <div className="max-w-2xl mx-auto px-1">
         <div
-          className="editorial-card p-6 md:p-8 rounded-2xl border"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-elevated)' }}
+          className="editorial-card p-6 md:p-8 rounded-2xl border-2"
+          style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}
         >
           <div className="flex items-start gap-3">
             <FileText className="w-8 h-8 shrink-0" style={{ color: 'var(--accent)' }} />
@@ -749,7 +723,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                 setShowForm(true);
               }
             }}
-            className="pill-btn pill-primary inline-flex items-center justify-center gap-2 self-start sm:self-auto"
+            className={clsx('pill-btn self-start sm:self-auto', showForm ? 'pill-ghost' : 'pill-primary')}
             disabled={!!editingRow}
           >
             {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
@@ -775,11 +749,12 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
         </div>
       ) : rows.length === 0 ? (
         <div
-          className="text-center py-16 px-4 rounded-2xl border"
-          style={{ borderColor: 'var(--border)', color: 'var(--ink-muted)' }}
+          className="text-center py-16 px-4 rounded-2xl border-2"
+          style={{ borderColor: 'var(--outline)', color: 'var(--ink-muted)' }}
         >
-          <FileText className="w-10 h-10 mx-auto mb-3 opacity-40" />
-          <p className="text-sm md:text-base">No documents yet.</p>
+          <FileText className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--accent)' }} />
+          <p className="font-bold text-base" style={{ color: 'var(--ink)' }}>No documents yet</p>
+          <p className="text-sm mt-1">Tap “Add document” to keep a ticket, visa or booking here.</p>
         </div>
       ) : (
         <motion.div 
@@ -792,10 +767,10 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
               transition: { staggerChildren: 0.1 }
             }
           }}
-          className="space-y-8"
+          className="space-y-6"
         >
           {Object.keys(groupedRows).sort().map(cat => {
-            const isExpanded = expandedCategories[cat] === true; // default false
+            const isExpanded = expandedCategories[cat] !== false; // open until folded away
             const catRows = groupedRows[cat];
 
             return (
@@ -811,22 +786,23 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                   <button
                     type="button"
                     onClick={() => setExpandedCategories(p => ({ ...p, [cat]: !isExpanded }))}
-                    className="flex flex-1 items-center gap-3 text-left py-2 focus:outline-none"
+                    aria-expanded={isExpanded}
+                    className="flex flex-1 items-center justify-between gap-3 text-left py-1"
                   >
-                  <div className="p-1.5 rounded-lg transition-colors group-hover:bg-black/5 dark:group-hover:bg-white/5">
-                    {isExpanded ? (
-                      <ChevronDown className="w-5 h-5" style={{ color: 'var(--ink-muted)' }} />
-                    ) : (
-                      <ChevronRight className="w-5 h-5" style={{ color: 'var(--ink-muted)' }} />
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <Folder className="w-6 h-6" style={{ color: 'var(--accent)' }} />
-                    <h3 className="font-display text-2xl" style={{ color: 'var(--ink)' }}>{cat}</h3>
-                    <span className="text-xs font-bold px-2 py-0.5 rounded-full" style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink-muted)', border: '1px solid var(--border)' }}>
-                      {catRows.length}
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Folder className="w-6 h-6 shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                    <h3 className="font-display text-xl md:text-2xl truncate" style={{ color: 'var(--ink)' }}>{cat}</h3>
+                    <span className="text-sm font-semibold whitespace-nowrap" style={{ color: 'var(--ink-muted)' }}>
+                      {catRows.length} {catRows.length === 1 ? 'document' : 'documents'}
                     </span>
-                  </div>
+                  </span>
+                  <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={{ border: '2px solid var(--outline)', backgroundColor: 'var(--surface)' }}>
+                    {isExpanded ? (
+                      <ChevronDown className="w-5 h-5" aria-hidden="true" />
+                    ) : (
+                      <ChevronRight className="w-5 h-5" aria-hidden="true" />
+                    )}
+                  </span>
                 </button>
                 {/* Delete Category Button - Only show if it's a custom category and empty or explicitly allowed to delete */}
                 {!['Hotel', 'Transport', 'Flight', 'Ticket', 'General'].includes(cat) && (
@@ -836,7 +812,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                       e.stopPropagation();
                       handleDeleteCategory(cat);
                     }}
-                    className="p-2 rounded-lg transition-colors opacity-0 group-hover:opacity-100 focus:opacity-100 hover:bg-red-500/10 text-red-500"
+                    className="ml-2 w-9 h-9 flex items-center justify-center rounded-lg shrink-0 text-red-500"
                     aria-label={`Delete ${cat} category`}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -886,7 +862,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                             <div
                               className="editorial-card rounded-2xl border overflow-hidden flex flex-col sm:flex-row"
                               style={{ 
-                                borderColor: 'var(--border)', 
+                                borderColor: 'var(--outline)', 
                                 backgroundColor: 'var(--bg-elevated)',
                                 display: editingRow?.id === row.id ? 'none' : undefined
                               }}
@@ -918,7 +894,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                 {hasMultiple && firstFile && firstFile.path && (
                                   <span
                                     className="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-full shadow-sm"
-                                    style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '1px solid var(--border)' }}
+                                    style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
                                   >
                                     1/{parsedFiles.length}
                                   </span>
@@ -943,7 +919,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                       onClick={() => handleEditClick(row)}
                                       disabled={deletingId === row.id}
                                       className="p-2 rounded-xl transition-colors hover:opacity-80 disabled:opacity-40"
-                                      style={{ color: 'var(--ink-muted)', border: '1px solid var(--border)' }}
+                                      style={{ color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}
                                       aria-label="Edit document"
                                     >
                                       <Edit2 className="w-4 h-4" />
@@ -953,7 +929,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                       onClick={() => void handleDelete(row)}
                                       disabled={deletingId === row.id}
                                       className="p-2 rounded-xl transition-colors hover:opacity-80 disabled:opacity-40"
-                                      style={{ color: 'var(--ink-muted)', border: '1px solid var(--border)' }}
+                                      style={{ color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}
                                       aria-label="Delete document"
                                     >
                                       {deletingId === row.id ? (
@@ -1034,7 +1010,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[80] flex flex-col"
+            className="photo-viewer fixed inset-0 z-[80] flex flex-col"
             style={{
               backgroundColor: 'rgba(15,14,13,0.92)',
               paddingTop: 'env(safe-area-inset-top)',

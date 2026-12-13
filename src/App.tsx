@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useMemo, lazy, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
+import type { FocusEvent } from 'react';
 import { itineraries } from './data';
 import type { Itinerary, DayPhoto, Activity, ActivityType, DayPlan } from './data';
 import { ItineraryView } from './components/ItineraryView';
@@ -6,8 +7,8 @@ import { TripDashboard } from './components/TripDashboard';
 import { InstallPrompt } from './components/InstallPrompt';
 import { WelcomeScreen } from './components/WelcomeScreen';
 import { ReloadPrompt } from './components/ReloadPrompt';
-import { Map, BookOpen, Calendar, Wallet, Menu, X, CheckSquare, Moon, Sun, RefreshCw, FileText, Image as ImageIcon, LogOut, LayoutDashboard, UserRound, Save, Settings as SettingsIcon } from 'lucide-react';
-import { motion, AnimatePresence, animate } from 'framer-motion';
+import { Map, MapPin, CalendarDays, ChevronLeft, Lightbulb, Wallet, Menu, X, CheckSquare, Moon, Sun, RefreshCw, FileText, Image as ImageIcon, LogOut, UserRound, Save, Settings as SettingsIcon } from 'lucide-react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { clsx } from 'clsx';
 import { useTheme } from './contexts/ThemeContext';
 import { hasAuthCallbackUrl, useAuth } from './contexts/AuthContext';
@@ -62,6 +63,9 @@ const TEMPLATE_COVER_LABELS = ['Custom cover'];
 /** What the cover says with no photo; older trips saved a longer line that is shown as this too. */
 const NO_COVER_TEXT = 'No cover photo yet';
 const coverText = (text: string | undefined) => (!text || text === 'Add a cover when your story takes shape.' ? NO_COVER_TEXT : text);
+
+/** What the main button says until someone renames it. */
+const DEFAULT_PRIMARY_LABEL = 'Open the itinerary';
 
 /** The app's name in the browser tab and on the home screen. */
 const APP_NAME = EDITION.appName;
@@ -302,6 +306,10 @@ function App() {
   const activeItineraryId = hasTripList ? (selectedTripId ?? 'pending-trip') : SHARED_TRIP_ID;
   const [activeTab, setActiveTab] = useState<'itinerary' | 'draft' | 'budget' | 'maps' | 'checklist' | 'documents' | 'photos' | 'profile' | 'settings'>('itinerary');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  /** A day of the plan is open, so the trip's front page is put away. */
+  const [isDayOpen, setIsDayOpen] = useState(false);
+  /** Goes up each time Plan is pressed, to bring the itinerary back to all its days. */
+  const [homeSignal, setHomeSignal] = useState(0);
   const [showWelcome, setShowWelcome] = useState(() => !localStorage.getItem('hasVisited'));
   const [showPets, setShowPets] = useState(() => {
     const stored = localStorage.getItem('showPets');
@@ -393,6 +401,26 @@ function App() {
     const where = (away.length ? away : [home]).map(countryName).join(' · ');
     return [tripWhen(displayItinerary)?.label, where].filter(Boolean).join(' · ');
   })();
+
+  /** Marks a piece of the hero as editable while the banner is being edited. */
+  const heroField = (field: keyof Itinerary) => ({
+    contentEditable: isHomeHeroEditing,
+    suppressContentEditableWarning: true,
+    onBlur: (event: FocusEvent<HTMLElement>) => commitHeroText(field, event.currentTarget.textContent || ''),
+    title: isHomeHeroEditing ? 'Click to edit' : undefined,
+  });
+  const heroFieldClass = isHomeHeroEditing ? 'cursor-text rounded outline-none px-1 ring-2 ring-current' : '';
+
+  // A trip with no days yet: the main button takes people to where they plan them.
+  const primaryLabel = displayItinerary.primaryButtonLabel || DEFAULT_PRIMARY_LABEL;
+  const primaryTab = displayItinerary.primaryButtonTab || 'itinerary';
+  const startsPlan = displayItinerary.days.length === 0 && !isHomeHeroEditing && primaryTab === 'itinerary' && primaryLabel === DEFAULT_PRIMARY_LABEL;
+  const pressPrimary = () => {
+    if (startsPlan) goToPlanForm();
+    else if (primaryTab === 'itinerary') scrollToDays();
+    else handleTabChange(primaryTab);
+  };
+
   const heroEyebrow = !displayItinerary.heroEyebrow || TEMPLATE_EYEBROWS.includes(displayItinerary.heroEyebrow)
     ? tripLine
     : displayItinerary.heroEyebrow;
@@ -430,6 +458,26 @@ function App() {
     items[index] = value.trim() || items[index];
     setHeroDraft((draft) => ({ ...draft, marqueeItems: items }));
   };
+
+  const renderHeroButtons = () => (
+    <>
+      <button onClick={pressPrimary} className="pill-btn pill-primary flex-1 md:flex-none justify-center min-h-12 md:px-6">
+        <span
+          className={heroFieldClass}
+          {...heroField('primaryButtonLabel')}
+          // While the words are being edited, a click edits them instead of pressing the button.
+          onClick={(event) => { if (isHomeHeroEditing) event.stopPropagation(); }}
+        >{startsPlan ? 'Plan your days' : primaryLabel === DEFAULT_PRIMARY_LABEL && !isHomeHeroEditing ? 'See the days' : primaryLabel}</span>
+      </button>
+      <button onClick={() => handleTabChange(displayItinerary.secondaryButtonTab || 'maps')} className="pill-btn pill-ghost flex-1 md:flex-none justify-center min-h-12 md:px-6">
+        <span
+          className={heroFieldClass}
+          {...heroField('secondaryButtonLabel')}
+          onClick={(event) => { if (isHomeHeroEditing) event.stopPropagation(); }}
+        >{displayItinerary.secondaryButtonLabel || 'See the map'}</span>
+      </button>
+    </>
+  );
 
   const beginHomeHeroEditing = () => {
     setHeroDraft({
@@ -684,75 +732,45 @@ function App() {
     return () => window.removeEventListener('storage', onStorage);
   }, [activeItineraryId, activeItinerary, itineraryStorageKey]);
 
+  /** Opens a page at its top. Plan, pressed again, goes back to the trip's front page. */
   const handleTabChange = (newTab: typeof activeTab) => {
     hapticMedium();
+    if (newTab === 'itinerary') setHomeSignal((signal) => signal + 1);
     setActiveTab(newTab);
-    
-    // Defer scroll until React has committed the DOM changes and Framer Motion has begun its mount
-    setTimeout(() => {
-      const mainContent = document.getElementById('main-content');
-      const header = document.querySelector('header');
-      const headerHeight = header ? header.getBoundingClientRect().height : 0;
-      
-      const targetY = mainContent
-        ? Math.max(0, mainContent.getBoundingClientRect().top + window.scrollY - headerHeight - 8)
-        : 0;
-        
-      const startY = window.scrollY;
-      const distance = Math.abs(targetY - startY);
-
-      if (distance < 2) return;
-
-      const lenis = (window as unknown as { __lenis?: { scrollTo: (y: number, o?: object) => void } }).__lenis;
-      
-      // Determine how we want to scroll based on current position
-      const isNearTop = startY < targetY - 100;
-
-      if (lenis && typeof lenis.scrollTo === 'function') {
-        lenis.scrollTo(targetY, { 
-          duration: isNearTop ? 0.8 : 0, 
-          easing: (t: number) => 1 - Math.pow(1 - t, 4) 
-        });
-      } else {
-        // Detect if the user is on a mobile device
-        const isMobile = window.matchMedia('(max-width: 768px)').matches || ('ontouchstart' in window);
-        
-        if (isNearTop) {
-          if (isMobile) {
-            // Mobile devices natively handle CSS smooth scrolling beautifully with momentum
-            window.scrollTo({
-              top: targetY,
-              behavior: 'smooth'
-            });
-          } else {
-            // Framer Motion's animate function creates a buttery smooth, 
-            // perfectly-eased JS scroll that bypasses the choppy native CSS smooth scrolling on PC browsers.
-            animate(startY, targetY, {
-              duration: 0.6,
-              ease: [0.22, 1, 0.36, 1], // Premium easing curve
-              onUpdate: (v) => window.scrollTo(0, v)
-            });
-          }
-        } else {
-          // If we are deep in the content, instantly snap to the top of the tab
-          window.scrollTo({
-            top: targetY,
-            behavior: 'instant'
-          });
-        }
-      }
-    }, 50); // 50ms delay lets the new tab's DOM render first so heights are accurate
+    window.scrollTo({ top: 0, behavior: newTab === activeTab ? 'smooth' : 'instant' });
   };
 
-  // The private edition has no account, so it has no profile page either.
+  /** Down the front page to the days. */
+  const scrollToDays = () => {
+    hapticMedium();
+    const days = document.getElementById('day-by-day');
+    if (!days) return;
+    const headerHeight = document.querySelector('header')?.getBoundingClientRect().height ?? 0;
+    window.scrollTo({ top: days.getBoundingClientRect().top + window.scrollY - headerHeight - 16, behavior: 'smooth' });
+  };
+
+  // Opening a day puts the front page away and starts at the day's top;
+  // going back returns to where the days were left.
+  const dayScrollRef = useRef(0);
+  const handleDayOpenChange = useCallback((open: boolean, returnTo: number) => {
+    dayScrollRef.current = open ? 0 : returnTo;
+    setIsDayOpen(open);
+  }, []);
+  useLayoutEffect(() => {
+    window.scrollTo({ top: dayScrollRef.current, behavior: 'instant' });
+  }, [isDayOpen]);
+
+  /** The banner and the strip belong to the trip's front page; every other page starts with its own title. */
+  const showsFrontPage = activeTab === 'itinerary' && !isDayOpen;
+
   const tabs = ([
-    { id: 'itinerary', label: 'Itinerary', icon: Calendar },
-    { id: 'maps', label: 'Maps', icon: Map },
-    { id: 'draft', label: 'Draft', icon: BookOpen },
+    { id: 'itinerary', label: 'Plan', icon: CalendarDays },
+    { id: 'maps', label: 'Map', icon: Map },
+    { id: 'draft', label: 'Ideas', icon: Lightbulb },
     { id: 'budget', label: 'Budget', icon: Wallet },
     { id: 'checklist', label: 'Checklist', icon: CheckSquare },
     { id: 'documents', label: 'Documents', icon: FileText },
-    { id: 'photos', label: 'Photo Wall', icon: ImageIcon },
+    { id: 'photos', label: 'Photos', icon: ImageIcon },
     { id: 'profile', label: 'Profile', icon: UserRound },
   ] as const).filter((tab) => !(isPrivateEdition && tab.id === 'profile'));
 
@@ -1042,7 +1060,7 @@ function App() {
   }
 
   return (
-    <div className="min-h-screen font-sans pb-24 md:pb-0 overflow-x-hidden" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)' }}>
+    <div className="min-h-screen font-sans pb-24 md:pb-0 overflow-x-hidden isolate" style={{ color: 'var(--ink)' }}>
 
       {/* Pull-to-refresh indicator (mobile) */}
       {(pulling || refreshing) && (
@@ -1058,7 +1076,7 @@ function App() {
             className="w-9 h-9 rounded-full flex items-center justify-center"
             style={{
               backgroundColor: 'var(--bg-elevated)',
-              border: '1px solid var(--border)',
+              border: '2px solid var(--outline)',
               boxShadow: 'var(--shadow-lift)',
               transform: `rotate(${pullProgress * 360}deg)`,
               transition: refreshing ? 'transform 0.3s ease' : undefined,
@@ -1081,336 +1099,220 @@ function App() {
       <InstallPrompt />
       <ReloadPrompt />
       {showPets && <Suspense fallback={null}><Pets /></Suspense>}
-      {/* Top Nav — editorial minimal */}
+      {/* The header: back to the trips, every page by name, and the look of the app. */}
       <header
-        className="sticky top-0 z-40 backdrop-blur-md"
+        className="sticky top-0 z-40"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg) 85%, transparent)',
-          borderBottom: '1px solid var(--border)',
+          backgroundColor: 'var(--bg)',
+          borderBottom: '2px solid var(--outline)',
           paddingTop: 'env(safe-area-inset-top)',
           willChange: 'transform',
         }}
       >
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-3 pb-3 md:pb-0 2xl:pb-4 md:pt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-2.5 md:py-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
           <div className="flex items-center gap-3 shrink min-w-0">
             {hasTripList && (
               <button
                 onClick={() => { setSelectedTripId(null); setCustomItinerary(null); }}
-                className="inline-flex items-center gap-1.5 px-2.5 py-2 rounded-full text-xs font-semibold shrink-0"
-                style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
-                aria-label="Back to trips"
+                className="pill-btn pill-sm pill-ghost shrink-0 !pl-2"
+                aria-label="Back to all trips"
               >
-                <LayoutDashboard className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+                <span className="sm:hidden">Trips</span>
                 <span className="hidden sm:inline">All trips</span>
               </button>
             )}
             <span className="inline-flex items-center gap-2 min-w-0">
-              <img src="/favicon.svg" alt="" aria-hidden="true" className="w-8 h-8 md:w-9 md:h-9 shrink-0 -rotate-6" />
-              <span className="font-display text-xl sm:text-2xl md:text-3xl leading-none tracking-tight truncate" style={{ color: 'var(--ink)' }}>
-                {APP_NAME.split(' ').slice(0, -1).join(' ')}{' '}
-                <span style={{ color: 'var(--accent)' }}>{APP_NAME.split(' ').slice(-1)[0]}</span>
+              <img src="/favicon.svg" alt="" aria-hidden="true" className="hidden min-[360px]:block w-8 h-8 shrink-0 rounded-[0.6rem]" style={{ border: '2px solid var(--outline)' }} />
+              <span className="font-display text-base sm:text-xl leading-none truncate" style={{ color: 'var(--ink)' }}>
+                {APP_NAME}
               </span>
             </span>
           </div>
 
-          <motion.nav 
-            initial="hidden"
-            animate="visible"
-            variants={{
-              hidden: { opacity: 0 },
-              visible: {
-                opacity: 1,
-                transition: { staggerChildren: 0.05, delayChildren: 0.1 }
-              }
-            }}
-            // Its own row under the header until the screen is wide enough for one row.
-            className="hidden md:flex order-last 2xl:order-none w-full 2xl:w-auto items-center gap-1 overflow-x-auto -mx-2 2xl:mx-0"
-          >
-            {tabs.map(tab => (
-              <motion.button
-                key={tab.id}
-                variants={{
-                  hidden: { opacity: 0, y: -10 },
-                  visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.16, 1, 0.3, 1] } }
-                }}
-                onClick={() => handleTabChange(tab.id as any)}
-                className="relative my-1.5 px-3 lg:px-4 py-2 font-display text-[0.95rem] tracking-tight whitespace-nowrap transition-colors"
-                style={{ color: activeTab === tab.id ? 'var(--ink)' : 'var(--ink-muted)' }}
-              >
-                {activeTab === tab.id && (
-                  <motion.span
-                    layoutId="nav-underline"
-                    className="absolute inset-0 rounded-full"
-                    style={{ backgroundColor: 'var(--accent-soft)', boxShadow: 'inset 0 -2px 0 color-mix(in srgb, var(--accent) 35%, transparent)' }}
-                    transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                  />
-                )}
-                <span className="relative">{tab.label}</span>
-              </motion.button>
-            ))}
-          </motion.nav>
+          {/* Its own row under the header until the screen is wide enough for one row. */}
+          <nav aria-label="Pages" className="hidden md:flex order-last xl:order-none w-full xl:w-auto gap-1 overflow-x-auto [scrollbar-width:none]">
+            {tabs.map((tab) => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => handleTabChange(tab.id)}
+                  className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition-colors hover:bg-[var(--fill)]"
+                  style={{ color: active ? 'var(--bg)' : 'var(--ink)' }}
+                  aria-current={active ? 'page' : undefined}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="nav-underline"
+                      className="absolute inset-0 rounded-xl"
+                      style={{ backgroundColor: 'var(--ink)' }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+                    />
+                  )}
+                  <tab.icon className="relative w-4 h-4" aria-hidden="true" />
+                  <span className="relative">{tab.label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <motion.button
+          <div className="flex items-center gap-2 shrink-0">
+            <button
               onClick={toggleTheme}
-              className="p-2 rounded-full"
-              style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
-              aria-label="Toggle theme"
-              whileTap={{ scale: 0.9, rotate: -12 }}
+              className="pill-btn pill-sm pill-ghost !hidden md:!inline-flex"
+              aria-label={theme === 'dark' ? 'Use the light look' : 'Use the dark look'}
+              title={theme === 'dark' ? 'Light look' : 'Dark look'}
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-            </motion.button>
-            <motion.button
+            </button>
+            <button
               onClick={() => handleTabChange('settings')}
-              className="p-2 rounded-full"
-              style={{
-                color: activeTab === 'settings' ? 'var(--accent-ink)' : 'var(--ink)',
-                backgroundColor: activeTab === 'settings' ? 'var(--accent)' : 'transparent',
-                border: '1px solid',
-                borderColor: activeTab === 'settings' ? 'var(--accent)' : 'var(--border)',
-              }}
-              whileTap={{ scale: 0.9 }}
-              aria-label="Settings"
-              title="Settings"
+              className={clsx('pill-btn pill-sm !hidden md:!inline-flex', activeTab === 'settings' ? 'pill-primary' : 'pill-ghost')}
+              aria-current={activeTab === 'settings' ? 'page' : undefined}
             >
-              <SettingsIcon className="w-4 h-4" />
-            </motion.button>
-            {!isPrivateEdition && (<>
-            <motion.button
-              onClick={() => handleTabChange('profile')}
-              className="hidden sm:inline-flex p-2 rounded-full"
-              style={{ color: activeTab === 'profile' ? 'var(--accent)' : 'var(--ink)', border: '1px solid var(--border)' }}
-              whileTap={{ scale: 0.9 }}
-              aria-label="Open profile settings"
-              title="Profile settings"
-            >
-              <UserRound className="w-4 h-4" />
-            </motion.button>
-            <motion.button
-              onClick={() => void signOut()}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-semibold"
-              style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
-              whileTap={{ scale: 0.95 }}
-              aria-label={isDemoUser ? 'Exit Demo Mode' : 'Sign out'}
-              title={isDemoUser ? 'Exit Demo Mode' : 'Sign out'}
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">{isDemoUser ? 'Exit demo' : 'Sign out'}</span>
-            </motion.button>
-            </>)}
-            <motion.button
-              className="md:hidden p-2 rounded-full"
-              style={{ color: 'var(--ink)', border: '1px solid var(--border)' }}
+              <SettingsIcon className="w-4 h-4" aria-hidden="true" />
+              Settings
+            </button>
+            {!isPrivateEdition && (
+              <button
+                onClick={() => void signOut()}
+                className="pill-btn pill-sm pill-ghost"
+                aria-label={isDemoUser ? 'Exit Demo Mode' : 'Sign out'}
+              >
+                <LogOut className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">{isDemoUser ? 'Exit demo' : 'Sign out'}</span>
+              </button>
+            )}
+            <button
+              className="pill-btn pill-sm pill-ghost md:!hidden"
               onClick={() => setIsMenuOpen(!isMenuOpen)}
-              whileTap={{ scale: 0.9 }}
-              aria-label="Menu"
+              aria-expanded={isMenuOpen}
             >
-              {isMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
-            </motion.button>
+              {isMenuOpen ? <X className="w-4 h-4" aria-hidden="true" /> : <Menu className="w-4 h-4" aria-hidden="true" />}
+              {isMenuOpen ? 'Close' : 'Menu'}
+            </button>
           </div>
         </div>
       </header>
 
-      {/* Hero — split editorial layout */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-8 md:pt-12 pb-6 md:pb-8">
+      {/* The trip's front page: its name, its photo, and where to go from here. */}
+      {showsFrontPage && (
+      <section className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-5 md:pt-10 pb-2">
         {isHomeHeroEditing && (
-          <div className="flex justify-end gap-2 mb-5">
-            <button type="button" onClick={() => setIsHomeHeroEditing(false)} className="pill-btn pill-ghost">Cancel</button>
-            <button type="button" onClick={saveHomeHero} className="pill-btn pill-primary"><Save className="w-4 h-4" /> Save banner</button>
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+            <p className="text-sm font-semibold" style={{ color: 'var(--ink-muted)' }}>Tap any outlined words to change them.</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={() => setIsHomeHeroEditing(false)} className="pill-btn pill-sm pill-ghost">Cancel</button>
+              <button type="button" onClick={saveHomeHero} className="pill-btn pill-sm pill-primary"><Save className="w-4 h-4" /> Save</button>
+            </div>
           </div>
         )}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-9 md:gap-12 items-center">
-          {/* Left copy */}
-          <div className="md:col-span-7">
-            <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}>
-              <span
-                className={`eyebrow cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
-                contentEditable={isHomeHeroEditing}
-                suppressContentEditableWarning
-                onBlur={(event) => commitHeroText('heroEyebrow', event.currentTarget.textContent || '')}
-                title="Click to edit"
-              >{isHomeHeroEditing ? (displayItinerary.heroEyebrow || tripLine) : heroEyebrow}</span>
-            </motion.div>
-            <motion.h1
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.1, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-4 font-display text-5xl sm:text-6xl md:text-7xl lg:text-[5.25rem] leading-[1.02] tracking-tight"
-              style={{ color: 'var(--ink)' }}
+        <div className="grid gap-x-12 gap-y-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] md:items-center">
+          <div className="min-w-0">
+            <span className="chip max-w-full">
+              <CalendarDays className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span className={clsx('truncate', heroFieldClass)} {...heroField('heroEyebrow')}>
+                {isHomeHeroEditing ? (displayItinerary.heroEyebrow || tripLine) : heroEyebrow}
+              </span>
+            </span>
+            <h1
+              className="mt-3.5 md:mt-5 font-display text-[2rem] sm:text-[2.6rem] lg:text-[3.4rem] leading-[1.14] [overflow-wrap:anywhere]"
+              style={{ color: 'var(--ink)', fontWeight: 800 }}
             >
               <span
-                contentEditable={isHomeHeroEditing}
-                suppressContentEditableWarning
-                className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
+                className={heroFieldClass}
                 style={isHomeHeroEditing ? { whiteSpace: 'pre-line' } : undefined}
-                onBlur={(event) => commitHeroText(displayItinerary.heroHeadline ? 'heroHeadline' : 'name', event.currentTarget.textContent || '')}
-                title={displayItinerary.heroHeadline ? 'Click to edit. Wrap a word in *stars* to colour it.' : 'Click to edit'}
-              >{displayItinerary.heroHeadline
-                  ? (isHomeHeroEditing ? displayItinerary.heroHeadline : <AccentText text={displayItinerary.heroHeadline} />)
-                  : (displayItinerary.name || 'Your next trip')}</span>
-            </motion.h1>
-            <motion.p
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.2, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-4 md:mt-5 max-w-xl text-base md:text-lg leading-relaxed"
-              style={{ color: 'var(--ink-muted)' }}
-            >
-              <span
-                contentEditable={isHomeHeroEditing}
-                suppressContentEditableWarning
-                className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
-                onBlur={(event) => commitHeroText('description', event.currentTarget.textContent || '')}
-                title="Click to edit"
-              >{isHomeHeroEditing ? displayItinerary.description : tripDescription(displayItinerary)}</span>
-            </motion.p>
-            <motion.div
-              initial={{ opacity: 0, y: 16 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.3, duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-6 md:mt-7 flex flex-wrap items-center gap-3"
-            >
-              {(() => {
-                // A trip with no days yet: the main button takes people to where they plan them.
-                const label = displayItinerary.primaryButtonLabel || 'Open the itinerary';
-                const startsPlan = displayItinerary.days.length === 0 && !isHomeHeroEditing
-                  && (displayItinerary.primaryButtonTab || 'itinerary') === 'itinerary' && label === 'Open the itinerary';
-                return (
-                  <button onClick={() => (startsPlan ? goToPlanForm() : handleTabChange(displayItinerary.primaryButtonTab || 'itinerary'))} className="pill-btn pill-primary">
-                    <span
-                      contentEditable={isHomeHeroEditing}
-                      suppressContentEditableWarning
-                      className={`${isHomeHeroEditing ? 'cursor-text px-1' : ''} rounded outline-none focus:bg-black/10`}
-                      // While the words are being edited, a click edits them instead of pressing the button.
-                      onClick={(event) => { if (isHomeHeroEditing) event.stopPropagation(); }}
-                      onBlur={(event) => commitHeroText('primaryButtonLabel', event.currentTarget.textContent || '')}
-                      title={isHomeHeroEditing ? 'Click text to edit' : undefined}
-                    >{startsPlan ? 'Plan your days' : label}</span>
-                  </button>
-                );
-              })()}
-              <button onClick={() => handleTabChange(displayItinerary.secondaryButtonTab || 'maps')} className="pill-btn pill-ghost">
-                <span
-                  contentEditable={isHomeHeroEditing}
-                  suppressContentEditableWarning
-                  className={`${isHomeHeroEditing ? 'cursor-text px-1' : ''} rounded outline-none focus:bg-white/10`}
-                  onClick={(event) => { if (isHomeHeroEditing) event.stopPropagation(); }}
-                  onBlur={(event) => commitHeroText('secondaryButtonLabel', event.currentTarget.textContent || '')}
-                  title={isHomeHeroEditing ? 'Click text to edit' : undefined}
-                >{displayItinerary.secondaryButtonLabel || 'See the map'}</span>
-              </button>
-            </motion.div>
+                {...heroField(displayItinerary.heroHeadline ? 'heroHeadline' : 'name')}
+              >{isHomeHeroEditing
+                  ? (displayItinerary.heroHeadline || displayItinerary.name)
+                  : <AccentText text={displayItinerary.heroHeadline || displayItinerary.name || 'Your next trip'} markLast />}</span>
+            </h1>
+            {isHomeHeroEditing && displayItinerary.heroHeadline && (
+              <p className="mt-2 text-xs" style={{ color: 'var(--ink-muted)' }}>Put *stars* round the words to mark in pink.</p>
+            )}
+            <p className="mt-3 md:mt-5 max-w-xl text-[15px] md:text-lg leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
+              <span className={heroFieldClass} {...heroField('description')}>
+                {isHomeHeroEditing ? displayItinerary.description : tripDescription(displayItinerary)}
+              </span>
+            </p>
+            <div className="hidden md:flex flex-wrap gap-3 mt-7">{renderHeroButtons()}</div>
           </div>
 
-          {/* Right photo card */}
-          <motion.div
-            initial={{ opacity: 0, y: 24 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.1, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            className="md:col-span-5 relative"
-          >
-            {/* The cover as a holiday snap: a print with a strip of tape on top. */}
+          <div className="relative mt-3 md:mt-0">
             <div
-              className="editorial-card relative p-3 pb-2 md:p-3.5 md:pb-2.5 rotate-[1.2deg]"
-              style={{ backgroundColor: 'var(--bg-elevated)' }}
+              className="relative overflow-hidden rounded-[1.6rem] md:rounded-[2rem] aspect-[4/3] max-h-[30rem] w-full"
+              style={{ border: '2.5px solid var(--outline)', boxShadow: '5px 5px 0 var(--outline)' }}
             >
-              <span
-                aria-hidden="true"
-                className="absolute -top-3.5 left-1/2 z-10 w-28 h-7 -ml-14 -rotate-[4deg] rounded-[3px]"
-                style={{
-                  backgroundColor: 'color-mix(in srgb, var(--sun) 60%, transparent)',
-                  boxShadow: '0 1px 2px rgba(0,0,0,0.12)',
-                  backgroundImage: 'repeating-linear-gradient(90deg, transparent 0 6px, rgba(255,255,255,0.16) 6px 8px)',
-                }}
-              />
-              <div className="relative overflow-hidden rounded-lg">
-                {cover ? (
-                  <>
-                    <img
-                      src={cover.src}
-                      alt={cover.alt}
-                      className="w-full h-[260px] md:h-[380px] object-cover"
-                    />
-                    {cover.credit && (
-                      <a
-                        href={cover.credit}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-semibold"
-                        style={{ backgroundColor: 'rgba(0,0,0,0.45)', color: '#fff' }}
-                      >
-                        Photo · Wikipedia
-                      </a>
-                    )}
-                  </>
-                ) : (
-                  <div className="w-full h-[260px] md:h-[380px] flex items-center justify-center text-center px-8" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink-muted)' }}>
-                    <span
-                      className={`font-display-italic text-4xl cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
-                      contentEditable={isHomeHeroEditing}
-                      suppressContentEditableWarning
-                      onBlur={(event) => commitHeroText('coverHeadline', event.currentTarget.textContent || '')}
-                      title="Click to edit"
-                    >{isHomeHeroEditing ? (displayItinerary.coverHeadline || NO_COVER_TEXT) : coverText(displayItinerary.coverHeadline)}</span>
-                  </div>
-                )}
-                <CoverMenu
-                  key={activeItineraryId}
-                  tripId={activeItineraryId}
-                  hasOwnCover={Boolean(ownCover)}
-                  resetLabel={builtInCover ? 'Use the original photo' : 'Use the automatic photo'}
-                  onChange={changeCover}
-                />
-              </div>
-              <div className="flex items-center justify-between gap-3 px-1.5 pt-2.5 pb-0.5">
-                <span className="font-display-italic text-2xl md:text-[1.7rem] leading-tight min-w-0" style={{ color: 'var(--ink)' }}>
-                  <span
-                    contentEditable={isHomeHeroEditing}
-                    suppressContentEditableWarning
-                    className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
-                    onBlur={(event) => commitHeroText('coverLabel', event.currentTarget.textContent || '')}
-                    title="Click to edit"
-                  >{isHomeHeroEditing ? (displayItinerary.coverLabel || coverCaption) : coverCaption}</span>
-                </span>
-                <span className="font-display text-sm tracking-widest shrink-0" style={{ color: 'var(--ink-muted)' }}>
-                  <span
-                    contentEditable={isHomeHeroEditing}
-                    suppressContentEditableWarning
-                    className={`cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-white/10`}
-                    onBlur={(event) => commitHeroText('coverYear', event.currentTarget.textContent || '')}
-                    title="Click to edit"
-                  >{displayItinerary.coverYear || new Date().getFullYear()}</span>
-                </span>
-              </div>
+              {cover ? (
+                <img key={cover.src} src={cover.src} alt={cover.alt} className="absolute inset-0 w-full h-full object-cover" />
+              ) : (
+                <div className="hero-fallback absolute inset-0 flex items-center justify-center p-6 text-center">
+                  <span className={clsx('font-display text-lg', heroFieldClass)} style={{ color: '#FFFFFF' }} {...heroField('coverHeadline')}>
+                    {isHomeHeroEditing ? (displayItinerary.coverHeadline || NO_COVER_TEXT) : coverText(displayItinerary.coverHeadline)}
+                  </span>
+                </div>
+              )}
             </div>
-            {/* Day count, a stamp on the corner of the photo */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.6, rotate: -30 }}
-              animate={{ opacity: 1, scale: 1, rotate: -10 }}
-              transition={{ delay: 0.45, type: 'spring', stiffness: 260, damping: 16 }}
-              className="absolute -top-4 -left-2 md:-top-6 md:-left-6 z-20 w-[4.75rem] h-[4.75rem] md:w-24 md:h-24 rounded-full flex flex-col items-center justify-center text-center"
-              style={{
-                backgroundColor: 'var(--sun)',
-                color: '#1F2A44',
-                border: '2.5px dashed rgba(31, 42, 68, 0.4)',
-                boxShadow: '0 0 0 4px var(--sun), 0 10px 22px -8px rgba(0,0,0,0.35)',
-              }}
-            >
-              <span
-                className={`font-display text-[1.75rem] md:text-4xl leading-none cursor-text rounded ${isHomeHeroEditing ? 'px-1' : ''} outline-none focus:bg-black/10`}
-                contentEditable={isHomeHeroEditing}
-                suppressContentEditableWarning
-                onBlur={(event) => commitHeroText('heroDayBadge', event.currentTarget.textContent || '')}
-                title={isHomeHeroEditing ? 'Click to edit' : undefined}
-              >{displayItinerary.heroDayBadge || displayItinerary.days.length}</span>
-              <span className="font-display text-[0.65rem] md:text-xs uppercase tracking-[0.18em] mt-0.5">days</span>
-            </motion.div>
-          </motion.div>
+
+            <CoverMenu
+              key={activeItineraryId}
+              tripId={activeItineraryId}
+              hasOwnCover={Boolean(ownCover)}
+              resetLabel={builtInCover ? 'Use the original photo' : 'Use the automatic photo'}
+              onChange={changeCover}
+            />
+
+            {/* How long the trip is, on a star-shaped sticker. */}
+            {(displayItinerary.days.length > 0 || isHomeHeroEditing) && (
+              <div className="absolute -top-6 -right-2 md:-top-9 md:-right-7 w-[5.5rem] h-[5.5rem] md:w-32 md:h-32 grid place-items-center text-center rotate-[10deg]" style={{ color: '#141014' }}>
+                <svg viewBox="0 0 100 100" aria-hidden="true" className="absolute inset-0 w-full h-full">
+                  <path fill="#FFE14D" stroke="#141014" strokeWidth="3" strokeLinejoin="round" d="M50 3l9 15 17-6 1 18 18 3-8 16 13 12-16 8 4 17-18-1-6 17-14-11-14 11-6-17-18 1 4-17-16-8 13-12-8-16 18-3 1-18 17 6z" />
+                </svg>
+                <span className="relative leading-none">
+                  <span className={clsx('block font-display text-2xl md:text-[2.1rem] leading-none', heroFieldClass)} {...heroField('heroDayBadge')}>
+                    {displayItinerary.heroDayBadge || displayItinerary.days.length}
+                  </span>
+                  <span className="block mt-0.5 text-[11px] md:text-sm font-bold">days</span>
+                </span>
+              </div>
+            )}
+
+            {/* Where the photo is, on a label stuck over its edge. */}
+            {(coverCaption || isHomeHeroEditing) && (
+              <div
+                className="absolute -bottom-4 left-4 md:left-6 max-w-[calc(100%-2rem)] inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] md:text-sm font-bold -rotate-2"
+                style={{ backgroundColor: '#141014', color: '#FFFFFF', border: '2px solid var(--outline)' }}
+              >
+                <MapPin className="w-4 h-4 shrink-0" style={{ color: '#FF7DB0' }} aria-hidden="true" />
+                <span className={clsx('truncate', heroFieldClass)} {...heroField('coverLabel')}>
+                  {isHomeHeroEditing ? (displayItinerary.coverLabel || coverCaption) : coverCaption}
+                </span>
+                <span className={clsx('tabular-nums opacity-70', heroFieldClass)} {...heroField('coverYear')}>
+                  {displayItinerary.coverYear || new Date().getFullYear()}
+                </span>
+              </div>
+            )}
+            {cover?.credit && (
+              <a
+                href={cover.credit}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="absolute right-1 top-full mt-2.5 text-[11px] font-medium underline-offset-2 hover:underline"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                Photo: Wikipedia
+              </a>
+            )}
+          </div>
+
+          <div className="md:hidden flex gap-2.5 mt-5">{renderHeroButtons()}</div>
         </div>
       </section>
+      )}
 
-      {/* Marquee strip */}
-      {stripWords(displayItinerary).length > 0 && (
+      {/* The trip's words, drifting by */}
+      {showsFrontPage && stripWords(displayItinerary).length > 0 && (
         <Marquee
           items={stripWords(displayItinerary)}
           onItemChange={isHomeHeroEditing ? (index, value) => commitMarqueeItem(index, value) : undefined}
@@ -1418,7 +1320,7 @@ function App() {
       )}
 
       {/* Main Content Area */}
-      <main id="main-content" className="max-w-7xl mx-auto px-4 md:px-10 pt-5 md:pt-8 pb-24 md:pb-20 relative z-10">
+      <main id="main-content" className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-10 pb-28 md:pb-20 relative z-10">
         
         {/* Tab Content Wrapper with Glass Effect for overlapping sections */}
         <AnimatePresence mode="wait">
@@ -1435,6 +1337,9 @@ function App() {
               <ItineraryView
                 itinerary={customItinerary || activeItinerary}
                 onItineraryChange={handleItineraryChange}
+                homeSignal={homeSignal}
+                onDayOpenChange={handleDayOpenChange}
+                onOpenTab={handleTabChange}
               />
             )}
             {activeTab === 'maps' && <Maps itinerary={customItinerary || activeItinerary} onItineraryChange={handleItineraryChange} />}
@@ -1488,7 +1393,7 @@ function App() {
               exit={{ opacity: 0, y: 24 }}
               transition={{ duration: 0.2, ease: 'easeOut' }}
               className="relative w-full sm:max-w-lg max-h-[88dvh] overflow-y-auto rounded-t-3xl sm:rounded-3xl border p-5 sm:p-6 pb-[calc(1.25rem+env(safe-area-inset-bottom))] sm:pb-6"
-              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-lift)' }}
+              style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--outline)', boxShadow: 'var(--shadow-lift)' }}
             >
               <div className="flex items-start justify-between gap-3 mb-4">
                 <div>
@@ -1508,8 +1413,8 @@ function App() {
                   return (
                     <label
                       key={item.id}
-                      className={clsx('flex items-start gap-3 rounded-2xl border p-3 transition-colors', item.hasBackup ? 'cursor-pointer' : 'opacity-50')}
-                      style={{ borderColor: ticked ? 'var(--accent)' : 'var(--border)' }}
+                      className={clsx('flex items-start gap-3 rounded-2xl border-2 p-3 transition-colors', item.hasBackup ? 'cursor-pointer' : 'opacity-50')}
+                      style={{ borderColor: ticked ? 'var(--accent)' : 'var(--outline)' }}
                     >
                       <input
                         type="checkbox"
@@ -1540,7 +1445,7 @@ function App() {
               </div>
 
               {canUseCloud && (
-                <div className="mt-4 rounded-2xl border p-3 space-y-2.5" style={{ borderColor: 'var(--border)' }}>
+                <div className="mt-4 rounded-2xl border-2 p-3 space-y-2.5" style={{ borderColor: 'var(--outline)' }}>
                   <label className="flex items-start gap-2.5 text-sm cursor-pointer" style={{ color: 'var(--ink)' }}>
                     <input
                       type="checkbox"
@@ -1611,29 +1516,28 @@ function App() {
       {/* Phone tab bar */}
       {!isMenuOpen && (
       <div className="md:hidden fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-50">
-        <nav
-          className="flex justify-between items-center p-2 rounded-full"
-          style={{ backgroundColor: 'var(--bg-elevated)', border: '1.5px solid var(--border)', boxShadow: '0 4px 0 var(--border), var(--shadow-lift)' }}
-        >
+        <nav aria-label="Main pages" className="flex justify-between items-center p-1.5 rounded-[1.4rem]" style={{ backgroundColor: '#141014', border: '2px solid var(--outline)' }}>
           {tabsMobileBottom.map(tab => {
             const active = activeTab === tab.id;
             return (
               <motion.button
                 key={tab.id}
-                onClick={() => handleTabChange(tab.id as any)}
-                className="relative flex-1 flex flex-col items-center justify-center py-1.5 rounded-full min-w-0"
-                whileTap={{ scale: 0.9 }}
-                aria-label={tab.label}
+                onClick={() => handleTabChange(tab.id)}
+                className="relative flex-1 flex flex-col items-center justify-center gap-1 py-2 rounded-2xl min-w-0"
+                whileTap={{ scale: 0.92 }}
+                aria-current={active ? 'page' : undefined}
+                style={{ color: active ? 'var(--accent-ink)' : 'rgba(255,255,255,0.78)' }}
               >
-                <div
-                  className="w-10 h-10 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-colors shrink-0"
-                  style={{
-                    backgroundColor: active ? 'var(--accent)' : 'transparent',
-                    color: active ? 'var(--accent-ink)' : 'var(--ink-muted)',
-                  }}
-                >
-                  <tab.icon className="w-5 h-5" strokeWidth={active ? 2.5 : 2} />
-                </div>
+                {active && (
+                  <motion.span
+                    layoutId="tab-bar-active"
+                    className="absolute inset-0 rounded-2xl"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                    transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                  />
+                )}
+                <tab.icon className="relative w-[22px] h-[22px]" strokeWidth={2} aria-hidden="true" />
+                <span className="relative text-[11px] font-bold leading-none truncate max-w-full">{tab.label}</span>
               </motion.button>
             );
           })}
@@ -1649,7 +1553,7 @@ function App() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.15 }}
-            className="fixed inset-0 z-30 md:hidden flex items-start justify-center px-4 pt-[calc(4.25rem+env(safe-area-inset-top))] bg-black/30"
+            className="fixed inset-0 z-30 md:hidden flex items-start justify-center px-4 pt-[calc(4.5rem+env(safe-area-inset-top))] bg-black/50"
             onClick={() => setIsMenuOpen(false)}
           >
             <motion.nav
@@ -1658,12 +1562,7 @@ function App() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -6, scale: 0.98 }}
               transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="w-full max-w-sm rounded-3xl border p-2.5 backdrop-blur-xl"
-              style={{
-                backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 94%, transparent)',
-                borderColor: 'var(--border)',
-                boxShadow: 'var(--shadow-lift)',
-              }}
+              className="glass w-full max-w-sm rounded-[1.4rem] p-2.5"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="grid grid-cols-2 gap-2">
@@ -1677,17 +1576,26 @@ function App() {
                         setIsMenuOpen(false);
                       }}
                       aria-current={active ? 'page' : undefined}
-                      className="flex items-center gap-2.5 px-3.5 py-3 rounded-2xl text-sm font-semibold text-left transition-colors"
+                      className="flex items-center gap-2.5 px-3 py-3 rounded-xl text-[15px] font-bold text-left"
                       style={active
-                        ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }
-                        : { backgroundColor: 'var(--bg)', color: 'var(--ink)' }}
+                        ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '2px solid var(--outline)' }
+                        : { backgroundColor: 'var(--surface)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
                     >
-                      <tab.icon className="w-[18px] h-[18px] shrink-0" style={active ? undefined : { color: 'var(--accent)' }} />
+                      <tab.icon className="w-5 h-5 shrink-0" aria-hidden="true" />
                       {tab.label}
                     </button>
                   );
                 })}
               </div>
+              <button
+                type="button"
+                onClick={toggleTheme}
+                className="mt-2 w-full flex items-center gap-2.5 px-3 py-3 rounded-xl text-[15px] font-bold text-left"
+                style={{ backgroundColor: 'var(--surface)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
+              >
+                {theme === 'dark' ? <Sun className="w-5 h-5 shrink-0" aria-hidden="true" /> : <Moon className="w-5 h-5 shrink-0" aria-hidden="true" />}
+                {theme === 'dark' ? 'Light look' : 'Dark look'}
+              </button>
             </motion.nav>
           </motion.div>
         )}

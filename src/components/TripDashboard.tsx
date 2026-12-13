@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { MouseEvent } from 'react';
-import { Archive, CalendarDays, MapPin, Pencil, Plus, RefreshCw } from 'lucide-react';
+import { ArrowRight, Archive, CalendarDays, MapPin, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useAuth } from '../contexts/AuthContext';
@@ -26,7 +26,7 @@ function TripCover({ trip, builtInCover }: { trip: TripSummary; builtInCover?: s
   const found = usePlacePhoto(chosen ? [] : trip.coverPlaces ?? []);
   const src = chosen ?? found?.url;
   return (
-    <div className="relative aspect-[16/9] overflow-hidden rounded-t-[inherit]" style={{ backgroundColor: 'var(--accent-soft)' }}>
+    <div className="relative aspect-[16/9] overflow-hidden" style={{ backgroundColor: 'var(--accent-soft)', borderBottom: '2px solid var(--outline)' }}>
       {src ? (
         <img src={src} alt="" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
       ) : (
@@ -34,10 +34,8 @@ function TripCover({ trip, builtInCover }: { trip: TripSummary; builtInCover?: s
       )}
       {trip.when && (
         <span
-          className="absolute left-3 top-3 px-2.5 py-1 rounded-full text-xs font-bold"
-          style={trip.live
-            ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }
-            : { backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)' }}
+          className="sticker absolute left-3 top-3"
+          style={trip.live ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' } : undefined}
         >
           {trip.when}
         </span>
@@ -262,8 +260,8 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
     <main className="min-h-[70vh] max-w-6xl mx-auto px-4 sm:px-6 md:px-10 py-10 md:py-16" style={{ color: 'var(--ink)' }}>
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
         <div>
-          <h1 className="font-display text-4xl md:text-5xl tracking-tight">Trips</h1>
-          <p className="mt-2 text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
+          <h1 className="font-display text-[2.1rem] md:text-5xl leading-tight" style={{ fontWeight: 800 }}>Your trips</h1>
+          <p className="mt-2 text-[15px] md:text-lg" style={{ color: 'var(--ink-muted)' }}>
             Open a trip, or start planning a new one.
           </p>
         </div>
@@ -287,22 +285,25 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {shelf.map((trip) => (
-            <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card overflow-hidden" style={{ backgroundColor: 'var(--bg-elevated)' }}>
+            <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card card-press overflow-hidden flex flex-col" style={{ boxShadow: '4px 4px 0 var(--outline)' }}>
               <TripCover trip={trip} builtInCover={coverFor?.(trip.id)} />
-              <div className="p-5">
-              <h2 className="font-display text-2xl">{trip.title}</h2>
-              <p className="mt-1.5 text-sm line-clamp-2" style={{ color: 'var(--ink-muted)' }}>{trip.description}</p>
-              <div className="flex flex-wrap gap-3 mt-4 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
-                <span className="inline-flex items-center gap-1"><CalendarDays className="w-3.5 h-3.5" /> {trip.dayCount} {trip.dayCount === 1 ? 'day' : 'days'}</span>
-                <span className="inline-flex items-center gap-1"><MapPin className="w-3.5 h-3.5" /> {trip.cityCount} {trip.cityCount === 1 ? 'city' : 'cities'}</span>
+              <div className="p-5 flex-1 flex flex-col">
+              <h2 className="font-display text-xl leading-snug">{trip.title}</h2>
+              <p className="mt-1.5 text-[15px] line-clamp-2" style={{ color: 'var(--ink-muted)' }}>{trip.description}</p>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-3 text-sm font-bold" style={{ color: 'var(--ink)' }}>
+                <span className="inline-flex items-center gap-1"><CalendarDays className="w-4 h-4" aria-hidden="true" /> {trip.dayCount} {trip.dayCount === 1 ? 'day' : 'days'}</span>
+                <span className="inline-flex items-center gap-1"><MapPin className="w-4 h-4" aria-hidden="true" /> {trip.cityCount} {trip.cityCount === 1 ? 'city' : 'cities'}</span>
               </div>
+              <span className="mt-auto pt-4 inline-flex items-center gap-1.5 text-[15px] font-bold" style={{ color: 'var(--accent)' }}>
+                Open trip <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </span>
               {trip.id !== pinned?.id && (
-              <div className="flex gap-2 mt-5 pt-4" style={{ borderTop: '1px solid var(--border)' }}>
-                <span role="button" tabIndex={0} onClick={(event) => void renameTrip(event, trip)} className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
-                  <Pencil className="w-3.5 h-3.5" /> Rename
+              <div className="flex gap-5 mt-3 pt-2" style={{ borderTop: '2px solid var(--border)' }}>
+                <span role="button" tabIndex={0} onClick={(event) => void renameTrip(event, trip)} className="inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+                  <Pencil className="w-4 h-4" aria-hidden="true" /> Rename
                 </span>
-                <span role="button" tabIndex={0} onClick={(event) => void archiveTrip(event, trip)} className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: 'var(--ink-muted)' }}>
-                  <Archive className="w-3.5 h-3.5" /> Archive
+                <span role="button" tabIndex={0} onClick={(event) => void archiveTrip(event, trip)} className="inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+                  <Archive className="w-4 h-4" aria-hidden="true" /> Archive
                 </span>
               </div>
               )}
