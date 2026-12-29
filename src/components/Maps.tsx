@@ -1,16 +1,19 @@
 import { useState, useMemo, useEffect } from 'react';
 import type { Itinerary, Activity, ActivityType } from '../data';
-import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, Calendar, Clock, Tag, X, Save, ExternalLink, ArrowRight } from 'lucide-react';
+import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, Calendar, Clock, Tag, X, Save, ExternalLink, ArrowRight, Edit2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapContainer, TileLayer, Marker, Popup, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { packFor } from '../lib/destinationPacks';
+import { googleMapsSearchUrl, packFor } from '../lib/destinationPacks';
 import { useDayCountries } from '../hooks/useDayCountries';
 
 import { PageHeader } from './ui/PageHeader';
 import { dayPlaces } from '../lib/dayRoute';
+import { cityCenters, knownCoordinates } from '../lib/placeCoordinates';
+import { modelCities, stopKey, wholeCityScene } from '../lib/cityScenes';
+import { CityStage, CitySwitch } from './city/CityStage';
 
 // A pin in the app's own colours rather than Leaflet's stock blue one; drawn
 // with the theme's variables, so it follows light and dark.
@@ -27,6 +30,8 @@ L.Marker.prototype.options.icon = TripPin;
 interface MapsProps {
   itinerary: Itinerary;
   onItineraryChange?: (itinerary: Itinerary) => void;
+  /** Opens a stop's day, at the stop. */
+  onOpenStop?: (key: string) => void;
 }
 
 interface LocationItem {
@@ -41,12 +46,12 @@ interface LocationItem {
 
 const ActivityIcon = ({ type }: { type: ActivityType }) => {
   switch (type) {
-    case 'food': return <Utensils className="w-3.5 h-3.5 md:w-4 md:h-4" />;
-    case 'sight': return <Camera className="w-3.5 h-3.5 md:w-4 md:h-4" />;
-    case 'culture': return <Landmark className="w-3.5 h-3.5 md:w-4 md:h-4" />;
-    case 'walk': return <Footprints className="w-3.5 h-3.5 md:w-4 md:h-4" />;
-    case 'travel': return <Train className="w-3.5 h-3.5 md:w-4 md:h-4" />;
-    default: return <MapPin className="w-3.5 h-3.5 md:w-4 md:h-4" />;
+    case 'food': return <Utensils className="w-[18px] h-[18px]" />;
+    case 'sight': return <Camera className="w-[18px] h-[18px]" />;
+    case 'culture': return <Landmark className="w-[18px] h-[18px]" />;
+    case 'walk': return <Footprints className="w-[18px] h-[18px]" />;
+    case 'travel': return <Train className="w-[18px] h-[18px]" />;
+    default: return <MapPin className="w-[18px] h-[18px]" />;
   }
 };
 
@@ -64,80 +69,6 @@ const activityTypeLabels: Record<ActivityType, string> = {
   other: 'Other'
 };
 
-// Coordinate mapping for known locations
-const locationCoordinates: Record<string, [number, number]> = {
-  // Guangzhou
-  'Arrival at CAN': [23.3924, 113.2988],
-  'Beijing Road Pedestrian Street': [23.1252, 113.2644],
-  'Shamian Island': [23.1075, 113.2425],
-  'Chen Clan Ancestral Hall': [23.1319, 113.2478],
-  'Yuexiu Park': [23.1417, 113.2644],
-  'Dongshankou': [23.1233, 113.2889],
-  'Huacheng Square': [23.1189, 113.3197],
-  'Nanyue King Museum': [23.1394, 113.2561],
-  'Sacred Heart Cathedral': [23.1165, 113.2561],
-  'Yong Qing Fang': [23.1150, 113.2389],
-  'Liwan Lake Park': [23.1217, 113.2333],
-  'Dim Sum Dinner': [23.1200, 113.2500], // Approx near Shangxiajiu
-  'Lunch: Roast Goose': [23.1250, 113.2600],
-  'Claypot Rice': [23.1150, 113.2550],
-  'Pearl River Night Cruise': [23.1100, 113.2800],
-  
-  // Shenzhen
-  'Lianhuashan Park': [22.5539, 114.0579],
-  'Shenzhen Bay Park': [22.5200, 113.9458],
-  'Sea World': [22.4828, 113.9161],
-  'Talent Park': [22.5161, 113.9458],
-  'Dafen Oil Painting Village': [22.6167, 114.1333],
-  'Nantou Ancient City': [22.5333, 113.9167],
-  'OCT Harbour': [22.5250, 113.9833],
-  'Huaqiangbei': [22.5431, 114.0858],
-  'MixC World': [22.5408, 113.9533],
-  'O·POWER Culture & Art Center': [22.5333, 113.9833],
-  'Civic Center Light Show': [22.5431, 114.0579],
-  'Coconut Chicken Hotpot': [22.5400, 114.0500],
-  
-  // Chongqing
-  'Arrival at CKG': [29.7192, 106.6333],
-  'Hongya Cave': [29.5630, 106.5772],
-  'Liziba Station': [29.5531, 106.5333],
-  'Eling Park (Testbed 2)': [29.5531, 106.5333],
-  'Kuixing Building': [29.5611, 106.5722],
-  'Raffles City': [29.5630, 106.5861],
-  'Ciqikou Ancient Town': [29.5833, 106.4500],
-  'White Elephant Street': [29.5583, 106.5833],
-  'Yangtze River Cableway': [29.5583, 106.5778],
-  'Graffiti Street': [29.5167, 106.5167],
-  'Transportation Tea House': [29.5167, 106.5167],
-  'Shibati (18 Steps)': [29.5556, 106.5722],
-  'Nanshan Hotpot': [29.5500, 106.6000],
-  'Huguang Guild Hall': [29.5611, 106.5889],
-  'Longmenhao Old Street': [29.5583, 106.5889],
-  'Jiefangbei': [29.5572, 106.5772],
-  'Chongqing Hotpot': [29.5572, 106.5772],
-  
-  // Chengdu
-  'Taikoo Li & IFS': [30.6561, 104.0811],
-  'Panda Base': [30.7333, 104.1461],
-  'Wenshu Monastery': [30.6761, 104.0736],
-  'Du Fu Thatched Cottage': [30.6611, 104.0286],
-  'Wu Hou Shrine': [30.6450, 104.0450],
-  'Jinli Ancient Street': [30.6450, 104.0450],
-  'People\'s Park': [30.6583, 104.0556],
-  'Kuanzhai Alley': [30.6633, 104.0533],
-  'Yulin Road': [30.6333, 104.0667],
-  'Leshan Giant Buddha': [29.5461, 103.7681],
-  'Sichuan Opera': [30.6600, 104.0600],
-  'Hotpot or Chuanchuan': [30.6500, 104.0800],
-};
-
-const cityCenters: Record<string, [number, number]> = {
-  'Guangzhou': [23.1291, 113.2644],
-  'Shenzhen': [22.5431, 114.0579],
-  'Chongqing': [29.5630, 106.5516],
-  'Chengdu': [30.5728, 104.0668],
-};
-
 // Component to recenter map when locations change
 const MapUpdater = ({ center }: { center: [number, number] }) => {
   const map = useMap();
@@ -147,8 +78,13 @@ const MapUpdater = ({ center }: { center: [number, number] }) => {
   return null;
 };
 
-export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
+export const Maps = ({ itinerary, onItineraryChange, onOpenStop }: MapsProps) => {
   const { options: dayCountries, countryOf } = useDayCountries(itinerary);
+  /** The cities as a model, or the streets as they are. */
+  const [view, setView] = useState<'model' | 'streets'>('model');
+  const [modelCityName, setModelCityName] = useState<string | null>(null);
+  /** The place picked on the map or in the list, by its stop's key. */
+  const [pickedStop, setPickedStop] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string>('All Cities');
   const [selectedType, setSelectedType] = useState<string>('All Locations');
   const [searchQuery, setSearchQuery] = useState('');
@@ -380,14 +316,11 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
     // 1. Use explicit coordinates if available
     if (activity.coordinates) return activity.coordinates;
 
-    // 2. Check predefined location dictionary
-    if (locationCoordinates[activity.name]) return locationCoordinates[activity.name];
-    
-    // 3. Partial match check
-    const found = Object.keys(locationCoordinates).find(key => activity.name.includes(key));
-    if (found) return locationCoordinates[found];
+    // 2. Well-known places
+    const known = knownCoordinates(activity.name);
+    if (known) return known;
 
-    // 4. Fallback to city center with offset
+    // 3. Fallback to city center with offset
     const center = cityCenters[city] || [35.8617, 104.1954];
     // Deterministic offset based on name string length to keep markers stable but separated
     const offset = (activity.name.length % 10) * 0.002;
@@ -424,29 +357,116 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
   // Extract unique types present in the itinerary
   const availableTypes = Array.from(new Set(allLocations.map(l => l.activity.type)));
   
-  // Filter logic
-  const filteredLocations = allLocations.filter(item => {
-    const cityMatch = selectedCity === 'All Cities' || item.city === selectedCity;
+  const plannedCities = useMemo(() => modelCities(itinerary.days), [itinerary.days]);
+  const modelCity = plannedCities.find((city) => city.name === modelCityName) ?? plannedCities[0];
+  const scene = useMemo(() => (modelCity ? wholeCityScene(modelCity, pickedStop) : null), [modelCity, pickedStop]);
+  const showsModel = view === 'model' && scene !== null;
+  const modelStops = useMemo(() => new Set(modelCity?.stops.map((stop) => stop.key)), [modelCity]);
+
+  const keyOf = (item: LocationItem) => stopKey(item.day, item.activityIndex);
+  // The model shows one city; the street map any of them, or all.
+  const filteredLocations = allLocations.filter((item) => {
+    const cityMatch = showsModel ? modelStops.has(keyOf(item)) : selectedCity === 'All Cities' || item.city === selectedCity;
     const typeMatch = selectedType === 'All Locations' || activityTypeLabels[item.activity.type] === selectedType;
     return cityMatch && typeMatch;
   });
+  const picked = allLocations.find((item) => keyOf(item) === pickedStop);
+  const pick = (key: string) => setPickedStop((current) => (current === key ? null : key));
 
-  // Calculate center
-  const mapCenter: [number, number] = useMemo(() => {
-    if (filteredLocations.length > 0) {
-      // Return the coordinates of the first filtered location
-      return filteredLocations[0].coords;
-    }
-    // Default to first city in itinerary if no locations found
-    return cityCenters[itinerary.cities[0]] || [20, 0];
-  }, [filteredLocations, itinerary]);
+  // The picked place, else the first one listed, else the trip's first city.
+  const centredOn = !showsModel && picked ? picked : filteredLocations[0];
+  const [centreLat, centreLng] = centredOn?.coords ?? cityCenters[itinerary.cities[0]] ?? [20, 0];
+  const mapCenter = useMemo((): [number, number] => [centreLat, centreLng], [centreLat, centreLng]);
 
   return (
-    <div className="space-y-6 md:space-y-8 pb-20">
-      <PageHeader title="Map" subtitle="Every place in the plan. Filter by city or type, or add a new pin." />
+    <div className="model-page">
+      {showsModel ? (
+        <CityStage scene={scene} onPick={pick} size="tall" tilts>
+          <CitySwitch cities={plannedCities.map((city) => city.name)} selected={modelCity.name} onSelect={(name) => { setModelCityName(name); setPickedStop(null); }} />
+        </CityStage>
+      ) : (
+        <div className="city-stage is-tall z-0">
+          <MapContainer
+            zoomControl={false}
+            center={mapCenter}
+            zoom={allLocations.length > 0 || itinerary.cities.length > 0 ? 13 : 2}
+            scrollWheelZoom={false}
+            style={{ height: '100%', width: '100%' }}
+          >
+            {/* Out of the way of a pin's note, which opens towards the top. */}
+            <ZoomControl position="bottomleft" />
+            <TileLayer
+              attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+              url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+            />
+            <MapUpdater center={mapCenter} />
+            {filteredLocations.map((item) => (
+              <Marker key={keyOf(item)} position={item.coords}>
+                <Popup>
+                  <div className="min-w-[200px]">
+                    <h3 className="font-bold text-[15px] mb-1" style={{ color: 'var(--ink)' }}>{item.activity.name}</h3>
+                    <p className="text-[13px] !my-1" style={{ color: 'var(--ink-muted)' }}>{item.activity.description}</p>
+                    <span className="text-[13px] font-semibold" style={{ color: 'var(--ink)' }}>Day {item.day} in {item.city}</span>
+                  </div>
+                </Popup>
+              </Marker>
+            ))}
+          </MapContainer>
+        </div>
+      )}
+
+      <div className="model-body space-y-5">
+      {/* What was picked, and where to go from it. */}
+      {picked && showsModel && (
+        <section aria-label="Picked place" className="editorial-card p-4" style={{ boxShadow: 'var(--shadow-soft)' }}>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold leading-snug" style={{ color: 'var(--ink)', letterSpacing: '-0.02em' }}>{picked.activity.name}</h2>
+              <p className="mt-0.5 text-[15px]" style={{ color: 'var(--ink-muted)' }}>
+                Day {picked.day}{picked.activity.time ? ` at ${picked.activity.time}` : ''}{picked.activity.location ? `, ${picked.activity.location}` : ''}
+              </p>
+            </div>
+            <button type="button" onClick={() => setPickedStop(null)} aria-label="Show the whole city" className="w-11 h-11 -m-1.5 grid place-items-center shrink-0" style={{ color: 'var(--ink-muted)' }}>
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {onOpenStop && (
+              <button type="button" onClick={() => onOpenStop(keyOf(picked))} className="pill-btn pill-sm pill-primary">Open day {picked.day}</button>
+            )}
+            <a
+              href={googleMapsSearchUrl([picked.activity.name, picked.activity.location, picked.city].filter(Boolean).join(' '))}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="pill-btn pill-sm pill-ghost"
+            >
+              <ExternalLink className="w-4 h-4" aria-hidden="true" /> Google Maps
+            </a>
+          </div>
+        </section>
+      )}
+
+      <PageHeader title="Map" subtitle={showsModel ? 'Tap a building to see what it is.' : 'Every place in the plan, on the real streets.'} />
+
+      {scene && (
+        <div className="flex p-1 gap-1 rounded-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--outline)' }} role="group" aria-label="Kind of map">
+          {([['model', 'Model'], ['streets', 'Street map']] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setView(id)}
+              aria-pressed={view === id}
+              className="flex-1 min-h-11 px-3 rounded-xl text-[15px] font-semibold transition-colors"
+              style={view === id ? { backgroundColor: 'var(--pick)', color: 'var(--pick-ink)' } : { color: 'var(--ink)' }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Search Section */}
-      <div className="bg-white dark:bg-slate-900 p-4 rounded-xl shadow-sm border border-slate-100 dark:border-slate-800 transition-colors duration-300 relative z-20">
+      <div className="relative z-20">
         <form onSubmit={handleSearch} className="relative">
           <input
             type="text"
@@ -461,7 +481,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
             type="submit"
             aria-label="Search"
             className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '2px solid var(--outline)' }}
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '1px solid var(--outline)' }}
             disabled={isSearching}
           >
             {isSearching ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <ArrowRight className="w-4 h-4" />}
@@ -510,153 +530,78 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
         </AnimatePresence>
       </div>
 
-      {/* Filter Section */}
-      <div className="bg-white dark:bg-slate-900 p-4 md:p-6 rounded-xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-5 md:space-y-6 transition-colors duration-300">
-        {/* City Filter */}
-        <div className="space-y-3">
-          <p className="text-sm font-bold" style={{ color: 'var(--ink)' }}>City</p>
-          <div className="flex flex-wrap gap-2">
-            {cities.map(city => (
-              <button
-                key={city}
-                onClick={() => setSelectedCity(city)}
-                aria-pressed={selectedCity === city}
-                className="filter-chip"
-              >
+      {/* Filters: the city is picked on the model itself. */}
+      <div className="space-y-2.5">
+        {!showsModel && cities.length > 2 && (
+          <div className="flex flex-wrap gap-2" role="group" aria-label="City">
+            {cities.map((city) => (
+              <button key={city} type="button" onClick={() => { setSelectedCity(city); setPickedStop(null); }} aria-pressed={selectedCity === city} className="filter-chip">
                 {city === 'All Cities' ? 'All cities' : city}
               </button>
             ))}
           </div>
-        </div>
-
-        {/* Type Filter */}
-        <div className="space-y-3">
-          <p className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Kind of place</p>
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={() => setSelectedType('All Locations')}
-              aria-pressed={selectedType === 'All Locations'}
-              className="filter-chip"
-            >
-              <MapPin className="w-4 h-4" aria-hidden="true" /> Everything
+        )}
+        <div className="flex gap-2 overflow-x-auto -mx-4 px-4 lg:mx-0 lg:px-0 lg:flex-wrap [scrollbar-width:none]" role="group" aria-label="Kind of place">
+          <button type="button" onClick={() => setSelectedType('All Locations')} aria-pressed={selectedType === 'All Locations'} className="filter-chip shrink-0">Everything</button>
+          {availableTypes.map((type) => (
+            <button key={type} type="button" onClick={() => setSelectedType(activityTypeLabels[type])} aria-pressed={selectedType === activityTypeLabels[type]} className="filter-chip shrink-0">
+              <ActivityIcon type={type} />
+              {activityTypeLabels[type]}
             </button>
-            {availableTypes.map(type => (
-              <button
-                key={type}
-                onClick={() => setSelectedType(activityTypeLabels[type])}
-                aria-pressed={selectedType === activityTypeLabels[type]}
-                className="filter-chip"
-              >
-                <ActivityIcon type={type} />
-                {activityTypeLabels[type]}
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
       </div>
 
-      {/* Actual Map Area */}
-      <div
-        className="rounded-3xl overflow-hidden relative h-[350px] md:h-[540px] z-0"
-        style={{ backgroundColor: 'var(--bg-elevated)', border: '2px solid var(--outline)', boxShadow: '4px 4px 0 var(--cast)' }}
-      >
-        <MapContainer zoomControl={false} 
-          center={mapCenter} 
-          zoom={filteredLocations.length > 0 || itinerary.cities.length > 0 ? 13 : 2}
-          scrollWheelZoom={false} 
-          style={{ height: "100%", width: "100%" }}
-        >
-          {/* Out of the way of a pin's note, which opens towards the top. */}
-          <ZoomControl position="bottomleft" />
-          <TileLayer
-            attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-            url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-          />
-          <MapUpdater center={mapCenter} />
-          
-          {filteredLocations.map((item, idx) => (
-            <Marker 
-              key={idx} 
-              position={item.coords}
-            >
-              <Popup>
-                <div className="min-w-[200px]">
-                  <h3 className="font-bold text-slate-800 text-sm mb-1">{item.activity.name}</h3>
-                  <p className="text-xs text-slate-500 mb-2">{item.activity.description}</p>
-                  <div className="flex items-center gap-2 text-xs text-slate-400 bg-slate-50 p-1.5 rounded-xl">
-                    <span className="font-medium">Day {item.day}</span>
-                    <span>•</span>
-                    <span>{item.city}</span>
-                  </div>
-                </div>
-              </Popup>
-            </Marker>
-          ))}
-        </MapContainer>
-      </div>
-
-      {/* Location Cards Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        <AnimatePresence mode="popLayout">
-          {filteredLocations.map((item) => (
-            <motion.div
-              layout
-              key={`${item.day}-${item.activityIndex}-${item.activity.name}`}
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9 }}
-              transition={{ duration: 0.2 }}
-              className="bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all group cursor-pointer"
-              onClick={() => openEditModal(item)}
-            >
-              <div className="flex items-start justify-between mb-3">
-                <div className="flex flex-col">
-                  <span className="text-[13px] font-semibold text-slate-400 mb-1">
-                    {activityTypeLabels[item.activity.type]}
-                  </span>
-                  <h4 className="font-bold text-slate-800 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors line-clamp-1">
-                    {item.activity.name}
-                  </h4>
-                </div>
-                <div className={`p-2 rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500 group-hover:bg-emerald-50 dark:group-hover:bg-emerald-900/30 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors`}>
-                  <ActivityIcon type={item.activity.type} />
-                </div>
-              </div>
-              
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-sm text-slate-500 dark:text-slate-400">
-                  <MapPin className="w-4 h-4 text-slate-300 dark:text-slate-600" />
-                  <span className="truncate">{item.activity.location || item.city}</span>
-                </div>
-                <div className="flex items-center gap-2 text-xs text-slate-400 dark:text-slate-500 font-medium">
-                  <span className="px-2 py-1 bg-slate-50 dark:bg-slate-800 rounded-lg border border-slate-100 dark:border-slate-700">
-                    Day {item.day}
-                  </span>
-                  <span>•</span>
-                  <span>{item.city}</span>
-                </div>
-              </div>
+      {/* The places, in the order of the trip */}
+      <ul style={{ borderTop: '1px solid var(--border)' }}>
+        {filteredLocations.map((item) => {
+          const isPicked = keyOf(item) === pickedStop;
+          return (
+            <li key={keyOf(item)} className="flex items-center gap-2" style={{ borderBottom: '1px solid var(--border)' }}>
               <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openEditModal(item);
+                type="button"
+                onClick={() => {
+                  pick(keyOf(item));
+                  // On a phone the map is above the list: bring it back into view.
+                  if (!isPicked && window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="mt-3 w-full py-2 text-xs font-bold rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+                aria-pressed={isPicked}
+                className="flex-1 min-w-0 flex items-center gap-3.5 py-3 text-left"
               >
-                Edit place
+                <span
+                  className="w-10 h-10 shrink-0 rounded-xl grid place-items-center"
+                  style={isPicked ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' } : { backgroundColor: 'var(--fill)', color: 'var(--ink-muted)' }}
+                  aria-hidden="true"
+                >
+                  <ActivityIcon type={item.activity.type} />
+                </span>
+                <span className="min-w-0">
+                  <span className="block font-bold leading-snug" style={{ color: 'var(--ink)', letterSpacing: '-0.01em' }}>{item.activity.name}</span>
+                  <span className="block text-sm truncate" style={{ color: 'var(--ink-muted)' }}>Day {item.day}, {item.activity.location || item.city}</span>
+                </span>
               </button>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
+              <button
+                type="button"
+                onClick={() => openEditModal(item)}
+                aria-label={`Edit ${item.activity.name}`}
+                className="w-11 h-11 shrink-0 grid place-items-center rounded-xl transition-colors hover:bg-[var(--fill)]"
+                style={{ color: 'var(--ink-muted)' }}
+              >
+                <Edit2 className="w-4 h-4" />
+              </button>
+            </li>
+          );
+        })}
+      </ul>
 
       {filteredLocations.length === 0 && (
         <div className="text-center py-20 bg-slate-50 dark:bg-slate-900 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
           <MapPin className="w-12 h-12 text-slate-300 dark:text-slate-600 mx-auto mb-4" />
-          <h3 className="text-lg font-medium text-slate-600 dark:text-slate-300">No locations found</h3>
-          <p className="text-slate-400 dark:text-slate-500">Try adjusting your filters.</p>
+          <h3 className="text-lg font-semibold" style={{ color: 'var(--ink)' }}>No places here</h3>
+          <p className="text-slate-400 dark:text-slate-500">Try another kind of place, or search for one to add.</p>
         </div>
       )}
+      </div>
 
       {/* Add Activity Modal */}
       {createPortal(<AnimatePresence>
@@ -739,7 +684,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
                       type="submit"
                       aria-label="Search"
                       className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg"
-                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '2px solid var(--outline)' }}
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '1px solid var(--outline)' }}
                       disabled={isEditSearching}
                     >
                       {isEditSearching ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <ArrowRight className="w-4 h-4" />}

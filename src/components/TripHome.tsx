@@ -1,4 +1,5 @@
 import { ArrowRight, Check, CheckSquare, FileText, Image as ImageIcon, Lightbulb, Map, Wallet, type LucideIcon } from 'lucide-react';
+import { clsx } from 'clsx';
 import type { Itinerary } from '../data';
 import { useTripCounts, type TripCounts } from '../hooks/useTripCounts';
 import { tripDates, tripMoment } from '../lib/tripCalendar';
@@ -25,17 +26,14 @@ function NextStep({ itinerary, counts, now, onOpenTab, onOpenDay, onEditPlan }: 
   const moment = tripMoment(itinerary, now);
   if (moment.phase === 'during') return null;
 
-  const card = 'rounded-[1.4rem] p-5 md:p-7';
-  // Dark in both looks, so the yellow and pink sit on it the same way.
-  const cardStyle = { backgroundColor: 'var(--feature)', color: '#FFFFFF', border: '2.5px solid var(--outline)' };
-  const soft = 'rgba(255,255,255,0.75)';
+  const card = 'editorial-card p-5 md:p-7';
 
   if (moment.phase === 'after') {
     return (
-      <section aria-label="After the trip" className={`${card} flex flex-col sm:flex-row sm:items-center gap-4 sm:justify-between`} style={cardStyle}>
+      <section aria-label="After the trip" className={`${card} flex flex-col sm:flex-row sm:items-center gap-4 sm:justify-between`}>
         <div>
           <h2 className="font-display text-xl md:text-2xl leading-tight">Back home. Save the best bits</h2>
-          <p className="mt-1.5 text-[15px]" style={{ color: soft }}>Add your photos to each day and keep them together on the Photos page.</p>
+          <p className="mt-1.5 text-[15px]" style={{ color: 'var(--ink-muted)' }}>Add your photos to each day and keep them together on the Photos page.</p>
         </div>
         <button type="button" onClick={() => onOpenTab('photos')} className="pill-btn pill-primary justify-center shrink-0 min-h-12">
           Add photos <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -67,25 +65,25 @@ function NextStep({ itinerary, counts, now, onOpenTab, onOpenDay, onEditPlan }: 
     : `${ready}% ready to go`;
 
   return (
-    <section aria-label="Getting ready" className={card} style={cardStyle}>
+    <section aria-label="Getting ready" className={card}>
       <div className="flex flex-col md:flex-row md:items-center gap-x-10 gap-y-4">
         <div className="flex-1 min-w-0">
           <h2 className="font-display text-xl md:text-[1.75rem] leading-tight">{countdown}</h2>
-          <p className="mt-1.5 text-[15px] md:text-base" style={{ color: soft }}>{next.text}</p>
+          <p className="mt-1.5 text-[15px] md:text-base" style={{ color: 'var(--ink-muted)' }}>{next.text}</p>
           <div
             role="progressbar"
             aria-valuenow={ready}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-label="How ready the trip is"
-            className="mt-4 h-3 rounded-full overflow-hidden"
-            style={{ backgroundColor: 'rgba(255,255,255,0.2)' }}
+            className="mt-4 h-2.5 rounded-full overflow-hidden"
+            style={{ backgroundColor: 'var(--fill)' }}
           >
-            <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${ready}%`, backgroundColor: 'var(--sun)' }} />
+            <div className="h-full rounded-full transition-[width] duration-700" style={{ width: `${ready}%`, backgroundColor: 'var(--accent)' }} />
           </div>
-          <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[13px] font-semibold">
+          <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1.5 text-sm font-semibold">
             {parts.map((part) => (
-              <li key={part.text} className="inline-flex items-center gap-1.5" style={{ color: part.done ? '#FFE14D' : soft }}>
+              <li key={part.text} className="inline-flex items-center gap-1.5" style={{ color: part.done ? 'var(--accent-deep)' : 'var(--ink-muted)' }}>
                 {part.done
                   ? <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" />
                   : <span className="w-3 h-3 rounded-full border-2" style={{ borderColor: 'currentColor' }} aria-hidden="true" />}
@@ -102,59 +100,38 @@ function NextStep({ itinerary, counts, now, onOpenTab, onOpenDay, onEditPlan }: 
   );
 }
 
-interface Tile {
-  tab: TripTab;
-  icon: LucideIcon;
-  /** The page's name, as on the tab bar. */
-  name: string;
-  /** What it holds now; nothing while it is empty. */
-  value: string | null;
-  /** What it is for, in a few words. */
-  about: string;
-  /** The family its colour belongs to, for its edge at night. */
-  tone: 'tone-sun' | 'tone-accent' | 'tone-deep';
-  style: { backgroundColor: string; color: string };
-}
-
-/** Each part of the trip as a tile: what it is, what's in it, and a way in. */
-function TripTiles({ counts, onOpenTab }: { counts: TripCounts; onOpenTab: (tab: TripTab) => void }) {
-  const tiles: Tile[] = [
-    { tab: 'maps', icon: Map, name: 'Map', value: counts.places ? String(counts.places) : null, about: counts.places ? 'places, all pinned' : 'See the plan on a map', tone: 'tone-sun', style: { backgroundColor: 'var(--sun)', color: '#141014' } },
-    { tab: 'budget', icon: Wallet, name: 'Budget', value: counts.budgetFrom, about: counts.budgetFrom ? 'and up, estimated' : 'See what it may cost', tone: 'tone-accent', style: { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' } },
-    { tab: 'checklist', icon: CheckSquare, name: 'Checklist', value: `${counts.checklistDone}/${counts.checklistTotal}`, about: 'packed and prepared', tone: 'tone-deep', style: { backgroundColor: 'var(--tile-checklist)', color: '#FFFFFF' } },
-    { tab: 'draft', icon: Lightbulb, name: 'Ideas', value: counts.ideas ? String(counts.ideas) : null, about: counts.ideas ? 'places to decide on' : 'Save places you like', tone: 'tone-deep', style: { backgroundColor: 'var(--tile-ideas)', color: 'var(--ink)' } },
-    { tab: 'documents', icon: FileText, name: 'Documents', value: counts.documents ? String(counts.documents) : null, about: counts.documents ? 'tickets and bookings' : 'Keep tickets here', tone: 'tone-deep', style: { backgroundColor: 'var(--tile-documents)', color: 'var(--ink)' } },
-    { tab: 'photos', icon: ImageIcon, name: 'Photos', value: null, about: 'Your photos, by day', tone: 'tone-deep', style: { backgroundColor: 'var(--tile-photos)', color: 'var(--ink)' } },
+/** Each other part of the trip as a figure: what it holds now, and a way in. */
+function TripFacts({ counts, onOpenTab }: { counts: TripCounts; onOpenTab: (tab: TripTab) => void }) {
+  const facts: { tab: TripTab; icon: LucideIcon; name: string; value: string | null }[] = [
+    { tab: 'maps', icon: Map, name: counts.places === 1 ? 'place' : 'places', value: counts.places ? String(counts.places) : null },
+    { tab: 'budget', icon: Wallet, name: 'budget', value: counts.budgetFrom },
+    { tab: 'checklist', icon: CheckSquare, name: 'packed', value: `${counts.checklistDone}/${counts.checklistTotal}` },
+    { tab: 'draft', icon: Lightbulb, name: counts.ideas === 1 ? 'idea' : 'ideas', value: counts.ideas ? String(counts.ideas) : null },
+    { tab: 'documents', icon: FileText, name: counts.documents === 1 ? 'document' : 'documents', value: counts.documents ? String(counts.documents) : null },
+    { tab: 'photos', icon: ImageIcon, name: 'photos', value: null },
   ];
   return (
-    <section aria-labelledby="your-trip">
-      <div className="flex items-baseline justify-between gap-3 mb-3 md:mb-4">
-        <h2 id="your-trip" className="font-display text-xl md:text-[1.75rem] leading-tight" style={{ color: 'var(--ink)' }}>Your trip</h2>
-        <span className="text-sm font-semibold" style={{ color: 'var(--ink-muted)' }}>Tap to open</span>
-      </div>
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 md:gap-4">
-        {tiles.map(({ tab, icon: Icon, name, value, about, tone, style }) => (
-          <button
-            key={tab}
-            type="button"
-            onClick={() => onOpenTab(tab)}
-            className={`editorial-card card-press ${tone} min-h-[8.25rem] md:min-h-[9.5rem] p-3.5 md:p-5 flex flex-col justify-between gap-3 text-left`}
-            style={style}
-          >
-            <span className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-[15px] md:text-base font-bold">
-                <Icon className="w-5 h-5 shrink-0" aria-hidden="true" /> {name}
-              </span>
-              <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
-            </span>
-            <span>
-              {value && <span className="block font-display text-[1.6rem] md:text-4xl leading-none tabular-nums">{value}</span>}
-              <span className="block mt-1.5 text-[13px] md:text-sm font-medium leading-snug">{about}</span>
-            </span>
-          </button>
-        ))}
-      </div>
-    </section>
+    <nav aria-label="Parts of the trip" className="grid grid-cols-3 lg:grid-cols-6" style={{ borderBlock: '1px solid var(--border)' }}>
+      {facts.map(({ tab, icon: Icon, name, value }, index) => (
+        <button
+          key={tab}
+          type="button"
+          onClick={() => onOpenTab(tab)}
+          className={clsx(
+            'min-h-[4.6rem] py-3 pr-2 text-left flex flex-col justify-end transition-colors hover:text-[var(--accent)]',
+            index % 3 > 0 && 'pl-3.5 md:pl-5 border-l',
+            index === 3 && 'lg:pl-5 lg:border-l',
+            index > 2 && 'max-lg:border-t',
+          )}
+          style={{ borderColor: 'var(--border)' }}
+        >
+          {value
+            ? <span className="text-[1.35rem] md:text-[1.6rem] font-bold leading-tight tabular-nums truncate max-w-full" style={{ letterSpacing: '-0.03em' }}>{value}</span>
+            : <Icon className="w-6 h-6" strokeWidth={1.8} aria-hidden="true" />}
+          <span className="mt-0.5 text-sm font-medium" style={{ color: 'var(--ink-muted)' }}>{name[0].toUpperCase() + name.slice(1)}</span>
+        </button>
+      ))}
+    </nav>
   );
 }
 
@@ -162,9 +139,9 @@ function TripTiles({ counts, onOpenTab }: { counts: TripCounts; onOpenTab: (tab:
 export function TripHome(props: TripHomeProps) {
   const counts = useTripCounts(props.itinerary);
   return (
-    <div className="space-y-8 md:space-y-12">
+    <div className="space-y-6 md:space-y-10">
       <NextStep {...props} counts={counts} />
-      <TripTiles counts={counts} onOpenTab={props.onOpenTab} />
+      <TripFacts counts={counts} onOpenTab={props.onOpenTab} />
     </div>
   );
 }

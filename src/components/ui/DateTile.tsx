@@ -14,7 +14,7 @@ export function DateTile({ date, dayNumber, colour, size = 'md' }: {
   return (
     <span
       className={`inline-flex flex-col items-center justify-center shrink-0 rounded-xl ${large ? 'w-[4.25rem] h-[4.25rem]' : 'w-[3.25rem] h-14'}`}
-      style={{ backgroundColor: 'var(--surface)', border: '2px solid var(--outline)' }}
+      style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--outline)' }}
       aria-hidden="true"
     >
       <span className="text-xs font-bold leading-none" style={{ color: colour }}>

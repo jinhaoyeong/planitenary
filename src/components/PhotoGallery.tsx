@@ -230,7 +230,7 @@ export const PhotoGallery = ({
             {/* Header - Fixed at top with safe area */}
             <div className="flex-shrink-0 flex items-center justify-between px-3 sm:px-4 md:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-3 md:py-4 border-b border-slate-100 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 backdrop-blur-sm z-10">
               <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '2px solid var(--outline)' }}>
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center flex-shrink-0" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '1px solid var(--outline)' }}>
                   <Camera className="w-4 h-4 sm:w-5 sm:h-5" />
                 </div>
                 <div className="min-w-0 flex-1">
@@ -341,7 +341,7 @@ export const PhotoGallery = ({
                       initial={{ opacity: 0, scale: 0.9 }}
                       animate={{ opacity: 1, scale: 1 }}
                       transition={{ delay: index * 0.03 }}
-                      className="group relative aspect-square rounded-xl sm:rounded-2xl overflow-hidden cursor-pointer border-2 border-[var(--outline)] transition-transform duration-300 active:scale-95"
+                      className="group relative aspect-square rounded-xl sm:rounded-2xl overflow-hidden cursor-pointer border border-[var(--outline)] transition-transform duration-300 active:scale-95"
                       onClick={() => setSelectedPhotoIndex(index)}
                     >
                       <img
@@ -367,7 +367,7 @@ export const PhotoGallery = ({
 
             {/* Photo Count Badge - Fixed at bottom with safe area */}
             {photos.length > 0 && (
-              <div className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-3 sm:left-4 sticker">
+              <div className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-3 sm:left-4 tag">
                 <span>
                   {photos.length} photo{photos.length !== 1 ? 's' : ''}
                 </span>

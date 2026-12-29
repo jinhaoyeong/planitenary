@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CityStage, CitySwitch } from './city/CityStage';
+import { cityOfDay, ideaKey, modelCities, type ModelScene } from '../lib/cityScenes';
 import { createPortal } from 'react-dom';
 import type { ActivityType, Itinerary } from '../data';
 import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus } from 'lucide-react';
@@ -540,7 +542,7 @@ export const Draft = ({
   };
 
   const addDraft = () => {
-    if (!name.trim()) return;
+    if (!name.trim()) return null;
     const normalizedLink = toSafeHttpLink(link.trim());
     const redNote = isRedNoteLink(normalizedLink);
     const newDraft: DraftItem = {
@@ -567,6 +569,7 @@ export const Draft = ({
     setScreenshots([]);
     setType('other');
     setShowDetails(false);
+    return newDraft.id;
   };
 
   const removeDraft = (id: string, options?: { skipConfirm?: boolean }) => {
@@ -677,12 +680,61 @@ export const Draft = ({
     setReadingImageUrl(null);
   };
 
+  /* Ideas on the model: see-through buildings, in the city of the day they might fit. */
+  const cities = useMemo(() => modelCities(itinerary.days), [itinerary.days]);
+  const [cityName, setCityName] = useState<string | null>(null);
+  const [pickedIdea, setPickedIdea] = useState<string | null>(null);
+  const cityOfIdea = (dayNumber: number) => {
+    const plan = itinerary.days.find((entry) => entry.day === dayNumber);
+    return plan && cityOfDay(cities, plan);
+  };
+  const ideaPlaces = JSON.stringify(drafts.map((item) => ({ key: ideaKey(item.id), name: item.name, type: item.type, city: cityOfIdea(item.day)?.name })));
+  const shownCity = cityName ?? (drafts[0] ? cityOfIdea(drafts[0].day)?.name : undefined) ?? cities[0]?.name;
+  const scene = useMemo((): ModelScene | null => {
+    const city = cities.find((entry) => entry.name === shownCity);
+    if (!city) return null;
+    const ideas = (JSON.parse(ideaPlaces) as { key: string; name: string; type: ActivityType; city?: string }[])
+      .filter((idea) => idea.city === city.name)
+      .map(({ key, name, type }) => ({ key, name, type, isIdea: true }));
+    return {
+      kind: 'city',
+      city: { ...city, stops: [...city.stops, ...ideas] },
+      marks: ideas.map(({ key }) => ({ key })),
+      route: false,
+      focus: pickedIdea,
+      whole: true,
+    };
+  }, [cities, shownCity, ideaPlaces, pickedIdea]);
+  /** Flies to an idea, or back to the whole city when it is already up close. */
+  const lookAtIdea = (item: DraftItem) => {
+    const key = ideaKey(item.id);
+    setCityName(cityOfIdea(item.day)?.name ?? null);
+    setPickedIdea(pickedIdea === key ? null : key);
+    if (window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const pickOnModel = (key: string) => {
+    setPickedIdea((current) => (current === key ? null : key));
+    document.getElementById(key)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  const saveIdea = () => {
+    const id = addDraft();
+    if (!id) return;
+    setCityName(cityOfIdea(day)?.name ?? null);
+    setPickedIdea(ideaKey(id));
+    if (window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
-    <div className="space-y-8 md:space-y-12">
-      <PageHeader title="Ideas" subtitle="Save places you come across. When you decide, move the good ones into a day." />
-      <div className="editorial-card p-5 md:p-7 space-y-4">
-        <span className="eyebrow">Add an idea</span>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+    <div className="model-page">
+      {scene && (
+        <CityStage scene={scene} onPick={pickOnModel}>
+          <CitySwitch cities={cities.map((city) => city.name)} selected={shownCity ?? ''} onSelect={(name) => { setCityName(name); setPickedIdea(null); }} />
+        </CityStage>
+      )}
+      <div className="model-body space-y-6">
+      <PageHeader title="Ideas" subtitle="Save places you come across. Each one stands on the model, see-through until you move it into the plan." />
+      <div className="editorial-card p-4 md:p-5 space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-3">
           <input
             aria-label="Place or idea name"
             value={name}
@@ -781,8 +833,8 @@ export const Draft = ({
           )}
         </div>}
         <button
-          onClick={addDraft}
-          className="pill-btn pill-primary w-full sm:w-auto justify-center min-h-12"
+          onClick={saveIdea}
+          className="pill-btn pill-primary w-full justify-center min-h-12"
           disabled={!name.trim()}
         >
           <Plus className="w-4 h-4" />
@@ -792,12 +844,17 @@ export const Draft = ({
 
       <div className="space-y-3">
         {drafts.length === 0 && (
-          <div className="rounded-2xl p-8 text-center text-[15px]" style={{ border: '2px dashed var(--outline)', color: 'var(--ink-muted)' }}>
+          <div className="rounded-2xl p-8 text-center text-[15px]" style={{ border: '1.5px dashed var(--field-line)', color: 'var(--ink-muted)' }}>
             No ideas yet. Save your first one above and it shows up here.
           </div>
         )}
         {drafts.map((item) => (
-          <div key={item.id} className="bg-white dark:bg-slate-900 rounded-lg border border-slate-100 dark:border-slate-800 p-4 md:p-5 shadow-sm space-y-3">
+          <div
+            key={item.id}
+            id={ideaKey(item.id)}
+            className="editorial-card p-4 space-y-3"
+            style={pickedIdea === ideaKey(item.id) ? { borderColor: 'var(--accent)', boxShadow: 'inset 0 0 0 1px var(--accent)' } : undefined}
+          >
             {editingDraft?.id === item.id ? (
               <div className="space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -909,9 +966,11 @@ export const Draft = ({
               <>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className="font-bold text-slate-900 dark:text-white">{item.name}</h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      Day {item.day} · {item.type} {item.time ? `· ${item.time}` : ''}
+                    <h3 className="text-lg font-bold leading-snug" style={{ color: 'var(--ink)', letterSpacing: '-0.02em' }}>
+                      <button type="button" onClick={() => lookAtIdea(item)} className="text-left" aria-pressed={pickedIdea === ideaKey(item.id)}>{item.name}</button>
+                    </h3>
+                    <p className="text-[15px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>
+                      Might fit day {item.day}{item.time ? ` at ${item.time}` : ''}{cityOfIdea(item.day) ? `, ${cityOfIdea(item.day)?.name}` : ''}
                     </p>
                     {item.isRedNote && (
                       <span className="inline-flex mt-2 px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-[10px] font-semibold text-rose-600 dark:text-rose-300">
@@ -1003,6 +1062,7 @@ export const Draft = ({
             )}
           </div>
         ))}
+      </div>
       </div>
       {readingDraft && readerMode && createPortal(
         <div className="fixed inset-0 z-[60] bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-1.5 sm:p-4">

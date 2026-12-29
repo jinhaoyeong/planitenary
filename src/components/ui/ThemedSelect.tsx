@@ -140,7 +140,7 @@ export function ThemedSelect({
           data-lenis-prevent-touch
           onWheel={(event) => event.stopPropagation()}
           onTouchMove={(event) => event.stopPropagation()}
-          className="fixed z-[200] overflow-y-auto overscroll-contain rounded-2xl border-2 p-1.5 shadow-2xl backdrop-blur-xl"
+          className="fixed z-[200] overflow-y-auto overscroll-contain rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl"
           style={{
             ...menuStyle,
             backgroundColor: 'color-mix(in srgb, var(--bg-elevated) 96%, transparent)',

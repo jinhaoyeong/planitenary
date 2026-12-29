@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useLayoutEffect, useRef } from 'react';
+import { useState, useMemo, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { setTravellerLabels } from '../edition';
 import { useTravellerLabels } from '../hooks/useTravellerLabels';
@@ -8,7 +8,6 @@ import { countryFlag, countryInSentence, countryName, currencyOfCountry } from '
 import { useDayCountries } from '../hooks/useDayCountries';
 import { setFocusedCountry } from '../hooks/useFocusedCountry';
 import { useMinuteClock } from '../hooks/useMinuteClock';
-import { useDayCovers } from '../hooks/useDayCovers';
 import { activityMoment, dayAfterTrip, insertDayAfter, longDayDate, movePlan, removeDayAt, setDayCity, tripDates, tripMoment, withDays, withStarterTitles } from '../lib/tripCalendar';
 import { TodayCard } from './TodayCard';
 import { TripHome, type TripTab } from './TripHome';
@@ -31,6 +30,8 @@ import { getPhotos, subscribeToPhotoChanges, syncAllPhotosFromRemote } from '../
 import { PhotoGallery } from './PhotoGallery';
 import { hapticSuccess } from '../lib/haptics';
 import { useSwipe } from '../hooks/useSwipe';
+import { CityStage } from './city/CityStage';
+import { cityOfDay, dayOfKey, dayScene, modelCities, stopKey } from '../lib/cityScenes';
 
 const ICON_OPTIONS: { id: ActivityType, icon: any, label: string }[] = [
   { id: 'sight', icon: Camera, label: 'Sightseeing' },
@@ -152,19 +153,10 @@ const haversineDistanceKm = (from: [number, number], to: [number, number]) => {
 
 type LocalMapLink = NonNullable<DestinationPack['localMap']>;
 
-const ActivityIcon = ({ type }: { type: string }) => {
-  switch (type) {
-    case 'food': return <Utensils className="w-4 h-4 text-orange-500" />;
-    case 'sight': return <Camera className="w-4 h-4 text-rose-500" />;
-    case 'culture': return <Landmark className="w-4 h-4 text-purple-500" />;
-    case 'walk': return <Footprints className="w-4 h-4 text-green-500" />;
-    case 'travel': return <Train className="w-4 h-4" style={{ color: 'var(--ink-muted)' }} />;
-    case 'flight': return <Plane className="w-4 h-4 text-sky-500" />;
-    case 'cafe': return <Coffee className="w-4 h-4 text-amber-600" />;
-    case 'shop': return <ShoppingBag className="w-4 h-4 text-rose-400" />;
-    case 'nightlife': return <Music className="w-4 h-4 text-indigo-500" />;
-    default: return <MapPin className="w-4 h-4" style={{ color: 'var(--ink-muted)' }} />;
-  }
+/** What kind of stop it is, as a quiet mark beside its time. */
+const ActivityIcon = ({ type }: { type: ActivityType }) => {
+  const { icon: Icon, label } = ICON_OPTIONS.find((option) => option.id === type) ?? ICON_OPTIONS[ICON_OPTIONS.length - 1];
+  return <Icon className="w-[18px] h-[18px]" style={{ color: 'var(--ink-muted)' }} aria-label={label} />;
 };
 
 /**
@@ -183,8 +175,14 @@ const tripCostSign = (itinerary: Pick<Itinerary, 'homeCountry' | 'destinationCou
   };
 };
 
-const ActivityItem = ({ activity, isEditing, onEdit, onCancel, onDelete, costSign = () => '¥', localMap }: { 
+const ActivityItem = ({ activity, number, isUpClose, onLook, isEditing, onEdit, onCancel, onDelete, costSign = () => '¥', localMap }: { 
   activity: Activity; 
+  /** Its place in the day, as on the model. */
+  number: number;
+  /** The model is showing it up close. */
+  isUpClose: boolean;
+  /** Shows it on the model, or the whole day again. */
+  onLook: () => void;
   isEditing: boolean;
   onEdit?: (updated: Activity) => void;
   onCancel?: () => void;
@@ -312,12 +310,9 @@ const ActivityItem = ({ activity, isEditing, onEdit, onCancel, onDelete, costSig
     return target instanceof HTMLElement && Boolean(target.closest('a,button,input,textarea,audio,select'));
   };
 
+  /** Pressing the card anywhere looks at the stop on the model. */
   const handleCardClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (isInteractiveTarget(event.target)) return;
-    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
-    setIsMoodOpen(false);
-    setIsRatingOpen(false);
-    setIsMobileActionsOpen((current) => !current);
+    if (!isInteractiveTarget(event.target)) onLook();
   };
 
   const stopVoiceRecording = () => {
@@ -744,21 +739,25 @@ const ActivityItem = ({ activity, isEditing, onEdit, onCancel, onDelete, costSig
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: -10 }}
       transition={{ duration: 0.3, ease: 'easeOut' }}
-      className="editorial-card flex gap-3 md:gap-5 p-4 md:p-5 relative"
+      className="editorial-card flex gap-3 md:gap-4 p-4 relative cursor-pointer"
+      style={isUpClose ? { borderColor: 'var(--accent)', boxShadow: 'inset 0 0 0 1px var(--accent)' } : undefined}
       onTouchStart={handleTouchStart}
       onTouchEnd={clearLongPressTimer}
       onTouchCancel={clearLongPressTimer}
       onClick={handleCardClick}
     >
       <div className="flex flex-col items-center gap-2 w-12 shrink-0">
-        <span className="text-[15px] font-bold tabular-nums" style={{ color: 'var(--ink)' }}>{activity.time}</span>
-        <span
-          className="w-10 h-10 rounded-xl flex items-center justify-center"
-          style={{ backgroundColor: 'var(--accent-soft)', border: '2px solid var(--outline)' }}
-          aria-hidden="true"
+        <button
+          type="button"
+          onClick={onLook}
+          aria-pressed={isUpClose}
+          aria-label={isUpClose ? 'Show the whole day on the model' : `Show ${activity.name} on the model`}
+          className="stop-number relative after:absolute after:-inset-2"
         >
-          <ActivityIcon type={activity.type} />
-        </span>
+          {number}
+        </button>
+        <span className="text-[15px] font-semibold tabular-nums" style={{ color: 'var(--ink)' }}>{activity.time}</span>
+        <ActivityIcon type={activity.type} />
       </div>
       <div className="flex-1 min-w-0">
         <div className="mb-1.5">
@@ -875,7 +874,7 @@ const ActivityItem = ({ activity, isEditing, onEdit, onCancel, onDelete, costSig
               transition={{ duration: 0.18, ease: 'easeOut' }}
               className="overflow-hidden"
             >
-              <div className="mt-2 flex flex-wrap gap-2 rounded-xl p-2.5" style={{ backgroundColor: 'var(--accent-soft)', border: '2px solid var(--outline)' }}>
+              <div className="mt-2 flex flex-wrap gap-2 rounded-xl p-2.5" style={{ backgroundColor: 'var(--fill)' }}>
                 {renderActionButtons()}
               </div>
             </motion.div>
@@ -1060,15 +1059,19 @@ const ActivityItem = ({ activity, isEditing, onEdit, onCancel, onDelete, costSig
   );
 };
 
-export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, homeSignal = 0, onDayOpenChange, onOpenTab }: { 
+export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, homeSignal = 0, openStop = null, onDayOpenChange, onOpenTab, cover }: { 
   itinerary: Itinerary;
   onItineraryChange?: (itinerary: Itinerary) => void;
   /** Changes whenever the plan should go back to showing all its days. */
   homeSignal?: number;
+  /** A stop picked on the front page's model: its day opens at it. */
+  openStop?: { key: string } | null;
   /** Told when a day opens or closes, and how far down the page the days were left. */
   onDayOpenChange?: (open: boolean, returnTo: number) => void;
   /** Opens another part of the trip: its map, budget and so on. */
   onOpenTab?: (tab: TripTab) => void;
+  /** The trip's photo, after all its days. */
+  cover?: ReactNode;
 }) => {
   const [showAddModal, setShowAddModal] = useState(false);
   const [newActivity, setNewActivity] = useState<Partial<Activity>>({
@@ -1083,9 +1086,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   /** Where the page was when a day was opened, to come back to. */
   const overviewScrollRef = useRef(0);
+  /** The stop looked at up close on the model. */
+  const [focusedStop, setFocusedStop] = useState<string | null>(null);
   const openDay = (day: number) => {
     overviewScrollRef.current = window.scrollY;
     setSelectedDay(day);
+    setFocusedStop(null);
   };
   const isDayOpen = selectedDay !== null;
   useLayoutEffect(() => {
@@ -1121,6 +1127,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     setIsEditingMode(false);
     setEditingActivityIndex(null);
   }
+  const [seenStop, setSeenStop] = useState<typeof openStop>(null);
+  if (seenStop !== openStop) {
+    setSeenStop(openStop);
+    if (openStop) {
+      overviewScrollRef.current = 0;
+      setSelectedDay(dayOfKey(openStop.key));
+      setFocusedStop(openStop.key);
+    }
+  }
   const [isTitleEditing, setIsTitleEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [editedName, setEditedName] = useState('');
@@ -1140,7 +1155,6 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
   // Use the prop as the source of truth; parent handles persistence and Supabase sync
   const [customItinerary, setCustomItinerary] = useState<Itinerary>(initialItinerary);
-  const dayCovers = useDayCovers(customItinerary.days, dayPhotos);
   const [isAddingDays, setIsAddingDays] = useState(false);
   const [isPlanningDayTrip, setIsPlanningDayTrip] = useState(false);
   const costSign = useMemo(
@@ -1154,13 +1168,16 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     setCustomItinerary(initialItinerary);
   }, [initialItinerary]);
 
-  // Reset selection states when itinerary id changes
-  useEffect(() => {
+  // Another trip: start at its front page.
+  const [seenTrip, setSeenTrip] = useState(initialItinerary.id);
+  if (seenTrip !== initialItinerary.id) {
+    setSeenTrip(initialItinerary.id);
     setSelectedDay(null);
+    setFocusedStop(null);
     setEditingActivityIndex(null);
     setGalleryDay(null);
     setDayPhotos({});
-  }, [initialItinerary.id]);
+  }
 
   // Load photos for all days when itinerary changes
   useEffect(() => {
@@ -1388,15 +1405,20 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     }
   }, [currentDay, editingActivityIndex]);
 
+  /** Another day, seen whole. */
+  const showDay = (day: number) => {
+    setSelectedDay(day);
+    setFocusedStop(null);
+  };
   const swipeHandlers = useSwipe({
     onSwipeLeft: () => {
       if (currentDayIndex >= 0 && currentDayIndex < totalDays - 1) {
-        setSelectedDay(customItinerary.days[currentDayIndex + 1].day);
+        showDay(customItinerary.days[currentDayIndex + 1].day);
       }
     },
     onSwipeRight: () => {
       if (currentDayIndex > 0) {
-        setSelectedDay(customItinerary.days[currentDayIndex - 1].day);
+        showDay(customItinerary.days[currentDayIndex - 1].day);
       }
     },
   });
@@ -1469,6 +1491,26 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   const todayStops = currentDay && currentDay.day === todayDayNumber
     ? activityMoment(currentDay.activities, now)
     : { current: null, next: null };
+
+  /* The open day on the model: its stops numbered in order, the one picked up close. */
+  const cities = useMemo(() => modelCities(customItinerary.days), [customItinerary.days]);
+  const openDayScene = useMemo(() => {
+    const city = currentDay && cityOfDay(cities, currentDay);
+    return currentDay && city ? dayScene(city, currentDay, focusedStop) : null;
+  }, [cities, currentDay, focusedStop]);
+  /** Flies to a stop, or back to the whole day when it is the one already up close. */
+  const lookAtStop = (key: string) => setFocusedStop((current) => (current === key ? null : key));
+  const showStopCard = (key: string) => document.getElementById(`stop-${key}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  const pickOnModel = (key: string) => {
+    lookAtStop(key);
+    showStopCard(key);
+  };
+  // Opened from the front page's model: the day comes up at that stop, once its page is in place.
+  useEffect(() => {
+    if (!openStop) return;
+    const wait = window.setTimeout(() => showStopCard(openStop.key), 700);
+    return () => window.clearTimeout(wait);
+  }, [openStop]);
 
   // The local guide follows the day being looked at, or today's on the overview.
   useEffect(() => {
@@ -1724,9 +1766,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
         {showOverviewTop && (<>
         {/* The days, at a glance: where the trip goes, and the way to change it. */}
-        <div id="day-by-day" className="scroll-mt-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 !mt-10 md:!mt-14">
+        <div id="day-by-day" className="scroll-mt-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 !mt-9 md:!mt-14">
           <div className="min-w-0">
-            <h2 className="font-display text-xl md:text-[1.75rem] leading-tight" style={{ color: 'var(--ink)' }}>
+            <h2 className="font-display text-[1.7rem] md:text-[2rem] leading-tight" style={{ color: 'var(--ink)' }}>
               Day by day
             </h2>
             <p className="mt-1.5 text-[15px] md:text-base leading-relaxed" style={{ color: 'var(--ink-muted)' }}>
@@ -1864,7 +1906,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               <div 
                 {...provided.droppableProps}
                 ref={provided.innerRef}
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5 md:gap-6 max-w-7xl mx-auto place-items-center"
+                className={isEditingMode
+                  ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 sm:gap-5 md:gap-6'
+                  : 'grid grid-cols-1 lg:grid-cols-2 gap-x-14 !mt-2'}
               >
                 {filteredDays.map((day, index) => (
                   <Draggable 
@@ -1893,7 +1937,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                             date={dayDates.get(day.day)}
                             today={day.day === todayDayNumber}
                             colour={colourOfPlace(day.city)}
-                            cover={dayCovers.get(day.day)}
+                            photo={dayPhotos[day.day]?.[0]?.dataUrl}
                             flag={isMultiCountry ? { symbol: countryFlag(countryOf(day)), name: countryName(countryOf(day)) } : undefined}
                             onOpen={() => openDay(day.day)}
                           />
@@ -2117,7 +2161,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
                           {isEditingMode && (() => {
                             const position = customItinerary.days.findIndex((entry) => entry.day === day.day);
-                            const actionClass = 'inline-flex items-center gap-1 rounded-lg border-2 px-2.5 py-1 text-xs font-semibold disabled:opacity-35';
+                            const actionClass = 'inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold disabled:opacity-35';
                             const actionStyle = { borderColor: 'var(--outline)', color: 'var(--ink)' };
                             return (
                               <div className="mt-3 flex flex-wrap gap-1.5" onClick={(event) => event.stopPropagation()}>
@@ -2147,12 +2191,6 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
             )}
           </Droppable>
         </DragDropContext>
-        )}
-
-        {!isEditingMode && filteredDays.some((day) => dayCovers.get(day.day)?.credit) && (
-          <p className="text-center text-[13px]" style={{ color: 'var(--ink-muted)' }}>
-            Place photos come from Wikipedia. Add your own to a day and it shows here instead.
-          </p>
         )}
 
         {isEditingMode && customItinerary.days.length > 0 && (
@@ -2212,13 +2250,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
             No days found matching "{searchQuery}"
           </div>
         )}
+
+        {cover && customItinerary.days.length > 0 && !isEditingMode && !searchQuery && <div className="!mt-10 md:!mt-14">{cover}</div>}
       </div>
     );
   }
 
   if (!currentDay) {
     return (
-      <div className="space-y-4 rounded-3xl border-2 p-6 text-center" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
+      <div className="space-y-4 rounded-3xl border p-6 text-center" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
         <div className="text-sm font-medium" style={{ color: 'var(--ink-muted)' }}>
           This day is no longer available. Returning to the overview keeps the itinerary safe.
         </div>
@@ -2238,7 +2278,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   const dayPhotoCount = dayPhotos[currentDay.day]?.length ?? 0;
 
   return (
-    <div className="space-y-6">
+    <div className="model-page">
+      {openDayScene && <CityStage scene={openDayScene} onPick={pickOnModel} size="short" stays={!isEditingMode} />}
+      <div className="model-body space-y-5">
       {/* Back to all days, edit, photos; then every day in one swipeable row */}
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -2280,8 +2322,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
           dates={dayDates}
           selectedDay={currentDay.day}
           todayDay={todayDayNumber}
-          colourOf={colourOfPlace}
-          onSelect={setSelectedDay}
+          onSelect={showDay}
         />
       </div>
 
@@ -2296,12 +2337,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
           className="space-y-4 md:space-y-6"
           {...swipeHandlers}
         >
-          <div
-            className="editorial-card p-5 md:p-8"
-            style={{ boxShadow: '4px 4px 0 var(--cast)' }}
-          >
+          <div>
             <div className="min-w-0">
-              <div className="eyebrow mb-2.5 md:mb-3">
+              <div className="eyebrow mb-1">
                 {currentDay.day === todayDayNumber ? 'Today · ' : ''}Day {currentDay.day}
                 {dayDates.get(currentDay.day) ? ` · ${longDayDate(dayDates.get(currentDay.day)!)}` : currentDay.date ? ` · ${currentDay.date}` : ''}
               </div>
@@ -2326,7 +2364,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               ) : (
                 <h2 
                   className={clsx(
-                    "font-display text-2xl md:text-4xl leading-tight mb-2 md:mb-3 flex items-center gap-3",
+                    "font-display text-[1.75rem] md:text-[2rem] leading-[1.1] mb-2 flex items-center gap-3",
                     isEditingMode && "cursor-pointer hover:text-[var(--accent)] transition-colors"
                   )}
                   style={{ color: 'var(--ink)' }}
@@ -2342,8 +2380,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 </h2>
               )}
 
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-sm md:text-base" style={{ color: 'var(--ink-muted)' }}>
-                <MapPin className="w-4 h-4 shrink-0" style={{ color: colourOfPlace(currentDay.city) }} />
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-medium text-[15px]" style={{ color: 'var(--ink-muted)' }}>
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colourOfPlace(currentDay.city) }} aria-hidden="true" />
                 {currentPlaces && currentPlaces.route.length > 1
                   ? currentPlaces.route.map((place, step) => (
                       <span key={`${place}-${step}`} className="inline-flex items-center gap-1.5">
@@ -2418,7 +2456,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: idx * 0.08, duration: 0.4, ease: 'easeOut' }}
                 key={`${activity.name}-${activity.time}-${originalIndex}`}
-                className={clsx('relative', isEditingMode && '[&_h4]:pr-11')}
+                id={`stop-${stopKey(currentDay.day, originalIndex)}`}
+                className={clsx('relative scroll-mt-[calc(var(--header-h)+21rem)] scroll-mb-28 lg:scroll-mt-28', isEditingMode && '[&_h4]:pr-11')}
               >
                 {currentPlaces && currentPlaces.route.length > 1 && (() => {
                   const here = currentPlaces.placeOf[originalIndex];
@@ -2432,12 +2471,16 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   );
                 })()}
                 {(originalIndex === todayStops.current || originalIndex === todayStops.next) && (
-                  <div className="sticker mb-1.5 ml-1">
+                  <div className="tag mb-1.5 ml-1">
                     {originalIndex === todayStops.current ? 'Now' : 'Next'}
                   </div>
                 )}
-                <ActivityItem 
-                  activity={activity} 
+                <div className="relative">
+                <ActivityItem
+                  activity={activity}
+                  number={idx + 1}
+                  isUpClose={focusedStop === stopKey(currentDay.day, originalIndex)}
+                  onLook={() => lookAtStop(stopKey(currentDay.day, originalIndex))}
                   costSign={dayCostSign}
                   localMap={dayLocalMap}
                   isEditing={isEditingMode && editingActivityIndex === originalIndex}
@@ -2450,11 +2493,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   <button 
                     onClick={() => setEditingActivityIndex(originalIndex)}
                     aria-label={`Edit ${activity.name}`}
-                    className="absolute top-3 right-3 w-10 h-10 flex items-center justify-center rounded-xl tone-sun" style={{ backgroundColor: 'var(--sun)', color: '#141014', border: '2px solid var(--outline)' }}
+                    className="absolute top-3 right-3 w-11 h-11 flex items-center justify-center rounded-xl" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-deep)' }}
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
                 )}
+                </div>
               </motion.div>
             ))}
 
@@ -2479,6 +2523,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
           </div>
         </motion.div>
       </AnimatePresence>
+      </div>
 
       {currentDay && currentPlaces && (
         <DayTripDialog
@@ -2533,7 +2578,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                       type="submit"
                       aria-label="Search"
                       className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg"
-                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '2px solid var(--outline)' }}
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '1px solid var(--outline)' }}
                       disabled={isSearching}
                     >
                       {isSearching ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-xl animate-spin" /> : <ArrowRight className="w-4 h-4" />}
@@ -2611,7 +2656,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                             // The place its time already puts it in needs no saying.
                             place: place.toLowerCase() === modalInferredPlace.toLowerCase() ? undefined : place,
                           }))}
-                          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold border-2 transition-colors"
+                          className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold border transition-colors"
                           style={chosen
                             ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', borderColor: 'var(--accent)' }
                             : { borderColor: 'var(--outline)', color: 'var(--ink)' }}

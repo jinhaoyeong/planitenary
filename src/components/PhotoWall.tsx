@@ -224,7 +224,7 @@ export function PhotoWall({ itinerary }: Props) {
       {/* Empty state */}
       {!isLoading && totalPhotos === 0 && (
         <div
-          className="text-center py-20 px-4 rounded-3xl border-2"
+          className="text-center py-20 px-4 rounded-3xl border"
           style={{ borderColor: 'var(--outline)', color: 'var(--ink-muted)' }}
         >
           <Camera className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--accent)' }} />
@@ -265,7 +265,7 @@ export function PhotoWall({ itinerary }: Props) {
                     animate={{ opacity: 1, scale: 1 }}
                     transition={{ duration: 0.3 }}
                     className="relative aspect-square rounded-2xl overflow-hidden group cursor-pointer"
-                    style={{ border: '2px solid var(--outline)' }}
+                    style={{ border: '1px solid var(--outline)' }}
                     onClick={() => setLightboxIndex(flatIdx)}
                   >
                     <img
@@ -278,7 +278,7 @@ export function PhotoWall({ itinerary }: Props) {
                       <div
                         className="absolute inset-x-0 bottom-0 p-2 text-xs font-medium truncate"
                         style={{
-                          backgroundColor: 'color-mix(in srgb, #141014 70%, transparent)',
+                          backgroundColor: 'color-mix(in srgb, #1B1220 70%, transparent)',
                           color: '#FFFFFF',
                         }}
                       >
@@ -305,7 +305,7 @@ export function PhotoWall({ itinerary }: Props) {
             >
               <button
                 className="absolute inset-0 w-full h-full cursor-default"
-                style={{ backgroundColor: 'color-mix(in srgb, #141014 60%, transparent)' }}
+                style={{ backgroundColor: 'color-mix(in srgb, #1B1220 60%, transparent)' }}
                 onClick={resetAddModal}
               />
               <motion.div
@@ -316,7 +316,7 @@ export function PhotoWall({ itinerary }: Props) {
                 className="relative w-full max-w-md rounded-3xl p-5 sm:p-6 space-y-5 overflow-y-auto overscroll-contain max-h-full"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
-                  border: '2px solid var(--outline)',
+                  border: '1px solid var(--outline)',
                   boxShadow: 'var(--shadow-lift)',
                 }}
               >
@@ -390,7 +390,7 @@ export function PhotoWall({ itinerary }: Props) {
                 <select
                   value={selectedDayNumber}
                   onChange={(e) => setSelectedDayNumber(Number(e.target.value))}
-                  className="editorial-input w-full bg-transparent border-2 rounded-xl px-3 py-2"
+                  className="editorial-input w-full bg-transparent border rounded-xl px-3 py-2"
                   style={{ borderColor: 'var(--outline)', color: 'var(--ink)' }}
                 >
                   {itinerary.days.map((day) => (
@@ -448,7 +448,7 @@ export function PhotoWall({ itinerary }: Props) {
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="What's happening here?"
-                  className="editorial-input w-full bg-transparent border-2 rounded-xl px-3 py-2"
+                  className="editorial-input w-full bg-transparent border rounded-xl px-3 py-2"
                   style={{ borderColor: 'var(--outline)', color: 'var(--ink)' }}
                 />
               </div>
@@ -475,7 +475,7 @@ export function PhotoWall({ itinerary }: Props) {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="photo-viewer fixed inset-0 z-[100] flex flex-col items-center justify-center p-4 sm:p-8"
-              style={{ backgroundColor: 'color-mix(in srgb, #141014 95%, transparent)' }}
+              style={{ backgroundColor: 'color-mix(in srgb, #1B1220 95%, transparent)' }}
             >
               {/* Top Bar */}
               <div className="absolute top-0 inset-x-0 p-4 pt-[max(1rem,env(safe-area-inset-top))] flex items-center justify-between z-10">

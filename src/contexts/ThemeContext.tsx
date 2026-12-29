@@ -47,7 +47,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     root.classList.add(theme);
     // The phone's status bar takes the page's colour, whatever the phone itself is set to.
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
-      meta.content = theme === 'dark' ? '#181019' : '#FFF1F6';
+      meta.content = theme === 'dark' ? '#1B1220' : '#F7EEF0';
     });
   }, [theme]);
 

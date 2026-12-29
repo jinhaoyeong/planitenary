@@ -107,7 +107,7 @@ export function RouteEditor({ days, dates, places, onSetPlace }: {
           return (
             <li
               key={day.day}
-              className="snap-start shrink-0 w-[8.5rem] rounded-2xl border-2 p-2.5"
+              className="snap-start shrink-0 w-[8.5rem] rounded-2xl border p-2.5"
               style={{ borderColor: 'var(--outline)', borderTop: `3px solid ${colourOf(day.city)}` }}
             >
               <div className="text-xs font-bold" style={{ color: 'var(--ink)' }}>Day {day.day}</div>

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ArrowRight, Navigation, Sun } from 'lucide-react';
+import { ArrowRight, Navigation } from 'lucide-react';
 import type { Activity, DayPlan, Itinerary } from '../data';
 import { countryFlag, countryName } from '../lib/countries';
 import { googleMapsSearchUrl, packFor } from '../lib/destinationPacks';
@@ -11,15 +11,14 @@ const placeQuery = (activity: Activity, city: string) =>
 function DirectionsLinks({ activity, city, country }: { activity: Activity; city: string; country: string }) {
   const query = placeQuery(activity, city);
   const localMap = packFor(country).localMap;
-  const linkStyle = { backgroundColor: 'var(--surface)', color: 'var(--ink)' };
   return (
     <div className="flex flex-wrap gap-2 mt-3">
       {localMap && (
-        <a href={localMap.url(query)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm" style={linkStyle}>
+        <a href={localMap.url(query)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm pill-ghost">
           <Navigation className="w-3.5 h-3.5" /> {localMap.name}
         </a>
       )}
-      <a href={googleMapsSearchUrl(query)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm" style={linkStyle}>
+      <a href={googleMapsSearchUrl(query)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm pill-ghost">
         <Navigation className="w-3.5 h-3.5" /> Google Maps
       </a>
     </div>
@@ -57,7 +56,7 @@ export function TodayCard({ itinerary, countryOf, showCountry, onOpenDay, now }:
 
   const total = itinerary.days.length;
   const place = (day: DayPlan) => `${day.city}${showCountry ? ` ${countryFlag(countryOf(day))}` : ''}`;
-  const cardStyle = { boxShadow: '5px 5px 0 var(--cast)' };
+  const cardStyle = { boxShadow: 'var(--shadow-lift)' };
 
   const today = moment.today;
   if (!today) {
@@ -67,7 +66,7 @@ export function TodayCard({ itinerary, countryOf, showCountry, onOpenDay, now }:
     return (
       <section aria-label="Today" className="editorial-card p-5 md:p-7" style={cardStyle}>
         <div className="eyebrow">
-          <Sun className="w-4 h-4" /> Today · {longDayDate(now)}
+          Today · {longDayDate(now)}
         </div>
         <p className="mt-2" style={{ color: 'var(--ink)' }}>Nothing is planned for today. Next up is day {day.day}, {longDayDate(date)}, in {place(day)}.</p>
         <button type="button" onClick={() => onOpenDay(day.day)} className="pill-btn pill-ghost mt-4 inline-flex items-center gap-2">
@@ -87,7 +86,7 @@ export function TodayCard({ itinerary, countryOf, showCountry, onOpenDay, now }:
   return (
     <section aria-label="Today" className="editorial-card p-5 md:p-7" style={cardStyle}>
       <div className="eyebrow">
-        <Sun className="w-4 h-4" /> Today · {longDayDate(now)} · Day {today.day} of {total}
+        Today · {longDayDate(now)} · Day {today.day} of {total}
       </div>
       <h2 className="font-display text-xl md:text-3xl leading-tight mt-3" style={{ color: 'var(--ink)' }}>{today.title}</h2>
       <p className="mt-1 text-sm" style={{ color: 'var(--ink-muted)' }}>

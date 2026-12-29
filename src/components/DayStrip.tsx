@@ -5,17 +5,15 @@ import type { DayPlan } from '../data';
 const sameCity = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /**
- * The days of the trip in one swipeable row, the open one centred. Each is a
- * little calendar page: its date on a band in the place's colour, its number,
- * and the place it's in.
+ * The days of the trip in one swipeable row, the open one centred: each with
+ * its weekday, its date and the place it's in.
  */
-export function DayStrip({ days, dates, selectedDay, todayDay, colourOf, onSelect }: {
+export function DayStrip({ days, dates, selectedDay, todayDay, onSelect }: {
   days: DayPlan[];
   /** Each day's calendar date, by day number, when it has one. */
   dates: Map<number, Date>;
   selectedDay: number;
   todayDay: number | null;
-  colourOf: (city: string) => string;
   onSelect: (day: number) => void;
 }) {
   const rowRef = useRef<HTMLOListElement | null>(null);
@@ -35,8 +33,8 @@ export function DayStrip({ days, dates, selectedDay, todayDay, colourOf, onSelec
     if (next) onSelect(next.day);
   };
 
-  const arrowClass = 'glass hidden md:flex w-10 h-10 shrink-0 items-center justify-center rounded-xl transition-opacity disabled:opacity-30';
-  const arrowStyle = { color: 'var(--ink)' };
+  const arrowClass = 'hidden md:flex w-10 h-10 shrink-0 items-center justify-center rounded-xl transition-opacity disabled:opacity-30';
+  const arrowStyle = { color: 'var(--ink)', backgroundColor: 'var(--surface)' };
 
   return (
     <div className="flex items-center gap-2">
@@ -57,34 +55,25 @@ export function DayStrip({ days, dates, selectedDay, todayDay, colourOf, onSelec
           const label = date ? date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' }) : day.date;
           return (
             <li key={day.day} className={moved ? 'pl-2 snap-start' : 'snap-start'}>
-              {/* The weekday in the place's colour, the date large, the place beneath. Today is yellow. */}
+              {/* The weekday, the date large, and the place beneath. The open day is pink. */}
               <button
                 type="button"
                 data-day={day.day}
                 onClick={() => onSelect(day.day)}
                 aria-current={selected ? 'date' : undefined}
                 aria-label={`Day ${day.day}${label ? `, ${label}` : ''}${day.city ? `, ${day.city}` : ''}`}
-                className={`relative flex flex-col items-center w-20 md:w-[5.25rem] rounded-2xl px-1 pt-2.5 pb-2 text-center transition-[transform,background-color] duration-200 active:scale-95 ${selected ? 'tone-accent' : today ? 'tone-sun' : ''}`}
-                style={{
-                  border: '2px solid var(--outline)',
-                  ...(selected
-                    ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', boxShadow: '3px 3px 0 var(--cast)' }
-                    : today
-                      ? { backgroundColor: 'var(--sun)', color: '#141014' }
-                      : { backgroundColor: 'var(--surface)', color: 'var(--ink)' }),
-                }}
+                className="flex flex-col items-center w-[4.6rem] rounded-2xl px-1 pt-2.5 pb-2 text-center transition-[transform,background-color] duration-200 active:scale-95"
+                style={selected
+                  ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }
+                  : { backgroundColor: 'var(--surface)', color: 'var(--ink)' }}
               >
-                <span
-                  aria-hidden
-                  className="text-xs font-bold leading-none"
-                  style={{ color: selected || today ? 'inherit' : colourOf(day.city) }}
-                >
+                <span aria-hidden className="text-[13px] font-semibold leading-none" style={{ color: selected ? 'inherit' : today ? 'var(--accent)' : 'var(--ink-muted)' }}>
                   {today ? 'Today' : date ? date.toLocaleDateString(undefined, { weekday: 'short' }) : 'Day'}
                 </span>
-                <span aria-hidden className="font-display text-2xl md:text-[1.7rem] leading-none mt-1.5 tabular-nums">
+                <span aria-hidden className="text-2xl font-bold leading-none mt-1.5 tabular-nums" style={{ letterSpacing: '-0.03em' }}>
                   {date ? date.getDate() : day.day}
                 </span>
-                <span aria-hidden className="max-w-full px-0.5 mt-1.5 text-[11px] font-semibold leading-tight truncate" style={{ color: selected || today ? 'inherit' : 'var(--ink-muted)' }}>
+                <span aria-hidden className="max-w-full px-0.5 mt-1.5 text-xs font-medium leading-tight truncate" style={{ color: selected ? 'inherit' : 'var(--ink-muted)' }}>
                   {day.city || 'No place'}
                 </span>
               </button>

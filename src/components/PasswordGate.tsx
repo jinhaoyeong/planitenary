@@ -595,14 +595,15 @@ function PasswordGate({ onUnlock, notice }: {
         }
         transition={{ duration: 0.7, ease: EASE_OUT_EXPO }}
         className="glass w-[calc(100%-2rem)] max-w-[26rem] rounded-[1.75rem] px-5 py-8 sm:px-8 sm:py-10 text-center relative z-10"
-        style={{ boxShadow: '6px 6px 0 var(--cast)' }}
+        style={{ boxShadow: 'var(--shadow-lift)' }}
       >
         {/* Brand */}
         <motion.p
           initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, ease: EASE_OUT_EXPO, delay: 0.15 }}
-          className="sticker mb-1"
+          className="text-[15px] font-semibold"
+          style={{ color: 'var(--ink-muted)' }}
         >
           {EDITION.appName}
         </motion.p>
@@ -616,7 +617,7 @@ function PasswordGate({ onUnlock, notice }: {
         >
           <motion.div
             className="w-16 h-16 rounded-2xl flex items-center justify-center"
-            style={{ backgroundColor: 'var(--accent)', border: '2px solid var(--outline)', rotate: -6 }}
+            style={{ backgroundColor: 'var(--accent)', border: '1px solid var(--outline)' }}
             animate={
               success
                 ? { scale: [1, 1.3, 1], backgroundColor: 'var(--accent)' }
@@ -728,13 +729,13 @@ function PasswordGate({ onUnlock, notice }: {
                 style={{
                   backgroundColor: d ? 'var(--accent-soft)' : 'var(--surface)',
                   color: 'var(--ink)',
-                  borderWidth: '2px',
+                  borderWidth: '1.5px',
                   borderStyle: 'solid',
                   borderColor: success
                     ? 'var(--accent)'
                     : error
                       ? 'var(--accent)'
-                      : 'var(--outline)',
+                      : 'var(--field-line)',
                 }}
               />
               {/* Dot fill animation */}

@@ -26,7 +26,7 @@ function TripCover({ trip, builtInCover }: { trip: TripSummary; builtInCover?: s
   const found = usePlacePhoto(chosen ? [] : trip.coverPlaces ?? []);
   const src = chosen ?? found?.url;
   return (
-    <div className="relative aspect-[16/9] overflow-hidden" style={{ backgroundColor: 'var(--accent-soft)', borderBottom: '2px solid var(--outline)' }}>
+    <div className="relative aspect-[16/9] overflow-hidden" style={{ backgroundColor: 'var(--accent-soft)', borderBottom: '1px solid var(--outline)' }}>
       {src ? (
         <img src={src} alt="" loading="lazy" decoding="async" className="absolute inset-0 w-full h-full object-cover" />
       ) : (
@@ -34,7 +34,7 @@ function TripCover({ trip, builtInCover }: { trip: TripSummary; builtInCover?: s
       )}
       {trip.when && (
         <span
-          className="sticker absolute left-3 top-3"
+          className="tag absolute left-3 top-3"
           style={trip.live ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' } : undefined}
         >
           {trip.when}
@@ -285,7 +285,7 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {shelf.map((trip) => (
-            <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card card-press overflow-hidden flex flex-col" style={{ boxShadow: '4px 4px 0 var(--cast)' }}>
+            <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card card-press overflow-hidden flex flex-col" style={{ boxShadow: 'var(--shadow-lift)' }}>
               <TripCover trip={trip} builtInCover={coverFor?.(trip.id)} />
               <div className="p-5 flex-1 flex flex-col">
               <h2 className="font-display text-xl leading-snug">{trip.title}</h2>

@@ -126,7 +126,7 @@ export function ProfilePanel({ onEditHomeHero }: { onEditHomeHero?: () => void }
     <section className="w-full">
       <div className="editorial-card p-4 sm:p-5 md:p-8">
         {onEditHomeHero && (
-          <div className="mb-6 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={{ backgroundColor: 'var(--bg)', border: '2px solid var(--outline)' }}>
+          <div className="mb-6 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3" style={{ backgroundColor: 'var(--bg)', border: '1px solid var(--outline)' }}>
             <div>
               <p className="text-sm font-semibold" style={{ color: 'var(--ink)' }}>Trip home page</p>
               <p className="text-xs mt-1" style={{ color: 'var(--ink-muted)' }}>Change the title, text, buttons and cover caption at the top of the trip.</p>
@@ -150,13 +150,13 @@ export function ProfilePanel({ onEditHomeHero }: { onEditHomeHero?: () => void }
           </button>
         </div>
 
-        <div className="mt-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}>
+        <div className="mt-5 inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink-muted)', border: '1px solid var(--outline)' }}>
           <UserRound className="w-3.5 h-3.5" />
           {accountType}
         </div>
 
         {status && (
-          <div className="mt-5 rounded-2xl px-4 py-3 text-sm" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '2px solid var(--outline)' }}>
+          <div className="mt-5 rounded-2xl px-4 py-3 text-sm" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '1px solid var(--outline)' }}>
             {status}
           </div>
         )}

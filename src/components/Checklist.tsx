@@ -9,6 +9,8 @@ import { useAuth } from '../contexts/AuthContext';
 import type { Itinerary } from '../data';
 import { defaultChecklistFor, type ChecklistCategory, type ChecklistItem } from '../lib/checklistPacks';
 import { LocalGuide } from './LocalGuide';
+import { CityStage } from './city/CityStage';
+import type { ModelScene } from '../lib/cityScenes';
 import { PageHeader } from './ui/PageHeader';
 
 type Category = ChecklistCategory;
@@ -164,6 +166,10 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
 
   const categories: (Category | 'All')[] = ['All', 'Packing', 'Pre-trip', 'Daily'];
 
+  /** The keyboard is up: the model gives its room to the page. */
+  const [isTyping, setIsTyping] = useState(false);
+  const [isAdding, setIsAdding] = useState(false);
+
   const toggleItem = (id: string) => {
     hapticTap();
     setItems(items.map(item =>
@@ -229,43 +235,48 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
 
   const progress = Math.round((items.filter(i => i.completed).length / items.length) * 100) || 0;
 
+  /* A plot for each thing on the list: ticking it puts up its building. */
+  const plots = JSON.stringify(items.map(({ id, completed }) => ({ key: id, done: completed })));
+  const scene = useMemo((): ModelScene => ({ kind: 'checklist', plots: JSON.parse(plots) }), [plots]);
+  /** The thing whose plot was tapped. */
+  const [pickedItem, setPickedItem] = useState<string | null>(null);
+  const showItem = (id: string) => {
+    setActiveCategory('All');
+    setPickedItem(id);
+    window.setTimeout(() => document.getElementById(`item-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+  };
+
   return (
-    <div className="space-y-8">
-      <PageHeader title="Checklist" subtitle="What to sort out before you go, what to pack, and daily reminders." />
+    <div className="model-page">
+      <CityStage scene={scene} onPick={showItem} size="short" stays={editingItemId === null && !isTyping} />
+      <div className="model-body space-y-6">
+      <PageHeader title="Checklist" subtitle="Every thing you tick puts up a building." />
 
-      <LocalGuide itinerary={itinerary} />
-
-      {/* Progress Bar */}
-      <div className="editorial-card p-5 md:p-7 transition-colors duration-300">
-        <div className="flex justify-between items-center gap-2 mb-3">
-          <span className="font-bold text-base md:text-lg" style={{ color: 'var(--ink)' }}>
+      {/* How much is done */}
+      <div>
+        <div className="flex justify-between items-baseline gap-2 mb-2.5">
+          <span className="font-bold text-lg" style={{ color: 'var(--ink)', letterSpacing: '-0.02em' }}>
             {items.filter((i) => i.completed).length} of {items.length} done
           </span>
-          <span className="font-display text-2xl md:text-3xl leading-none tabular-nums" style={{ color: 'var(--accent)' }}>
-            {progress}%
-          </span>
+          <span className="text-lg font-bold tabular-nums" style={{ color: 'var(--accent)' }}>{progress}%</span>
         </div>
-        <div className="h-4 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--surface)', border: '2px solid var(--outline)' }}>
-          <div
-            className="h-full transition-all duration-500 ease-out"
-            style={{ width: `${progress}%`, backgroundColor: 'var(--accent)' }}
-          ></div>
+        <div className="h-2.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--fill)' }}>
+          <div className="h-full rounded-full transition-all duration-500 ease-out" style={{ width: `${progress}%`, backgroundColor: 'var(--accent)' }} />
         </div>
       </div>
 
       {/* Controls */}
-      <div className="bg-white dark:bg-slate-900 p-5 md:p-6 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 space-y-6 transition-colors duration-300">
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+      <div className="space-y-4">
+        <div className="space-y-5">
           {/* Filters */}
-          <div className="space-y-3">
-            <p className="text-sm font-bold" style={{ color: 'var(--ink)' }}>Show</p>
+          <div>
             <div className="grid grid-cols-4 gap-1.5 sm:flex sm:flex-wrap sm:gap-2">
               {categories.map(cat => (
                 <button
                   key={cat}
                   onClick={() => setActiveCategory(cat)}
                   aria-pressed={activeCategory === cat}
-                  className="filter-chip !px-1 sm:!px-4"
+                  className="filter-chip !px-1 sm:!px-4 lg:!px-3"
                 >
                   <CategoryIcon category={cat} className="hidden sm:block w-3.5 h-3.5 md:w-4 md:h-4" />
                   {cat}
@@ -275,12 +286,13 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
           </div>
 
           {/* Add Item */}
-          <div className="space-y-3 flex-1 min-w-0 lg:max-w-xl">
-             <label htmlFor="checklist-new-item" className="block text-sm font-bold" style={{ color: 'var(--ink)' }}>Add your own</label>
+          {isAdding && <div className="space-y-2 min-w-0" onFocus={() => setIsTyping(true)} onBlur={() => setIsTyping(false)}>
+             <label htmlFor="checklist-new-item" className="block text-[15px] font-semibold" style={{ color: 'var(--ink)' }}>What to add</label>
              <div className="flex flex-col sm:flex-row gap-2 min-w-0">
                <input
                  id="checklist-new-item"
                  type="text"
+                 autoFocus
                  value={newItemText}
                  onChange={(e) => setNewItemText(e.target.value)}
                  onKeyDown={(e) => e.key === 'Enter' && addItem()}
@@ -311,13 +323,18 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
                  </button>
                </div>
              </div>
-          </div>
+          </div>}
         </div>
 
-        <div className="flex justify-end pt-3 border-t" style={{ borderColor: 'var(--border)' }}>
+        <div className="flex items-center justify-between gap-3">
+           <button type="button" onClick={() => setIsAdding(!isAdding)} aria-expanded={isAdding} className="pill-btn pill-sm pill-ghost">
+             {isAdding ? <X className="w-4 h-4" aria-hidden="true" /> : <Plus className="w-4 h-4" aria-hidden="true" />}
+             {isAdding ? 'Done adding' : 'Add your own'}
+           </button>
            <button 
              onClick={resetProgress}
-             className="text-xs md:text-sm text-slate-400 dark:text-slate-500 hover:text-red-500 dark:hover:text-red-400 flex items-center gap-1 transition-colors px-2 py-1"
+             className="min-h-11 text-[15px] font-medium flex items-center gap-1.5 transition-colors hover:text-[var(--accent)]"
+             style={{ color: 'var(--ink-muted)' }}
            >
              <RefreshCw className="w-3.5 h-3.5" /> Untick everything
            </button>
@@ -332,7 +349,8 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
           hidden: { opacity: 0 },
           visible: { opacity: 1, transition: { staggerChildren: 0.05 } }
         }}
-        className="grid grid-cols-1 md:grid-cols-2 gap-4"
+        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-x-10 !mt-1"
+        style={{ borderTop: '1px solid var(--border)' }}
       >
         <AnimatePresence mode="popLayout">
           {filteredItems.map(item => (
@@ -346,10 +364,9 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
               initial="hidden"
               animate="visible"
               exit={{ opacity: 0, scale: 0.95 }}
-              className={clsx(
-                "editorial-card p-3.5 md:p-4 flex items-start gap-3 md:gap-4 cursor-pointer select-none"
-              )}
-              style={item.completed ? { backgroundColor: 'var(--accent-soft)' } : undefined}
+              id={`item-${item.id}`}
+              className="py-3 flex items-start gap-3.5 cursor-pointer select-none scroll-mt-[22rem]"
+              style={{ borderBottom: '1px solid var(--border)', color: pickedItem === item.id ? 'var(--accent)' : 'var(--ink)' }}
               onClick={() => {
                 if (editingItemId === item.id) return;
                 toggleItem(item.id);
@@ -402,8 +419,8 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
                 ) : (
                   <>
                     <p className={clsx(
-                      "font-semibold transition-all text-[15px] md:text-base leading-snug mb-1",
-                      item.completed ? "text-slate-400 dark:text-slate-500 line-through" : "text-slate-700 dark:text-slate-300"
+                      "font-semibold text-base leading-snug mb-0.5",
+                      item.completed && "text-slate-400 dark:text-slate-500 line-through"
                     )}>
                       {item.text}
                     </p>
@@ -423,7 +440,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
                       startEditItem(item);
                     }}
                     aria-label={`Edit ${item.text}`}
-                    className="w-9 h-9 flex items-center justify-center rounded-xl transition-colors text-slate-400 hover:text-rose-500"
+                    className="w-10 h-10 flex items-center justify-center rounded-xl transition-colors text-slate-400 hover:text-rose-500"
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>
@@ -431,7 +448,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
                 <button
                   onClick={(e) => { e.stopPropagation(); deleteItem(item.id); }}
                   aria-label={`Delete ${item.text}`}
-                  className="w-9 h-9 flex items-center justify-center rounded-xl transition-colors text-slate-400 hover:text-rose-500"
+                  className="w-10 h-10 flex items-center justify-center rounded-xl transition-colors text-slate-400 hover:text-rose-500"
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -446,6 +463,11 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
            <p className="text-slate-400 dark:text-slate-500">No items in this category.</p>
          </div>
       )}
+
+      <div className="pt-4">
+        <LocalGuide itinerary={itinerary} />
+      </div>
+      </div>
     </div>
   );
 };

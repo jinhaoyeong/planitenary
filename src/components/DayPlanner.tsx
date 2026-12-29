@@ -268,7 +268,7 @@ export function DayPlanner({ mode, firstDayNumber, defaultStart, firstCities, kn
   const label = 'text-xs font-bold uppercase tracking-wider';
   const muted = { color: 'var(--ink-muted)' };
   const stepper = 'w-9 h-9 rounded-full inline-flex items-center justify-center disabled:opacity-40';
-  const stepperStyle = { border: '2px solid var(--outline)', color: 'var(--ink)', backgroundColor: 'var(--bg-elevated)' };
+  const stepperStyle = { border: '1px solid var(--outline)', color: 'var(--ink)', backgroundColor: 'var(--bg-elevated)' };
 
   return (
     <form
@@ -379,7 +379,7 @@ export function DayPlanner({ mode, firstDayNumber, defaultStart, firstCities, kn
                 type="button"
                 onClick={() => addStop(place)}
                 className="inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold"
-                style={{ border: '2px solid var(--outline)', color: 'var(--ink)' }}
+                style={{ border: '1px solid var(--outline)', color: 'var(--ink)' }}
               >
                 {listedHere.has(place.toLowerCase()) ? <CornerDownLeft className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                 {listedHere.has(place.toLowerCase()) ? `Back to ${place}` : place}

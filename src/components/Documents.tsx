@@ -458,7 +458,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
       style={{ marginTop: isInline ? undefined : 0 }}
     >
       <div
-        className={clsx("editorial-card rounded-2xl space-y-4 border-2", isInline ? "p-3 sm:p-4" : "p-4 sm:p-6")}
+        className={clsx("editorial-card rounded-2xl space-y-4 border", isInline ? "p-3 sm:p-4" : "p-4 sm:p-6")}
         style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}
       >
         <div>
@@ -490,7 +490,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                 type="button"
                 onClick={() => setIsAddingNewCategory(false)}
                 className="px-4 py-2 rounded-xl text-sm font-semibold transition-colors"
-                style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
+                style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '1px solid var(--outline)' }}
               >
                 Cancel
               </button>
@@ -513,7 +513,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -10 }}
                     transition={{ duration: 0.15 }}
-                    className="absolute top-full left-0 right-0 mt-2 z-50 rounded-xl border-2 shadow-xl overflow-hidden"
+                    className="absolute top-full left-0 right-0 mt-2 z-50 rounded-xl border shadow-xl overflow-hidden"
                     style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--outline)' }}
                   >
                     <div className="py-2">
@@ -609,9 +609,9 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
             {(existingFiles.length > 0 || files.length > 0) && (
               <ul className="space-y-2">
                 {existingFiles.map((f, i) => (
-                  <li key={`exist-${i}`} className="flex items-center justify-between gap-2 p-2 rounded-lg text-sm border-2" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
+                  <li key={`exist-${i}`} className="flex items-center justify-between gap-2 p-2 rounded-lg text-sm border" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
                     <div className="flex items-center gap-2 overflow-hidden">
-                      <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}>Existing</span>
+                      <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md" style={{ backgroundColor: 'var(--bg)', color: 'var(--ink-muted)', border: '1px solid var(--outline)' }}>Existing</span>
                       <span className="truncate" style={{ color: 'var(--ink)' }}>{f.name}</span>
                     </div>
                     <button
@@ -630,7 +630,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                   </li>
                 ))}
                 {files.map((f, i) => (
-                  <li key={`new-${i}`} className="flex items-center justify-between gap-2 p-2 rounded-lg text-sm border-2" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
+                  <li key={`new-${i}`} className="flex items-center justify-between gap-2 p-2 rounded-lg text-sm border" style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}>
                     <div className="flex items-center gap-2 overflow-hidden">
                       <span className="shrink-0 text-[10px] px-1.5 py-0.5 rounded-md" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}>New</span>
                       <span className="truncate" style={{ color: 'var(--ink)' }}>{f.name}</span>
@@ -664,7 +664,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
               onClick={() => setEditingRow(null)}
               disabled={saving}
               className="pill-btn flex-1 sm:flex-none inline-flex items-center justify-center gap-2 disabled:opacity-50"
-              style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
+              style={{ backgroundColor: 'var(--bg)', color: 'var(--ink)', border: '1px solid var(--outline)' }}
             >
               Cancel
             </button>
@@ -678,7 +678,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
     return (
       <div className="max-w-2xl mx-auto px-1">
         <div
-          className="editorial-card p-6 md:p-8 rounded-2xl border-2"
+          className="editorial-card p-6 md:p-8 rounded-2xl border"
           style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}
         >
           <div className="flex items-start gap-3">
@@ -749,7 +749,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
         </div>
       ) : rows.length === 0 ? (
         <div
-          className="text-center py-16 px-4 rounded-2xl border-2"
+          className="text-center py-16 px-4 rounded-2xl border"
           style={{ borderColor: 'var(--outline)', color: 'var(--ink-muted)' }}
         >
           <FileText className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--accent)' }} />
@@ -796,7 +796,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                       {catRows.length} {catRows.length === 1 ? 'document' : 'documents'}
                     </span>
                   </span>
-                  <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={{ border: '2px solid var(--outline)', backgroundColor: 'var(--surface)' }}>
+                  <span className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0" style={{ border: '1px solid var(--outline)', backgroundColor: 'var(--surface)' }}>
                     {isExpanded ? (
                       <ChevronDown className="w-5 h-5" aria-hidden="true" />
                     ) : (
@@ -894,7 +894,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                 {hasMultiple && firstFile && firstFile.path && (
                                   <span
                                     className="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-full shadow-sm"
-                                    style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
+                                    style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '1px solid var(--outline)' }}
                                   >
                                     1/{parsedFiles.length}
                                   </span>
@@ -919,7 +919,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                       onClick={() => handleEditClick(row)}
                                       disabled={deletingId === row.id}
                                       className="p-2 rounded-xl transition-colors hover:opacity-80 disabled:opacity-40"
-                                      style={{ color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}
+                                      style={{ color: 'var(--ink-muted)', border: '1px solid var(--outline)' }}
                                       aria-label="Edit document"
                                     >
                                       <Edit2 className="w-4 h-4" />
@@ -929,7 +929,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                       onClick={() => void handleDelete(row)}
                                       disabled={deletingId === row.id}
                                       className="p-2 rounded-xl transition-colors hover:opacity-80 disabled:opacity-40"
-                                      style={{ color: 'var(--ink-muted)', border: '2px solid var(--outline)' }}
+                                      style={{ color: 'var(--ink-muted)', border: '1px solid var(--outline)' }}
                                       aria-label="Delete document"
                                     >
                                       {deletingId === row.id ? (

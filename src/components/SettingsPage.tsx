@@ -37,7 +37,7 @@ function RowIcon({ children }: { children: ReactNode }) {
   return (
     <span
       className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink)', border: '2px solid var(--outline)' }}
+      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--ink)', border: '1px solid var(--outline)' }}
       aria-hidden
     >
       {children}
@@ -83,7 +83,7 @@ function SwitchRow({ icon, label, detail, checked, onChange }: { icon: ReactNode
       <RowText label={label} detail={detail} />
       <span
         className="relative w-[3.25rem] h-8 rounded-full transition-colors shrink-0"
-        style={{ backgroundColor: checked ? 'var(--accent)' : 'var(--surface)', border: '2px solid var(--outline)' }}
+        style={{ backgroundColor: checked ? 'var(--accent)' : 'var(--surface)', border: '1px solid var(--outline)' }}
         aria-hidden
       >
         <span
@@ -218,7 +218,7 @@ export function SettingsPage({ tripName, theme, onToggleTheme, showPets, onToggl
           <div className="flex items-center gap-3 px-4 py-3.5">
             <RowIcon>{theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}</RowIcon>
             <RowText label="Theme" />
-            <div className="inline-flex p-1 gap-1 rounded-xl shrink-0" style={{ backgroundColor: 'var(--surface)', border: '2px solid var(--outline)' }} role="radiogroup" aria-label="Theme">
+            <div className="inline-flex p-1 gap-1 rounded-xl shrink-0" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--outline)' }} role="radiogroup" aria-label="Theme">
               {(['light', 'dark'] as const).map((option) => (
                 <button
                   key={option}

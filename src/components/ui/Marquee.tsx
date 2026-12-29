@@ -27,10 +27,9 @@ export const Marquee = ({ items, separator, onItemChange }: Props) => {
   if (!items || items.length === 0) return null;
 
   return (
-    // A black band across the page at a slight angle, with the trip's words drifting by.
-    <div className="relative w-full overflow-hidden py-4 md:py-6">
+    <div className="relative w-full overflow-hidden mt-7 md:mt-10">
       <div
-        className="ribbon relative overflow-hidden -mx-3 py-2.5 md:py-3 -rotate-1"
+        className="ribbon relative overflow-hidden py-2.5 md:py-3"
       >
         <motion.div
           className="will-change-transform"
@@ -40,17 +39,17 @@ export const Marquee = ({ items, separator, onItemChange }: Props) => {
             {tripled.map((item, idx) => (
               <span
                 key={idx}
-                className="inline-flex items-center gap-5 px-2.5 font-display text-sm sm:text-base md:text-lg"
+                className="inline-flex items-center gap-5 px-2.5 text-[15px] md:text-base font-medium"
               >
                 <span
                   contentEditable={Boolean(onItemChange)}
                   suppressContentEditableWarning
-                  className={onItemChange ? 'cursor-text rounded px-1 outline-none focus:bg-white/10' : undefined}
+                  className={onItemChange ? 'cursor-text rounded px-1 outline-none focus:bg-[var(--fill)]' : undefined}
                   onBlur={onItemChange ? (event) => onItemChange(idx % items.length, event.currentTarget.textContent || '') : undefined}
                   title={onItemChange ? 'Click to edit' : undefined}
                 >{item}</span>
                 {separator
-                  ? <span aria-hidden="true" style={{ color: 'var(--ribbon-dot)' }}>{separator}</span>
+                  ? <span aria-hidden="true" style={{ color: 'var(--accent)' }}>{separator}</span>
                   : <span aria-hidden="true" className="ribbon-dot" />}
               </span>
             ))}

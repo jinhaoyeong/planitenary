@@ -209,7 +209,7 @@ export function CoverMenu({ tripId, hasOwnCover, resetLabel, onChange }: {
                 exit={{ opacity: 0, y: 40 }}
                 transition={{ type: 'spring', stiffness: 380, damping: 34 }}
                 className="w-full sm:max-w-lg p-5 sm:p-6 relative z-10 rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[85vh] flex flex-col"
-                style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '2px solid var(--outline)', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
+                style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '1px solid var(--outline)', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
               >
                 <button onClick={() => setPicking(false)} aria-label="Close" className="absolute top-4 right-4 p-2" style={{ color: 'var(--ink-muted)' }}>
                   <X className="w-5 h-5" />

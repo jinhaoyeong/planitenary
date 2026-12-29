@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, Calendar, Edit2, Save, Plus, X, Wallet, Receipt } from 'lucide-react';
+import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, Edit2, Save, Plus, X, Wallet, Receipt } from 'lucide-react';
 import type { Itinerary } from '../data';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
@@ -12,6 +12,8 @@ import { LEGACY_BUDGET_CURRENCY, describeTripPlaces, listPlaces, tripCurrencies,
 import { TripPlacesDialog } from './TripPlacesDialog';
 import { walletFor, type WalletCopy } from '../edition';
 import { useAuth } from '../contexts/AuthContext';
+import { CityStage } from './city/CityStage';
+import type { ModelScene } from '../lib/cityScenes';
 import { PageHeader } from './ui/PageHeader';
 import { CurrencySelector, CompactCurrencySelector } from './CurrencySelector';
 import { useDayCountries } from '../hooks/useDayCountries';
@@ -183,8 +185,11 @@ const BudgetCard = ({
   min,
   max,
   parseCost,
-  costPrefix
+  costPrefix,
+  isPicked
 }: BudgetCardProps & {
+  /** Its tower is up close on the model. */
+  isPicked: boolean;
   isEditing: boolean;
   onUpdateRange: (type: 'min' | 'max', value: string) => void;
   onAddItem: (category: BudgetCategoryKey) => void;
@@ -235,22 +240,20 @@ const BudgetCard = ({
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 p-4 md:p-6 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800 hover:shadow-lg hover:-translate-y-1 transition-all relative overflow-hidden group h-full flex flex-col">
-      <div className="flex justify-between items-start mb-4">
-        <div
-          className="w-11 h-11 md:w-12 md:h-12 rounded-xl flex items-center justify-center shrink-0"
-          style={{ backgroundColor: 'var(--accent-soft)', border: '2px solid var(--outline)', color: 'var(--ink)' }}
-        >
-          <Icon className="w-5 h-5 md:w-6 md:h-6" />
-        </div>
-        {percentage && (
-          <span className="text-[13px] font-bold shrink-0 pt-1" style={{ color: 'var(--ink-muted)' }}>
-            {percentage}% of the total
-          </span>
+    <div
+      id={`budget-${categoryKey}`}
+      className="editorial-card p-4 md:p-5 h-full flex flex-col scroll-mt-24"
+      style={isPicked ? { borderColor: 'var(--accent)', boxShadow: 'inset 0 0 0 1px var(--accent)' } : undefined}
+    >
+      <div className="flex items-center gap-3 mb-2">
+        <span className="w-10 h-10 rounded-xl grid place-items-center shrink-0" style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent-deep)' }}>
+          <Icon className="w-5 h-5" />
+        </span>
+        <h3 className="flex-1 min-w-0 text-lg font-bold leading-tight" style={{ color: 'var(--ink)', letterSpacing: '-0.02em' }}>{title}</h3>
+        {!!percentage && (
+          <span className="text-sm font-semibold shrink-0" style={{ color: 'var(--ink-muted)' }}>{percentage}%</span>
         )}
       </div>
-
-      <h3 className="text-base md:text-lg font-bold text-slate-800 dark:text-white mb-1 group-hover:text-slate-900 dark:group-hover:text-slate-100 transition-colors leading-tight">{title}</h3>
 
       {isEditing ? (
         <div className="grid grid-cols-2 gap-2 mb-2 w-full">
@@ -277,13 +280,12 @@ const BudgetCard = ({
           />
         </div>
       ) : (
-        <div className="font-display text-lg md:text-xl mb-2 leading-tight break-words tabular-nums" style={{ color: 'var(--ink)' }}>{range}</div>
+        <div className="text-xl font-bold mb-1.5 leading-tight break-words tabular-nums" style={{ color: 'var(--ink)' }}>{range}</div>
       )}
       
-      <p className="text-sm text-slate-500 dark:text-slate-400 mb-4 min-h-[40px]">{description}</p>
+      <p className="text-[15px] leading-normal mb-3.5" style={{ color: 'var(--ink-muted)' }}>{description}</p>
 
-      <div className="mt-auto pt-4 border-t border-slate-50 dark:border-slate-800 space-y-2">
-        <h4 className="text-sm font-bold mb-2" style={{ color: 'var(--ink)' }}>What’s in it</h4>
+      <div className="mt-auto pt-3.5 space-y-2" style={{ borderTop: '1px solid var(--border)' }}>
 
         {details && details.map((detail, idx) => (
           isEditing && detail.id ? (
@@ -308,7 +310,7 @@ const BudgetCard = ({
               </div>
             </div>
           ) : (
-            <div key={idx} className="flex justify-between gap-2 text-sm">
+            <div key={idx} className="flex justify-between gap-3 text-[15px]">
               <span className="text-slate-600 dark:text-slate-300 break-words">{detail.label}</span>
               <span className="font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap shrink-0">{getDisplayItemCost(detail)}</span>
             </div>
@@ -325,15 +327,6 @@ const BudgetCard = ({
         )}
       </div>
       
-      {/* Progress Bar Visual */}
-      {!isEditing && percentage && (
-        <div className="w-full h-3 rounded-full mt-4 overflow-hidden" style={{ border: '2px solid var(--outline)' }}>
-          <div 
-            className="h-full"
-            style={{ width: `${percentage}%`, backgroundColor: 'var(--accent)' }}
-          ></div>
-        </div>
-      )}
     </div>
   );
 };
@@ -775,8 +768,28 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
   const totalMin = flightsRange.min + accommodationRange.min + transportationRange.min + foodRange.min + activitiesRange.min + miscRange.min;
   const totalMax = flightsRange.max + accommodationRange.max + transportationRange.max + foodRange.max + activitiesRange.max + miscRange.max;
 
+  /* The estimate as towers: solid up to the low figure, see-through up to the high one. */
+  const [pickedPart, setPickedPart] = React.useState<BudgetCategoryKey | null>(null);
+  const towers = JSON.stringify([
+    { key: 'flights', label: 'Flights', ...flightsRange },
+    { key: 'accommodation', label: 'Stay', ...accommodationRange },
+    { key: 'transportation', label: 'Getting around', ...transportationRange },
+    { key: 'food', label: 'Food', ...foodRange },
+    { key: 'activities', label: 'Activities', ...activitiesRange },
+    { key: 'misc', label: 'Shopping', ...miscRange },
+  ]);
+  const scene = React.useMemo((): ModelScene => ({ kind: 'budget', towers: JSON.parse(towers), focus: pickedPart }), [towers, pickedPart]);
+  const pickPart = (key: string) => {
+    setPickedPart((current) => (current === key ? null : key as BudgetCategoryKey));
+    document.getElementById(`budget-${key}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  /** How much of the most it could cost goes on one part. */
+  const shareOf = (range: BudgetRange) => (totalMax > 0 ? Math.round((range.max / totalMax) * 100) : 0);
+
   return (
-    <div className="space-y-6 md:space-y-8 pb-20">
+    <div className={activeView === 'budget' ? 'model-page' : undefined}>
+      {activeView === 'budget' && <CityStage scene={scene} onPick={pickPart} />}
+      <div className={clsx('space-y-6', activeView === 'budget' && 'model-body')}>
 
       {/* Header Section */}
       <div>
@@ -804,7 +817,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
           </div>
 
           {/* Segmented Control for Views */}
-          <div className="mb-4 flex w-full sm:w-auto sm:inline-flex p-1 gap-1 rounded-2xl" style={{ backgroundColor: 'var(--surface)', border: '2px solid var(--outline)' }}>
+          <div className="mb-4 flex w-full sm:w-auto sm:inline-flex p-1 gap-1 rounded-2xl" style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--outline)' }}>
             {([
               { view: 'budget', label: 'The estimate', icon: Wallet },
               { view: 'expenses', label: 'What we spent', icon: Receipt },
@@ -834,46 +847,29 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             <div className="hidden sm:block max-w-full overflow-x-auto">
               <CurrencySelector money={money} />
             </div>
-            {/* Edit Button */}
-            {activeView === 'budget' && (
-              <button
-                onClick={() => setIsEditing(!isEditing)}
-                className={clsx('pill-btn pill-sm', isEditing ? 'pill-primary' : 'pill-ghost')}
-              >
-                {isEditing ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
-                {isEditing ? 'Done' : 'Edit'}
-              </button>
-            )}
           </div>
         </div>
       </div>
 
-      {/* Total Budget Banner */}
+      {/* The total */}
       {activeView === 'budget' && (
-        <div className="editorial-card p-6 md:p-12 text-center relative overflow-hidden">
-          <div className="relative z-10">
-            <div className="eyebrow justify-center mb-4">{wallet?.totalEyebrow ?? 'Total estimate'}</div>
-            <div
-              className="font-display text-[2rem] sm:text-5xl md:text-7xl leading-tight break-words tabular-nums"
-              style={{ color: 'var(--ink)' }}
-            >
-              {currencySymbol}{Math.round(toDisplay(totalMin)).toLocaleString()}
-              <span className="font-display-italic mx-2 md:mx-4" style={{ color: 'var(--accent)' }}>—</span>
-              {currencySymbol}{Math.round(toDisplay(totalMax)).toLocaleString()}
-            </div>
-            <div className="text-base md:text-lg mt-6 mb-8" style={{ color: 'var(--ink-muted)' }}>
-              {wallet?.rangeNote ?? `For ${itinerary.days.length} ${itinerary.days.length === 1 ? 'day' : 'days'}. It updates as you add plans with costs.`}
-            </div>
-
-            <div className="flex flex-wrap justify-center gap-2.5 text-sm font-bold">
-              <span className="px-3 py-1 rounded-lg inline-flex items-center gap-2" style={{ border: '2px solid var(--outline)' }}>
-                <Calendar className="w-4 h-4" aria-hidden="true" /> {itinerary.days.length} {itinerary.days.length === 1 ? 'day' : 'days'}
-              </span>
-              <span className="px-3 py-1 rounded-lg inline-flex items-center gap-2" style={{ border: '2px solid var(--outline)' }}>
-                <CreditCard className="w-4 h-4" aria-hidden="true" /> Mid-range
-              </span>
-            </div>
+        <div className="py-5" style={{ borderBlock: '1px solid var(--border)' }}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="text-[15px] font-semibold" style={{ color: 'var(--ink-muted)' }}>{wallet?.totalEyebrow ?? 'Total estimate'}</div>
+            <button onClick={() => setIsEditing(!isEditing)} className={clsx('pill-btn pill-sm shrink-0', isEditing ? 'pill-primary' : 'pill-ghost')}>
+              {isEditing ? <Save className="w-4 h-4" /> : <Edit2 className="w-4 h-4" />}
+              {isEditing ? 'Done' : 'Edit figures'}
+            </button>
           </div>
+          <div className="mt-1 font-display text-[2.1rem] md:text-[2.6rem] leading-tight tabular-nums" style={{ color: 'var(--ink)' }}>
+            {currencySymbol}{Math.round(toDisplay(totalMin)).toLocaleString()} to {currencySymbol}{Math.round(toDisplay(totalMax)).toLocaleString()}
+          </div>
+          <p className="text-[15px] mt-1.5" style={{ color: 'var(--ink-muted)' }}>
+            {wallet?.rangeNote ?? `For ${itinerary.days.length} ${itinerary.days.length === 1 ? 'day' : 'days'}. It updates as you add plans with costs.`}
+          </p>
+          <p className="text-[15px] mt-1.5" style={{ color: 'var(--ink-muted)' }}>
+            On the model, the solid part of a tower is the low figure and the see-through part is the high one.
+          </p>
         </div>
       )}
 
@@ -884,7 +880,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             <div className="flex items-center gap-3">
               <div
                 className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
-                style={{ backgroundColor: 'var(--accent-soft)', border: '2px solid var(--outline)', color: 'var(--ink)' }}
+                style={{ backgroundColor: 'var(--accent-soft)', border: '1px solid var(--outline)', color: 'var(--ink)' }}
               >
                 <Wallet className="w-5 h-5" />
               </div>
@@ -903,7 +899,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
 
           {/* Settlement Summary */}
           <div className="grid grid-cols-1 gap-3 mb-4">
-            <div className="p-4 rounded-2xl border-2 text-center" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--outline)' }}>
+            <div className="p-4 rounded-2xl border text-center" style={{ backgroundColor: 'var(--bg-elevated)', borderColor: 'var(--outline)' }}>
               <div className="text-sm font-semibold mb-1" style={{ color: 'var(--ink-muted)' }}>Total so far</div>
               <div className="font-display text-2xl tabular-nums" style={{ color: 'var(--ink)' }}>
                 {currencySymbol} {money.amount(getExpensesTotal(), display, 2)}
@@ -958,7 +954,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             hidden: { opacity: 0 },
             visible: { opacity: 1, transition: { staggerChildren: 0.1 } }
           }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-6 mt-8"
+          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4"
         >
         <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
           <BudgetCard
@@ -967,7 +963,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             description={wallet?.descriptions.flights ?? 'Add your own transport estimate and adjust it as your plans become clearer.'}
             icon={Plane}
             color="text-slate-900"
-            percentage={35}
+            percentage={shareOf(flightsRange)}
+            isPicked={pickedPart === 'flights'}
             details={getCategoryItems('flights')}
             isEditing={isEditing}
             onUpdateRange={(t, v) => updateRange('flights', t, v)}
@@ -991,7 +988,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             description={wallet?.descriptions.accommodation ?? 'Add lodging estimates for hotels, rentals, or any other stay.'}
             icon={Hotel}
             color="text-slate-900"
-            percentage={25}
+            percentage={shareOf(accommodationRange)}
+            isPicked={pickedPart === 'accommodation'}
             details={getCategoryItems('accommodation')}
             isEditing={isEditing}
             onUpdateRange={(t, v) => updateRange('accommodation', t, v)}
@@ -1015,7 +1013,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             description={wallet?.descriptions.transportation ?? 'Add transfers, local transit, rides, or other transport costs.'}
             icon={Train}
             color="text-slate-900"
-            percentage={15}
+            percentage={shareOf(transportationRange)}
+            isPicked={pickedPart === 'transportation'}
             details={getCategoryItems('transportation')}
             isEditing={isEditing}
             onUpdateRange={(t, v) => updateRange('transportation', t, v)}
@@ -1039,7 +1038,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             description="Daily meals including street food, casual dining, and a few nice dinners."
             icon={Utensils}
             color="text-slate-900"
-            percentage={18}
+            percentage={shareOf(foodRange)}
+            isPicked={pickedPart === 'food'}
             details={getCategoryItems('food')}
             isEditing={isEditing}
             onUpdateRange={(t, v) => updateRange('food', t, v)}
@@ -1063,7 +1063,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             description="Entrance fees to parks, museums, and cultural experiences."
             icon={Ticket}
             color="text-slate-900"
-            percentage={7}
+            percentage={shareOf(activitiesRange)}
+            isPicked={pickedPart === 'activities'}
             details={getCategoryItems('activities')}
             isEditing={isEditing}
             onUpdateRange={(t, v) => updateRange('activities', t, v)}
@@ -1087,7 +1088,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             description="Souvenirs, snacks, SIM cards, and unexpected expenses."
             icon={CreditCard}
             color="text-slate-900"
-            percentage={5}
+            percentage={shareOf(miscRange)}
+            isPicked={pickedPart === 'misc'}
             details={getCategoryItems('misc')}
             isEditing={isEditing}
             onUpdateRange={(t, v) => updateRange('misc', t, v)}
@@ -1105,6 +1107,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
         </motion.div>
       </motion.div>
       )}
+
+      </div>
 
       <TripPlacesDialog
         open={showPlaces}
