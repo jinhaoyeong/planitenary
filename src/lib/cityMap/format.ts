@@ -1,0 +1,222 @@
+/**
+ * A piece of the real map, as the 3D model needs it: the lie of the land, the
+ * water, the roads and the buildings, from OpenStreetMap. Well-known cities
+ * come with the app, ready made (see scripts/bake-cities.ts); any other place
+ * is read from the map the first time it is shown (see readMap.ts).
+ *
+ * Positions run from 0 to EXTENT over the square, west to east and north to
+ * south, as x, y, x, y…
+ */
+export const EXTENT = 8192;
+/** Corners of the height grid along each side. */
+export const GROUND = 129;
+
+export type Line = number[];
+
+/** Which square of the world. */
+export interface MapFrame {
+  lat: number;
+  lng: number;
+  /** Metres from the middle to each side. */
+  half: number;
+}
+
+/** 0 motorway, 1 main road, 2 through road, 3 street. */
+export type RoadKind = 0 | 1 | 2 | 3;
+
+export interface MapRoad { kind: RoadKind; bridge: boolean; line: Line }
+
+export interface MapBuilding {
+  /** Metres. */
+  height: number;
+  /** Its outline, then any courtyards. */
+  rings: Line[];
+  /** Not drawn on the map yet: stands for the houses of a built-up area. */
+  isGuess: boolean;
+}
+
+/** What a named place on the map is; its number is what gets saved, so new ones go last. */
+export const SIGHTS = ['sight', 'museum', 'castle', 'church', 'mosque', 'temple', 'park', 'market', 'station', 'theatre', 'stadium', 'zoo', 'viewpoint'] as const;
+export interface MapSight { kind: (typeof SIGHTS)[number]; name: string; x: number; y: number }
+
+export interface CityMap extends MapFrame {
+  /** Metres above the sea, row by row from the north-west. */
+  ground: number[];
+  water: Line[][];
+  green: Line[][];
+  roads: MapRoad[];
+  rails: Line[];
+  cables: Line[];
+  /** Ferry routes and the middles of rivers. */
+  boats: Line[];
+  buildings: MapBuilding[];
+  /** Places to see that the map names, best first; only read for cities the app has no list for. */
+  sights: MapSight[];
+}
+
+/* ---------- Where things are ---------- */
+
+const EARTH = 40075016.686;
+/** Web Mercator, 0 to 1 over the world. */
+const mercator = (lat: number, lng: number): [number, number] => [
+  (lng + 180) / 360,
+  (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2,
+];
+
+/** The square as a piece of the world map: its north-west corner and its width. */
+export const squareOf = ({ lat, lng, half }: MapFrame) => {
+  const [x, y] = mercator(lat, lng);
+  const width = (half * 2) / (EARTH * Math.cos((lat * Math.PI) / 180));
+  return { x: x - width / 2, y: y - width / 2, width };
+};
+
+/** The real place at a spot on the square. */
+export const realPlace = (frame: MapFrame, x: number, y: number): [number, number] => {
+  const square = squareOf(frame);
+  const [east, south] = [square.x + (x / EXTENT) * square.width, square.y + (y / EXTENT) * square.width];
+  return [(Math.atan(Math.sinh(Math.PI * (1 - 2 * south))) * 180) / Math.PI, east * 360 - 180];
+};
+/** A real place on the square, 0 to EXTENT; outside that when it is further away. */
+export const placeOn = (frame: MapFrame) => {
+  const square = squareOf(frame);
+  return ([lat, lng]: [number, number]): [number, number] => {
+    const [x, y] = mercator(lat, lng);
+    return [((x - square.x) / square.width) * EXTENT, ((y - square.y) / square.width) * EXTENT];
+  };
+};
+
+/** Metres between two real places. */
+export const metresBetween = ([aLat, aLng]: [number, number], [bLat, bLng]: [number, number]) => {
+  const rad = Math.PI / 180;
+  const half = Math.sin(((bLat - aLat) * rad) / 2) ** 2 + Math.cos(aLat * rad) * Math.cos(bLat * rad) * Math.sin(((bLng - aLng) * rad) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.min(1, Math.sqrt(half)));
+};
+
+/* ---------- Saved small ---------- *
+ * Whole numbers, each as the step from the one before, in as few bytes as it
+ * takes: a city is about as big as a photo.
+ * ------------------------------------------------------------------ */
+const VERSION = 1;
+
+class Writer {
+  private bytes: number[] = [];
+  count(value: number) {
+    let rest = Math.round(value);
+    while (rest > 127) {
+      this.bytes.push((rest % 128) + 128);
+      rest = Math.floor(rest / 128);
+    }
+    this.bytes.push(rest);
+    return this;
+  }
+  signed(value: number) {
+    const whole = Math.round(value);
+    return this.count(whole < 0 ? -whole * 2 - 1 : whole * 2);
+  }
+  line(line: Line) {
+    this.count(line.length / 2);
+    let [x, y] = [0, 0];
+    for (let i = 0; i < line.length; i += 2) {
+      const [nextX, nextY] = [Math.round(line[i]), Math.round(line[i + 1])];
+      this.signed(nextX - x).signed(nextY - y);
+      [x, y] = [nextX, nextY];
+    }
+    return this;
+  }
+  lines(lines: Line[]) {
+    this.count(lines.length);
+    lines.forEach((line) => this.line(line));
+    return this;
+  }
+  text(text: string) {
+    const letters = new TextEncoder().encode(text);
+    this.count(letters.length);
+    letters.forEach((byte) => this.bytes.push(byte));
+    return this;
+  }
+  done = () => Uint8Array.from(this.bytes);
+}
+
+class Reader {
+  private at = 0;
+  private readonly bytes: Uint8Array;
+  constructor(bytes: Uint8Array) { this.bytes = bytes; }
+  count = (): number => {
+    let value = 0;
+    let scale = 1;
+    let byte: number;
+    do {
+      if (this.at >= this.bytes.length) throw new Error('The city map ends too soon.');
+      byte = this.bytes[this.at];
+      this.at += 1;
+      value += (byte & 127) * scale;
+      scale *= 128;
+    } while (byte > 127);
+    return value;
+  };
+  signed = (): number => {
+    const value = this.count();
+    return value % 2 ? -(value + 1) / 2 : value / 2;
+  };
+  line = (): Line => {
+    const points = this.count();
+    const line: Line = new Array(points * 2);
+    let [x, y] = [0, 0];
+    for (let i = 0; i < points; i += 1) {
+      x += this.signed();
+      y += this.signed();
+      line[i * 2] = x;
+      line[i * 2 + 1] = y;
+    }
+    return line;
+  };
+  text = (): string => {
+    const length = this.count();
+    this.at += length;
+    return new TextDecoder().decode(this.bytes.subarray(this.at - length, this.at));
+  };
+  list = <T>(read: () => T): T[] => Array.from({ length: this.count() }, read);
+}
+
+export const packCityMap = (map: CityMap): Uint8Array => {
+  const out = new Writer().count(VERSION).signed(map.lat * 1e6).signed(map.lng * 1e6).count(map.half);
+  let before = 0;
+  map.ground.forEach((height) => {
+    const whole = Math.round(height);
+    out.signed(whole - before);
+    before = whole;
+  });
+  for (const shapes of [map.water, map.green]) {
+    out.count(shapes.length);
+    shapes.forEach((rings) => out.lines(rings));
+  }
+  out.count(map.roads.length);
+  map.roads.forEach(({ kind, bridge, line }) => out.count(kind * 2 + Number(bridge)).line(line));
+  out.lines(map.rails).lines(map.cables).lines(map.boats);
+  out.count(map.buildings.length);
+  map.buildings.forEach(({ height, isGuess, rings }) => out.count(Math.round(height) * 2 + Number(isGuess)).lines(rings));
+  out.count(map.sights.length);
+  map.sights.forEach(({ kind, name, x, y }) => out.count(SIGHTS.indexOf(kind)).text(name).count(Math.max(0, x)).count(Math.max(0, y)));
+  return out.done();
+};
+
+export const unpackCityMap = (bytes: Uint8Array): CityMap => {
+  const from = new Reader(bytes);
+  if (from.count() !== VERSION) throw new Error('This city map is from another version.');
+  const [lat, lng, half] = [from.signed() / 1e6, from.signed() / 1e6, from.count()];
+  let height = 0;
+  const ground = Array.from({ length: GROUND * GROUND }, () => (height += from.signed()));
+  const shapes = () => from.list(() => from.list(from.line));
+  const [water, green] = [shapes(), shapes()];
+  const roads = from.list((): MapRoad => {
+    const code = from.count();
+    return { kind: Math.floor(code / 2) as RoadKind, bridge: code % 2 === 1, line: from.line() };
+  });
+  const [rails, cables, boats] = [from.list(from.line), from.list(from.line), from.list(from.line)];
+  const buildings = from.list((): MapBuilding => {
+    const code = from.count();
+    return { height: Math.floor(code / 2), isGuess: code % 2 === 1, rings: from.list(from.line) };
+  });
+  const sights = from.list((): MapSight => ({ kind: SIGHTS[from.count()], name: from.text(), x: from.count(), y: from.count() }));
+  return { lat, lng, half, ground, water, green, roads, rails, cables, boats, buildings, sights };
+};

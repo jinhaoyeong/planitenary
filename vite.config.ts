@@ -44,6 +44,16 @@ export default defineConfig({
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [
           {
+            // The cities' models, once looked at, open without signal too.
+            urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/cities/'),
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'city-models',
+              expiration: { maxEntries: 30 },
+              cacheableResponse: { statuses: [200] }
+            }
+          },
+          {
             // Shared photos, documents and screenshots never change once
             // saved, so keep each one for opening without signal.
             urlPattern: ({ url, sameOrigin }) => sameOrigin && url.pathname.startsWith('/api/files/'),

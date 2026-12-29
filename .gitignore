@@ -26,3 +26,6 @@ deps/
 *.njsproj
 *.sln
 *.sw?
+
+# What the city maps were made from (npm run bake-cities)
+.bake/

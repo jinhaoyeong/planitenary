@@ -12,7 +12,8 @@ import { useDayCountries } from '../hooks/useDayCountries';
 import { PageHeader } from './ui/PageHeader';
 import { dayPlaces } from '../lib/dayRoute';
 import { cityCenters, knownCoordinates } from '../lib/placeCoordinates';
-import { modelCities, stopKey, wholeCityScene } from '../lib/cityScenes';
+import { daysWithPlace, stopKey, wholeCityScene, type ModelCity, type NewPlace } from '../lib/cityScenes';
+import { useModelCities } from '../hooks/useModelCities';
 import { CityStage, CitySwitch } from './city/CityStage';
 
 // A pin in the app's own colours rather than Leaflet's stock blue one; drawn
@@ -32,6 +33,10 @@ interface MapsProps {
   onItineraryChange?: (itinerary: Itinerary) => void;
   /** Opens a stop's day, at the stop. */
   onOpenStop?: (key: string) => void;
+  /** What to show while the trip has no days yet. */
+  blankCities?: ModelCity[];
+  /** Keeps a sight picked before there are days. */
+  onWish?: (place: NewPlace, day: number | null, city: string) => void;
 }
 
 interface LocationItem {
@@ -78,7 +83,7 @@ const MapUpdater = ({ center }: { center: [number, number] }) => {
   return null;
 };
 
-export const Maps = ({ itinerary, onItineraryChange, onOpenStop }: MapsProps) => {
+export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, onWish }: MapsProps) => {
   const { options: dayCountries, countryOf } = useDayCountries(itinerary);
   /** The cities as a model, or the streets as they are. */
   const [view, setView] = useState<'model' | 'streets'>('model');
@@ -311,24 +316,25 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop }: MapsProps) =>
     setEditingLocation(null);
   };
 
-  // Helper to get coordinates
-  const getCoordinates = (city: string, activity: Activity): [number, number] => {
-    // 1. Use explicit coordinates if available
-    if (activity.coordinates) return activity.coordinates;
-
-    // 2. Well-known places
-    const known = knownCoordinates(activity.name);
-    if (known) return known;
-
-    // 3. Fallback to city center with offset
-    const center = cityCenters[city] || [35.8617, 104.1954];
-    // Deterministic offset based on name string length to keep markers stable but separated
-    const offset = (activity.name.length % 10) * 0.002;
-    return [center[0] + offset, center[1] + offset];
-  };
+  const ownCities = useModelCities(itinerary);
+  const coordsOf = useMemo(() => new Map(ownCities.flatMap(({ stops }) => stops.flatMap(({ key, coords }) => (coords ? [[key, coords] as const] : [])))), [ownCities]);
 
   // Extract all locations from the itinerary
   const allLocations = useMemo(() => {
+    // Helper to get coordinates
+    const getCoordinates = (city: string, activity: Activity, key: string): [number, number] => {
+      // Where the model has it: the measured place, or the one that was saved.
+      const stop = coordsOf.get(key);
+      if (stop) return stop;
+      const known = activity.coordinates ?? knownCoordinates(activity.name);
+      if (known) return known;
+
+      // Fallback to city center with offset
+      const center = cityCenters[city] || [35.8617, 104.1954];
+      // Deterministic offset based on name string length to keep markers stable but separated
+      const offset = (activity.name.length % 10) * 0.002;
+      return [center[0] + offset, center[1] + offset];
+    };
     const locations: LocationItem[] = [];
     itinerary.days.forEach((day, dayIndex) => {
       // A day trip's stops are filed under the place they're in: Nara, not Osaka.
@@ -341,7 +347,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop }: MapsProps) =>
              day: day.day,
              city,
              date: day.date,
-             coords: getCoordinates(city, activity),
+             coords: getCoordinates(city, activity, stopKey(day.day, activityIndex)),
              dayIndex,
              activityIndex
            });
@@ -349,7 +355,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop }: MapsProps) =>
       });
     });
     return locations;
-  }, [itinerary]);
+  }, [itinerary, coordsOf]);
 
   // Extract unique cities
   const cities = ['All Cities', ...Array.from(new Set(allLocations.map(l => l.city)))];
@@ -357,9 +363,9 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop }: MapsProps) =>
   // Extract unique types present in the itinerary
   const availableTypes = Array.from(new Set(allLocations.map(l => l.activity.type)));
   
-  const plannedCities = useMemo(() => modelCities(itinerary.days), [itinerary.days]);
+  const plannedCities = blankCities ?? ownCities;
   const modelCity = plannedCities.find((city) => city.name === modelCityName) ?? plannedCities[0];
-  const scene = useMemo(() => (modelCity ? wholeCityScene(modelCity, pickedStop) : null), [modelCity, pickedStop]);
+  const scene = useMemo(() => (modelCity ? wholeCityScene(modelCity, pickedStop, 6) : null), [modelCity, pickedStop]);
   const showsModel = view === 'model' && scene !== null;
   const modelStops = useMemo(() => new Set(modelCity?.stops.map((stop) => stop.key)), [modelCity]);
 
@@ -370,6 +376,14 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop }: MapsProps) =>
     const typeMatch = selectedType === 'All Locations' || activityTypeLabels[item.activity.type] === selectedType;
     return cityMatch && typeMatch;
   });
+  const adding = blankCities && onWish
+    ? { days: [], add: onWish }
+    : onItineraryChange && modelCity
+      ? {
+        days: itinerary.days.filter((day) => modelStops.size === 0 || day.city.trim().toLowerCase() === modelCity.name.toLowerCase()).map((day) => ({ day: day.day, label: `Day ${day.day}` })),
+        add: (place: NewPlace, day: number | null) => { if (day !== null) onItineraryChange({ ...itinerary, days: daysWithPlace(itinerary.days, day, place) }); },
+      }
+      : undefined;
   const picked = allLocations.find((item) => keyOf(item) === pickedStop);
   const pick = (key: string) => setPickedStop((current) => (current === key ? null : key));
 
@@ -381,7 +395,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop }: MapsProps) =>
   return (
     <div className="model-page">
       {showsModel ? (
-        <CityStage scene={scene} onPick={pick} size="tall" tilts>
+        <CityStage scene={scene} onPick={pick} size="tall" tilts adding={adding}>
           <CitySwitch cities={plannedCities.map((city) => city.name)} selected={modelCity.name} onSelect={(name) => { setModelCityName(name); setPickedStop(null); }} />
         </CityStage>
       ) : (

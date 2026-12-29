@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Minus, Moon, Plus, Sun } from 'lucide-react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Check, ExternalLink, Minus, Moon, Navigation2, Plus, RotateCw, Sun, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTheme } from '../../contexts/ThemeContext';
-import type { ModelScene } from '../../lib/cityScenes';
-import type { CityEngine } from './engine';
+import type { ModelScene, NewPlace } from '../../lib/cityScenes';
+import { googleMapsSearchUrl } from '../../lib/destinationPacks';
+import type { CityEngine, CityState, OfferedPlace } from './engine';
 
 /** Said once, until the model has been turned. */
 const TURNED_KEY = 'model-turned';
@@ -11,14 +12,80 @@ const hasTurned = () => {
   try { return localStorage.getItem(TURNED_KEY) === 'true'; } catch { return true; }
 };
 
+/** What to do with a sight that is not in the plan yet. */
+export interface Adding {
+  /** The days it can go on; without any, it is kept until there are some. */
+  days: { day: number; label: string }[];
+  /** The day chosen to begin with. */
+  day?: number;
+  add: (place: NewPlace, day: number | null, city: string) => void;
+  /** What it says once a sight is kept without a day. */
+  kept?: string;
+  /** Goes to the day it was put on. */
+  open?: (day: number) => void;
+}
+
+const distanceText = (metres: number) => (metres < 9500 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres / 1000)} km`);
+
+/** A sight that was tapped: what it is, and a way to put it into the plan. */
+function PlaceCard({ offered: { place, far }, city, adding, onClose }: { offered: OfferedPlace; city: string; adding?: Adding; onClose: () => void }) {
+  const [day, setDay] = useState(adding?.day ?? adding?.days[0]?.day);
+  const [isAdded, setIsAdded] = useState(false);
+  const hasDays = Boolean(adding?.days.length);
+  const add = () => {
+    if (!adding) return;
+    adding.add({ name: place.name, type: place.type, coords: place.coords }, hasDays ? day ?? null : null, city);
+    setIsAdded(true);
+  };
+  return (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold leading-snug" style={{ letterSpacing: '-0.02em' }}>{place.name}</h2>
+          <p className="text-[15px]" style={{ color: 'var(--ink-muted)' }} aria-live="polite">
+            {isAdded
+              ? hasDays ? `Added to day ${day}` : adding?.kept ?? 'Saved. It goes into your days once you make them.'
+              : far ? `${distanceText(far)} from the middle of ${city}` : `In ${city}`}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 -m-2 grid place-items-center shrink-0" style={{ color: 'var(--ink-muted)' }}>
+          <X className="w-5 h-5" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {adding && !isAdded && (
+          <>
+            {adding.days.length > 1 && (
+              <select aria-label="Which day" value={day} onChange={(event) => setDay(Number(event.target.value))} className="editorial-select is-compact !w-auto max-w-[9.5rem] min-h-11">
+                {adding.days.map((option) => <option key={option.day} value={option.day}>{option.label}</option>)}
+              </select>
+            )}
+            <button type="button" onClick={add} className="pill-btn pill-sm pill-primary min-h-11">
+              <Plus className="w-4 h-4" aria-hidden="true" /> {hasDays ? adding.days.length > 1 ? 'Add' : `Add to day ${day}` : 'I want to go here'}
+            </button>
+          </>
+        )}
+        {isAdded && (hasDays && adding?.open && day !== undefined
+          ? <button type="button" onClick={() => adding.open?.(day)} className="pill-btn pill-sm pill-primary min-h-11"><Check className="w-4 h-4" aria-hidden="true" /> Open day {day}</button>
+          : <span className="inline-flex items-center gap-1.5 min-h-11 pr-2 text-[15px] font-semibold" style={{ color: 'var(--accent-deep)' }}><Check className="w-4 h-4" aria-hidden="true" /> Added</span>)}
+        <a href={googleMapsSearchUrl(`${place.name} ${city}`)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm pill-ghost min-h-11">
+          <ExternalLink className="w-4 h-4" aria-hidden="true" /> Google Maps
+        </a>
+      </div>
+    </>
+  );
+}
+
 /**
  * The 3D model at the top of a page (beside it on a wide screen). It shows the
  * scene it is given and says which building was tapped. Its code loads on its
  * own, and on a device that can't draw 3D the page simply goes without it.
  */
-export function CityStage({ scene, onPick, size = 'normal', stays = false, tilts = false, children }: {
+export function CityStage({ scene, onPick, adding, size = 'normal', stays = false, tilts = false, children }: {
   scene: ModelScene;
   onPick?: (key: string) => void;
+  /** Lets sights that are not in the plan be put there. */
+  adding?: Adding;
   /** How tall it is on a phone; `front` is the trip's front page, where it stands beside the title. */
   size?: 'short' | 'normal' | 'tall' | 'front';
   /** Stays in view on a phone while the page scrolls beneath it. */
@@ -30,12 +97,35 @@ export function CityStage({ scene, onPick, size = 'normal', stays = false, tilts
 }) {
   const { theme, toggleTheme } = useTheme();
   const hostRef = useRef<HTMLDivElement | null>(null);
-  const pickRef = useRef(onPick);
+  const cardRef = useRef<HTMLElement | null>(null);
   const [engine, setEngine] = useState<CityEngine | null>(null);
   const [cannotDraw, setCannotDraw] = useState(false);
   const [showsHint, setShowsHint] = useState(() => !hasTurned());
+  const [state, setState] = useState<CityState>('ready');
+  /** The sight up close, for the city it is in. */
+  const [offer, setOffer] = useState<{ key: string; city: string; offered: OfferedPlace } | null>(null);
 
-  useEffect(() => { pickRef.current = onPick; }, [onPick]);
+  const city = scene.kind === 'city' ? scene.city.name : null;
+  const focus = scene.kind === 'checklist' ? null : scene.focus;
+  // Another city, something else looked at on the page, or days made just now: the card has had its turn.
+  const seenKey = `${city} ${focus} ${adding?.days.length}`;
+  const [seen, setSeen] = useState(seenKey);
+  if (seen !== seenKey) {
+    setSeen(seenKey);
+    setOffer(null);
+  }
+  const shown = useMemo(() => (offer && scene.kind === 'city' ? { ...scene, focus: offer.key } : scene), [scene, offer]);
+
+  const pick = useCallback((key: string) => {
+    const offered = key.startsWith('offer:') ? engine?.offered(key) : null;
+    if (offered && city) setOffer((current) => (current?.key === key ? null : { key, city, offered }));
+    else {
+      setOffer(null);
+      onPick?.(key);
+    }
+  }, [engine, city, onPick]);
+  const pickRef = useRef(pick);
+  useEffect(() => { pickRef.current = pick; }, [pick]);
 
   useEffect(() => {
     let isGone = false;
@@ -59,7 +149,7 @@ export function CityStage({ scene, onPick, size = 'normal', stays = false, tilts
       try { localStorage.setItem(TURNED_KEY, 'true'); } catch { /* It is said again next time. */ }
     };
     host.addEventListener('model-turned', turned);
-    const detach = engine.attach(host, { onPick: (key) => pickRef.current?.(key), tilts });
+    const detach = engine.attach(host, { onPick: (key) => pickRef.current(key), tilts, onState: setState });
     return () => {
       host.removeEventListener('model-turned', turned);
       detach();
@@ -67,9 +157,13 @@ export function CityStage({ scene, onPick, size = 'normal', stays = false, tilts
   }, [engine, tilts]);
 
   useEffect(() => { engine?.setNight(theme === 'dark'); }, [engine, theme]);
-  useEffect(() => { engine?.show(scene); }, [engine, scene]);
+  useEffect(() => { engine?.show(shown); }, [engine, shown]);
+  // The card covers the lower part of the stage: what was tapped moves up, clear of it.
+  useEffect(() => { engine?.inset(offer ? (cardRef.current?.offsetHeight ?? 0) + 12 : 0); }, [engine, offer]);
 
   if (cannotDraw) return null;
+  const isCity = scene.kind === 'city';
+  const name = isCity ? scene.city.name : '';
 
   return (
     <div className={clsx('city-stage', `is-${size}`, stays && 'is-staying')}>
@@ -85,12 +179,37 @@ export function CityStage({ scene, onPick, size = 'normal', stays = false, tilts
           {theme === 'dark' ? <Sun className="w-5 h-5" aria-hidden="true" /> : <Moon className="w-5 h-5" aria-hidden="true" />}
         </button>
       </div>
-      {showsHint && engine && <p className="city-hint">Drag to turn the model</p>}
-      {engine && (
+
+      {isCity && state !== 'ready' && (
+        <div className="city-note" role="status">
+          {state === 'loading' && <p>Building {name} from the map…</p>}
+          {state === 'nowhere' && <p>The map has no place called {name}. Check how it is spelled.</p>}
+          {state === 'failed' && (
+            <>
+              <p>The map of {name} didn’t load.</p>
+              <button type="button" onClick={() => engine?.retry()} className="pill-btn pill-sm pill-primary min-h-11"><RotateCw className="w-4 h-4" aria-hidden="true" /> Try again</button>
+            </>
+          )}
+        </div>
+      )}
+
+      {showsHint && engine && !offer && state === 'ready' && <p className="city-hint">{isCity && scene.offers > 0 ? 'Drag to turn, tap a place' : 'Drag to turn the model'}</p>}
+      {engine && !offer && (
         <div className="city-zoom">
+          {isCity && size === 'tall' && <button type="button" className="city-button is-compass" onClick={() => engine.faceNorth()} aria-label="Turn north to the top"><Navigation2 className="w-5 h-5" aria-hidden="true" /></button>}
           <button type="button" className="city-button" onClick={() => engine.zoom(0.78)} aria-label="Zoom in"><Plus className="w-5 h-5" aria-hidden="true" /></button>
           <button type="button" className="city-button" onClick={() => engine.zoom(1.28)} aria-label="Zoom out"><Minus className="w-5 h-5" aria-hidden="true" /></button>
         </div>
+      )}
+      {isCity && !offer && (
+        <p className="city-credit">
+          Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>, <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>
+        </p>
+      )}
+      {offer && (
+        <section ref={cardRef} aria-label="Picked sight" className="city-card">
+          <PlaceCard key={offer.key} offered={offer.offered} city={offer.city} adding={adding} onClose={() => setOffer(null)} />
+        </section>
       )}
     </div>
   );

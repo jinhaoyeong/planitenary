@@ -29,7 +29,10 @@ import { countryName } from './lib/countries';
 import { forgetCover, isCoverAddress } from './lib/coverPhoto';
 import { CoverMenu } from './components/CoverMenu';
 import { CityStage, CitySwitch } from './components/city/CityStage';
-import { cityOfDay, modelCities, wholeCityScene } from './lib/cityScenes';
+import { cityOfDay, wholeCityScene, type ModelCity, type NewPlace, type Wish } from './lib/cityScenes';
+import { UNNAMED_CITY, wellKnownCities } from './lib/cityPlaces';
+import { tripDayCountries } from './lib/dayCountries';
+import { useModelCities } from './hooks/useModelCities';
 
 // The sample trip in Demo Mode, and the one trip the private edition opens.
 // Each tab's code loads the first time it's opened, so the trip itself shows sooner.
@@ -418,16 +421,35 @@ function App() {
   const primaryTab = displayItinerary.primaryButtonTab || 'itinerary';
   const startsPlan = displayItinerary.days.length === 0 && !isHomeHeroEditing && primaryTab === 'itinerary' && primaryLabel === DEFAULT_PRIMARY_LABEL;
   /* The model on the front page: one of the trip's cities at a time, today's while travelling. */
-  const cities = useMemo(() => modelCities(displayItinerary.days), [displayItinerary.days]);
+  const plannedCities = useModelCities(displayItinerary);
+  /** Before a trip has days: the places being typed into its form, or else well-known ones in its country. */
+  const [typedPlaces, setTypedPlaces] = useState<string[]>([]);
+  /** Sights picked before there are days to put them on. */
+  const [wishes, setWishes] = useState<Wish[]>([]);
+  const isBlank = displayItinerary.days.length === 0;
+  const cities = useMemo((): ModelCity[] => {
+    if (!isBlank) return plannedCities;
+    const [country] = tripDayCountries(displayItinerary);
+    const named = Array.from(new Set((typedPlaces.length ? typedPlaces : displayItinerary.cities).map((place) => place.trim()).filter(Boolean)));
+    const names = named.length ? named : country ? wellKnownCities(country) : [UNNAMED_CITY];
+    return names.slice(0, 6).map((name) => ({
+      name,
+      country,
+      stops: wishes.flatMap((wish, i) => (wish.city === name ? [{ key: `wish:${i}`, name: wish.name, type: wish.type, coords: wish.coords }] : [])),
+    }));
+  }, [isBlank, plannedCities, displayItinerary, typedPlaces, wishes]);
+  const addWish = useCallback((place: NewPlace, _day: number | null, city: string) => setWishes((current) => (
+    current.some((wish) => wish.name === place.name && wish.city === city) ? current : [...current, { ...place, city }])), []);
   const [frontCityName, setFrontCityName] = useState<string | null>(null);
   const frontCity = useMemo(() => {
     const moment = tripMoment(displayItinerary, new Date());
     return cities.find((city) => city.name === frontCityName)
       ?? (moment.phase === 'during' && moment.today ? cityOfDay(cities, moment.today) : undefined)
       ?? cities[0]
-      ?? { name: displayItinerary.cities[0] ?? 'Your trip', stops: [] };
+      ?? { name: UNNAMED_CITY, stops: [] };
   }, [cities, frontCityName, displayItinerary]);
-  const frontScene = useMemo(() => wholeCityScene(frontCity), [frontCity]);
+  const frontScene = useMemo(() => wholeCityScene(frontCity, null, isBlank ? 7 : undefined), [frontCity, isBlank]);
+  const wishing = useMemo(() => ({ days: [], add: addWish }), [addWish]);
   /** The stop whose building was tapped on the front page: its day opens at it. */
   const [openStop, setOpenStop] = useState<{ key: string } | null>(null);
   const openFromModel = useCallback((key: string) => setOpenStop({ key }), []);
@@ -645,9 +667,12 @@ function App() {
     setSelectedTripId(trip.id);
     setCustomItinerary(trip);
     setOpenStop(null);
+    setTypedPlaces([]);
+    setWishes([]);
+    setFrontCityName(null);
+    // A trip with nothing in it yet begins with its plan, whichever page was open last.
+    if (!trip.days.length) setActiveTab('itinerary');
     if (isPrivateEdition) localStorage.setItem(LAST_TRIP_KEY, trip.id);
-    // A new trip starts by saying where it goes.
-    if (trip.days.length === 0) goToPlanForm();
   };
 
   // Scroll-driven motion
@@ -1286,7 +1311,7 @@ function App() {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-8">
         <div className="grid gap-x-12 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] md:items-center">
           <div className="min-w-0 md:order-last">
-            <CityStage scene={frontScene} size="front" onPick={openFromModel}>
+            <CityStage scene={frontScene} size="front" onPick={openFromModel} adding={isBlank ? wishing : undefined}>
               <CitySwitch cities={cities.map((city) => city.name)} selected={frontCity.name} onSelect={setFrontCityName} />
             </CityStage>
           </div>
@@ -1363,12 +1388,16 @@ function App() {
                 openStop={openStop}
                 onDayOpenChange={handleDayOpenChange}
                 onOpenTab={handleTabChange}
+                wishes={wishes}
+                onPlacesTyped={setTypedPlaces}
                 cover={renderCover()}
               />
             )}
-            {activeTab === 'maps' && <Maps itinerary={customItinerary || activeItinerary} onItineraryChange={handleItineraryChange} onOpenStop={openFromMap} />}
+            {activeTab === 'maps' && <Maps itinerary={customItinerary || activeItinerary} onItineraryChange={handleItineraryChange} onOpenStop={openFromMap} blankCities={isBlank ? cities : undefined} onWish={addWish} />}
             {activeTab === 'draft' && (
               <Draft
+                blankCities={isBlank ? cities : undefined}
+                onWish={addWish}
                 itinerary={customItinerary || activeItinerary}
                 onItineraryChange={handleItineraryChange}
               />

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CityStage, CitySwitch } from './city/CityStage';
-import { cityOfDay, ideaKey, modelCities, type ModelScene } from '../lib/cityScenes';
+import { CityStage, CitySwitch, type Adding } from './city/CityStage';
+import { cityOfDay, ideaKey, whereIs, type ModelCity, type ModelScene } from '../lib/cityScenes';
+import { useModelCities } from '../hooks/useModelCities';
 import { createPortal } from 'react-dom';
 import type { ActivityType, Itinerary } from '../data';
 import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus } from 'lucide-react';
@@ -167,11 +168,19 @@ const uploadScreenshotsToSupabase = async (fileList: FileList | null, itineraryI
   return uploadedUrls;
 };
 
+const newDraftId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+
 export const Draft = ({
   itinerary,
-  onItineraryChange
+  onItineraryChange,
+  blankCities,
+  onWish
 }: {
   itinerary: Itinerary;
+  /** What the model shows while the trip has no days yet. */
+  blankCities?: ModelCity[];
+  /** Keeps a sight picked before there are days. */
+  onWish?: Adding['add'];
   onItineraryChange?: (itinerary: Itinerary) => void;
 }) => {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
@@ -546,7 +555,7 @@ export const Draft = ({
     const normalizedLink = toSafeHttpLink(link.trim());
     const redNote = isRedNoteLink(normalizedLink);
     const newDraft: DraftItem = {
-      id: (typeof crypto !== 'undefined' && 'randomUUID' in crypto) ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`,
+      id: newDraftId(),
       name: name.trim(),
       link: normalizedLink,
       note: note.trim(),
@@ -681,30 +690,49 @@ export const Draft = ({
   };
 
   /* Ideas on the model: see-through buildings, in the city of the day they might fit. */
-  const cities = useMemo(() => modelCities(itinerary.days), [itinerary.days]);
+  const plannedCities = useModelCities(itinerary);
+  const cities = blankCities ?? plannedCities;
   const [cityName, setCityName] = useState<string | null>(null);
   const [pickedIdea, setPickedIdea] = useState<string | null>(null);
   const cityOfIdea = (dayNumber: number) => {
     const plan = itinerary.days.find((entry) => entry.day === dayNumber);
     return plan && cityOfDay(cities, plan);
   };
-  const ideaPlaces = JSON.stringify(drafts.map((item) => ({ key: ideaKey(item.id), name: item.name, type: item.type, city: cityOfIdea(item.day)?.name })));
+  const ideaPlaces = JSON.stringify(drafts.map((item) => ({ key: ideaKey(item.id), name: item.name, type: item.type, city: (cityOfIdea(item.day) ?? cities[0])?.name })));
   const shownCity = cityName ?? (drafts[0] ? cityOfIdea(drafts[0].day)?.name : undefined) ?? cities[0]?.name;
   const scene = useMemo((): ModelScene | null => {
     const city = cities.find((entry) => entry.name === shownCity);
     if (!city) return null;
     const ideas = (JSON.parse(ideaPlaces) as { key: string; name: string; type: ActivityType; city?: string }[])
       .filter((idea) => idea.city === city.name)
-      .map(({ key, name, type }) => ({ key, name, type, isIdea: true }));
+      .map(({ key, name, type }) => {
+        const coords = whereIs(name, city.name);
+        return { key, name, type, isIdea: true, ...(coords ? { coords } : { isRough: true }) };
+      });
     return {
       kind: 'city',
       city: { ...city, stops: [...city.stops, ...ideas] },
-      marks: ideas.map(({ key }) => ({ key })),
+      marks: [...ideas, ...(blankCities ? city.stops : [])].map(({ key }) => ({ key })),
       route: false,
       focus: pickedIdea,
       whole: true,
+      offers: 6,
     };
-  }, [cities, shownCity, ideaPlaces, pickedIdea]);
+  }, [cities, shownCity, ideaPlaces, pickedIdea, blankCities]);
+  /** Before there are days a sight is kept for them; afterwards it is saved as an idea. */
+  const adding: Adding = blankCities && onWish
+    ? { days: [], add: onWish }
+    : {
+      days: [],
+      kept: 'Saved to your ideas',
+      add: (place, _day, city) => {
+        const firstDay = itinerary.days.find((plan) => cityOfDay(cities, plan)?.name === city);
+        const idea: DraftItem = { id: newDraftId(), name: place.name, link: '', note: '', day: firstDay?.day ?? 1, time: '', type: place.type, isRedNote: false, screenshotUrls: [], updatedAt: new Date().toISOString() };
+        setCityName(city);
+        setDrafts((prev) => sortDraftsNewestFirst([idea, ...prev]));
+        void upsertDraftRemote(idea);
+      },
+    };
   /** Flies to an idea, or back to the whole city when it is already up close. */
   const lookAtIdea = (item: DraftItem) => {
     const key = ideaKey(item.id);
@@ -727,7 +755,7 @@ export const Draft = ({
   return (
     <div className="model-page">
       {scene && (
-        <CityStage scene={scene} onPick={pickOnModel}>
+        <CityStage scene={scene} onPick={pickOnModel} adding={adding}>
           <CitySwitch cities={cities.map((city) => city.name)} selected={shownCity ?? ''} onSelect={(name) => { setCityName(name); setPickedIdea(null); }} />
         </CityStage>
       )}
@@ -749,7 +777,7 @@ export const Draft = ({
             placeholder="Link, if you have one"
             className="editorial-input"
           />
-          <select
+          {itinerary.days.length > 0 && <select
             aria-label="Which day it might fit"
             value={day}
             onChange={(e) => setDay(Number(e.target.value))}
@@ -760,7 +788,7 @@ export const Draft = ({
                 Day {plan.day} · {plan.city}
               </option>
             ))}
-          </select>
+          </select>}
           {showDetails && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <input
               aria-label="Time"
@@ -981,12 +1009,14 @@ export const Draft = ({
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={() => startEditDraft(item)}
+                      aria-label={`Edit ${item.name}`}
                       className="p-2.5 rounded-lg text-slate-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
                     >
                       <Edit2 className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => removeDraft(item.id)}
+                      aria-label={`Delete ${item.name}`}
                       className="p-2.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />

@@ -31,7 +31,8 @@ import { PhotoGallery } from './PhotoGallery';
 import { hapticSuccess } from '../lib/haptics';
 import { useSwipe } from '../hooks/useSwipe';
 import { CityStage } from './city/CityStage';
-import { cityOfDay, dayOfKey, dayScene, modelCities, stopKey } from '../lib/cityScenes';
+import { cityOfDay, dayOfKey, dayScene, daysWithPlace, daysWithWishes, stopKey, type NewPlace, type Wish } from '../lib/cityScenes';
+import { useModelCities } from '../hooks/useModelCities';
 
 const ICON_OPTIONS: { id: ActivityType, icon: any, label: string }[] = [
   { id: 'sight', icon: Camera, label: 'Sightseeing' },
@@ -1059,7 +1060,7 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, isEditing, onEdit, 
   );
 };
 
-export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, homeSignal = 0, openStop = null, onDayOpenChange, onOpenTab, cover }: { 
+export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, homeSignal = 0, openStop = null, onDayOpenChange, onOpenTab, cover, wishes = [], onPlacesTyped }: { 
   itinerary: Itinerary;
   onItineraryChange?: (itinerary: Itinerary) => void;
   /** Changes whenever the plan should go back to showing all its days. */
@@ -1070,6 +1071,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   onDayOpenChange?: (open: boolean, returnTo: number) => void;
   /** Opens another part of the trip: its map, budget and so on. */
   onOpenTab?: (tab: TripTab) => void;
+  /** Sights picked before the trip had days; they go into the first plan. */
+  wishes?: Wish[];
+  /** Hears the places on a new trip's form as they are typed. */
+  onPlacesTyped?: (places: string[]) => void;
   /** The trip's photo, after all its days. */
   cover?: ReactNode;
 }) => {
@@ -1493,7 +1498,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     : { current: null, next: null };
 
   /* The open day on the model: its stops numbered in order, the one picked up close. */
-  const cities = useMemo(() => modelCities(customItinerary.days), [customItinerary.days]);
+  const cities = useModelCities(customItinerary);
   const openDayScene = useMemo(() => {
     const city = currentDay && cityOfDay(cities, currentDay);
     return currentDay && city ? dayScene(city, currentDay, focusedStop) : null;
@@ -1628,6 +1633,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     else onItineraryChange?.(updatedItinerary);
   };
 
+  /** A sight tapped on the model goes on the day. */
+  const addPlaceToDay = (place: NewPlace, day: number) => {
+    hapticSuccess();
+    saveDays(daysWithPlace(customItinerary.days, day, place));
+  };
+
   /** Days from the planner: a trip's first plan, or more days at its end. */
   const handlePlannedDays = (newDays: DayPlan[], startDate: string | null) => {
     hapticSuccess();
@@ -1635,7 +1646,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
       const places = Array.from(new Set(newDays.map((day) => day.city)));
       const hasOwnName = customItinerary.name.trim() && customItinerary.name !== 'New Trip';
       const coverYearIsYear = !customItinerary.coverYear || /^\d{4}$/.test(customItinerary.coverYear.trim());
-      saveDays(newDays, {
+      saveDays(daysWithWishes(newDays, wishes), {
         ...(startDate ? { startDate } : {}),
         ...(startDate && coverYearIsYear ? { coverYear: startDate.slice(0, 4) } : {}),
         ...(hasOwnName ? {} : { name: places.slice(0, 3).join(' & ') }),
@@ -1896,6 +1907,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               knownPlaces={customItinerary.cities}
               countries={tripCountries}
               onPlan={handlePlannedDays}
+              onPlacesTyped={onPlacesTyped}
             />
           </section>
         ) : (
@@ -2279,7 +2291,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
   return (
     <div className="model-page">
-      {openDayScene && <CityStage scene={openDayScene} onPick={pickOnModel} size="short" stays={!isEditingMode} />}
+      {openDayScene && <CityStage scene={openDayScene} onPick={pickOnModel} size={openDayScene.kind === 'city' && openDayScene.offers ? 'normal' : 'short'} stays={!isEditingMode && currentDay.activities.length > 0} adding={{ days: [{ day: currentDay.day, label: `Day ${currentDay.day}` }], add: (place) => addPlaceToDay(place, currentDay.day) }} />}
       <div className="model-body space-y-5">
       {/* Back to all days, edit, photos; then every day in one swipeable row */}
       <div className="space-y-3">
@@ -2446,6 +2458,18 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   </div>
                 ))}
               </div>
+            </div>
+          )}
+
+          {!isEditingMode && currentDay.activities.length === 0 && (
+            <div className="editorial-card p-5">
+              <p className="text-lg font-bold" style={{ letterSpacing: '-0.02em' }}>Nothing planned yet</p>
+              <p className="mt-1 text-[15px]" style={{ color: 'var(--ink-muted)' }}>
+                {openDayScene?.kind === 'city' && openDayScene.offers > 0 ? `Tap a place on the model to put it on day ${currentDay.day}, or add your own.` : 'Add the first place you want to go.'}
+              </p>
+              <button type="button" onClick={() => handleAddActivity(currentDay.day)} className="pill-btn pill-primary mt-4 min-h-11">
+                <Plus className="w-4 h-4" aria-hidden="true" /> Add a stop
+              </button>
             </div>
           )}
 

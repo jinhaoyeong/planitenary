@@ -90,6 +90,9 @@ const Pet = ({ sprite, name, initialX, initialY, speed = 1, spriteFilter = "cont
         <img
           src={sprite}
           alt={name}
+          // Without its picture a pet stays out of sight.
+          onError={(event) => { event.currentTarget.style.visibility = 'hidden'; }}
+          onLoad={(event) => { event.currentTarget.style.visibility = ''; }}
           className={`w-12 h-12 md:w-16 md:h-16 object-contain filter ${spriteFilter}`}
           style={{ imageRendering: 'pixelated' }}
         />

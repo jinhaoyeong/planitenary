@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "bake-cities": "rolldown scripts/bake-cities.ts --platform node --format esm --file .bake/bake-cities.mjs && node .bake/bake-cities.mjs",
     "lint": "eslint .",
     "preview": "vite preview"
   },

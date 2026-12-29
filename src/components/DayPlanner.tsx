@@ -119,7 +119,7 @@ function StopRow({ stop, number, named, movable, onMove, onDragDone, handleRef, 
  * order, each a place and a number of days. Used to start a trip's plan and
  * to add days to the end of one.
  */
-export function DayPlanner({ mode, firstDayNumber, defaultStart, firstCities, knownPlaces = [], countries, defaultCountry, onPlan, onCancel }: {
+export function DayPlanner({ mode, firstDayNumber, defaultStart, firstCities, knownPlaces = [], countries, defaultCountry, onPlan, onPlacesTyped, onCancel }: {
   /** start: the trip has no days yet. add: days go after the last one. */
   mode: 'start' | 'add';
   firstDayNumber: number;
@@ -134,6 +134,8 @@ export function DayPlanner({ mode, firstDayNumber, defaultStart, firstCities, kn
   /** The country new stops start in, e.g. the last day's. */
   defaultCountry?: string;
   onPlan: (days: DayPlan[], startDate: string | null) => void;
+  /** Hears which places are on the form, a moment after they were typed. */
+  onPlacesTyped?: (places: string[]) => void;
   onCancel?: () => void;
 }) {
   const id = useId();
@@ -165,6 +167,13 @@ export function DayPlanner({ mode, firstDayNumber, defaultStart, firstCities, kn
       handleAfterChange.current = null;
     }
   }, [stops]);
+
+  const typed = JSON.stringify(stops.flatMap((stop) => splitPlaces(stop.city)));
+  useEffect(() => {
+    if (!onPlacesTyped) return;
+    const wait = window.setTimeout(() => onPlacesTyped(JSON.parse(typed) as string[]), 700);
+    return () => window.clearTimeout(wait);
+  }, [typed, onPlacesTyped]);
 
   // Rows left empty are skipped, so they never hold the plan up.
   const named = stops.filter((stop) => stop.city.trim());
