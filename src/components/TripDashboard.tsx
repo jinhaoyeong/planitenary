@@ -285,7 +285,7 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {shelf.map((trip) => (
-            <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card card-press overflow-hidden flex flex-col" style={{ boxShadow: '4px 4px 0 var(--outline)' }}>
+            <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card card-press overflow-hidden flex flex-col" style={{ boxShadow: '4px 4px 0 var(--cast)' }}>
               <TripCover trip={trip} builtInCover={coverFor?.(trip.id)} />
               <div className="p-5 flex-1 flex flex-col">
               <h2 className="font-display text-xl leading-snug">{trip.title}</h2>

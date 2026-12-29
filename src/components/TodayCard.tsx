@@ -57,7 +57,7 @@ export function TodayCard({ itinerary, countryOf, showCountry, onOpenDay, now }:
 
   const total = itinerary.days.length;
   const place = (day: DayPlan) => `${day.city}${showCountry ? ` ${countryFlag(countryOf(day))}` : ''}`;
-  const cardStyle = { boxShadow: '5px 5px 0 var(--outline)' };
+  const cardStyle = { boxShadow: '5px 5px 0 var(--cast)' };
 
   const today = moment.today;
   if (!today) {

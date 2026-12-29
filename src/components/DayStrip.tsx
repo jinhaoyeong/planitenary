@@ -64,11 +64,11 @@ export function DayStrip({ days, dates, selectedDay, todayDay, colourOf, onSelec
                 onClick={() => onSelect(day.day)}
                 aria-current={selected ? 'date' : undefined}
                 aria-label={`Day ${day.day}${label ? `, ${label}` : ''}${day.city ? `, ${day.city}` : ''}`}
-                className="relative flex flex-col items-center w-20 md:w-[5.25rem] rounded-2xl px-1 pt-2.5 pb-2 text-center transition-[transform,background-color] duration-200 active:scale-95"
+                className={`relative flex flex-col items-center w-20 md:w-[5.25rem] rounded-2xl px-1 pt-2.5 pb-2 text-center transition-[transform,background-color] duration-200 active:scale-95 ${selected ? 'tone-accent' : today ? 'tone-sun' : ''}`}
                 style={{
                   border: '2px solid var(--outline)',
                   ...(selected
-                    ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', boxShadow: '3px 3px 0 var(--outline)' }
+                    ? { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', boxShadow: '3px 3px 0 var(--cast)' }
                     : today
                       ? { backgroundColor: 'var(--sun)', color: '#141014' }
                       : { backgroundColor: 'var(--surface)', color: 'var(--ink)' }),

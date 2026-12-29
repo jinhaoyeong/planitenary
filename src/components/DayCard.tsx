@@ -51,7 +51,7 @@ export function DayCard({ day, before, date, today, colour, cover, flag, onOpen 
             aria-hidden="true"
             className="absolute inset-0 flex items-center justify-center font-display text-5xl md:text-7xl"
             style={{
-              color: '#FFFFFF',
+              color: 'var(--accent-ink)',
               backgroundImage: 'radial-gradient(rgba(255,255,255,0.28) 1.5px, transparent 1.5px)',
               backgroundSize: '14px 14px',
             }}

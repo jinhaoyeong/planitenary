@@ -26,8 +26,8 @@ function NextStep({ itinerary, counts, now, onOpenTab, onOpenDay, onEditPlan }: 
   if (moment.phase === 'during') return null;
 
   const card = 'rounded-[1.4rem] p-5 md:p-7';
-  // The same black in both looks, so the yellow and pink sit on it the same way.
-  const cardStyle = { backgroundColor: '#141014', color: '#FFFFFF', border: '2.5px solid var(--outline)' };
+  // Dark in both looks, so the yellow and pink sit on it the same way.
+  const cardStyle = { backgroundColor: 'var(--feature)', color: '#FFFFFF', border: '2.5px solid var(--outline)' };
   const soft = 'rgba(255,255,255,0.75)';
 
   if (moment.phase === 'after') {
@@ -111,19 +111,20 @@ interface Tile {
   value: string | null;
   /** What it is for, in a few words. */
   about: string;
+  /** The family its colour belongs to, for its edge at night. */
+  tone: 'tone-sun' | 'tone-accent' | 'tone-deep';
   style: { backgroundColor: string; color: string };
 }
 
 /** Each part of the trip as a tile: what it is, what's in it, and a way in. */
 function TripTiles({ counts, onOpenTab }: { counts: TripCounts; onOpenTab: (tab: TripTab) => void }) {
-  const white = { backgroundColor: 'var(--surface)', color: 'var(--ink)' };
   const tiles: Tile[] = [
-    { tab: 'maps', icon: Map, name: 'Map', value: counts.places ? String(counts.places) : null, about: counts.places ? 'places, all pinned' : 'See the plan on a map', style: { backgroundColor: 'var(--sun)', color: '#141014' } },
-    { tab: 'budget', icon: Wallet, name: 'Budget', value: counts.budgetFrom, about: counts.budgetFrom ? 'and up, estimated' : 'See what it may cost', style: { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' } },
-    { tab: 'checklist', icon: CheckSquare, name: 'Checklist', value: `${counts.checklistDone}/${counts.checklistTotal}`, about: 'packed and prepared', style: { backgroundColor: '#141014', color: '#FFFFFF' } },
-    { tab: 'draft', icon: Lightbulb, name: 'Ideas', value: counts.ideas ? String(counts.ideas) : null, about: counts.ideas ? 'places to decide on' : 'Save places you like', style: white },
-    { tab: 'documents', icon: FileText, name: 'Documents', value: counts.documents ? String(counts.documents) : null, about: counts.documents ? 'tickets and bookings' : 'Keep tickets here', style: white },
-    { tab: 'photos', icon: ImageIcon, name: 'Photos', value: null, about: 'Your photos, by day', style: { backgroundColor: 'var(--accent-soft)', color: 'var(--ink)' } },
+    { tab: 'maps', icon: Map, name: 'Map', value: counts.places ? String(counts.places) : null, about: counts.places ? 'places, all pinned' : 'See the plan on a map', tone: 'tone-sun', style: { backgroundColor: 'var(--sun)', color: '#141014' } },
+    { tab: 'budget', icon: Wallet, name: 'Budget', value: counts.budgetFrom, about: counts.budgetFrom ? 'and up, estimated' : 'See what it may cost', tone: 'tone-accent', style: { backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' } },
+    { tab: 'checklist', icon: CheckSquare, name: 'Checklist', value: `${counts.checklistDone}/${counts.checklistTotal}`, about: 'packed and prepared', tone: 'tone-deep', style: { backgroundColor: 'var(--tile-checklist)', color: '#FFFFFF' } },
+    { tab: 'draft', icon: Lightbulb, name: 'Ideas', value: counts.ideas ? String(counts.ideas) : null, about: counts.ideas ? 'places to decide on' : 'Save places you like', tone: 'tone-deep', style: { backgroundColor: 'var(--tile-ideas)', color: 'var(--ink)' } },
+    { tab: 'documents', icon: FileText, name: 'Documents', value: counts.documents ? String(counts.documents) : null, about: counts.documents ? 'tickets and bookings' : 'Keep tickets here', tone: 'tone-deep', style: { backgroundColor: 'var(--tile-documents)', color: 'var(--ink)' } },
+    { tab: 'photos', icon: ImageIcon, name: 'Photos', value: null, about: 'Your photos, by day', tone: 'tone-deep', style: { backgroundColor: 'var(--tile-photos)', color: 'var(--ink)' } },
   ];
   return (
     <section aria-labelledby="your-trip">
@@ -132,12 +133,12 @@ function TripTiles({ counts, onOpenTab }: { counts: TripCounts; onOpenTab: (tab:
         <span className="text-sm font-semibold" style={{ color: 'var(--ink-muted)' }}>Tap to open</span>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 md:gap-4">
-        {tiles.map(({ tab, icon: Icon, name, value, about, style }) => (
+        {tiles.map(({ tab, icon: Icon, name, value, about, tone, style }) => (
           <button
             key={tab}
             type="button"
             onClick={() => onOpenTab(tab)}
-            className="editorial-card card-press min-h-[8.25rem] md:min-h-[9.5rem] p-3.5 md:p-5 flex flex-col justify-between gap-3 text-left"
+            className={`editorial-card card-press ${tone} min-h-[8.25rem] md:min-h-[9.5rem] p-3.5 md:p-5 flex flex-col justify-between gap-3 text-left`}
             style={style}
           >
             <span className="flex items-center justify-between gap-2">

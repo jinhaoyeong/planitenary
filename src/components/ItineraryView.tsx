@@ -2298,7 +2298,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
         >
           <div
             className="editorial-card p-5 md:p-8"
-            style={{ boxShadow: '4px 4px 0 var(--outline)' }}
+            style={{ boxShadow: '4px 4px 0 var(--cast)' }}
           >
             <div className="min-w-0">
               <div className="eyebrow mb-2.5 md:mb-3">
@@ -2450,7 +2450,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   <button 
                     onClick={() => setEditingActivityIndex(originalIndex)}
                     aria-label={`Edit ${activity.name}`}
-                    className="absolute top-3 right-3 w-10 h-10 flex items-center justify-center rounded-xl" style={{ backgroundColor: 'var(--sun)', color: '#141014', border: '2px solid var(--outline)' }}
+                    className="absolute top-3 right-3 w-10 h-10 flex items-center justify-center rounded-xl tone-sun" style={{ backgroundColor: 'var(--sun)', color: '#141014', border: '2px solid var(--outline)' }}
                   >
                     <Edit2 className="w-4 h-4" />
                   </button>

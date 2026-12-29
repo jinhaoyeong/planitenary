@@ -1139,14 +1139,14 @@ function App() {
                   key={tab.id}
                   onClick={() => handleTabChange(tab.id)}
                   className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-sm font-bold whitespace-nowrap transition-colors hover:bg-[var(--fill)]"
-                  style={{ color: active ? 'var(--bg)' : 'var(--ink)' }}
+                  style={{ color: active ? 'var(--pick-ink)' : 'var(--ink)' }}
                   aria-current={active ? 'page' : undefined}
                 >
                   {active && (
                     <motion.span
                       layoutId="nav-underline"
                       className="absolute inset-0 rounded-xl"
-                      style={{ backgroundColor: 'var(--ink)' }}
+                      style={{ backgroundColor: 'var(--pick)' }}
                       transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                     />
                   )}
@@ -1242,7 +1242,7 @@ function App() {
           <div className="relative mt-3 md:mt-0">
             <div
               className="relative overflow-hidden rounded-[1.6rem] md:rounded-[2rem] aspect-[4/3] max-h-[30rem] w-full"
-              style={{ border: '2.5px solid var(--outline)', boxShadow: '5px 5px 0 var(--outline)' }}
+              style={{ border: '2.5px solid var(--outline)', boxShadow: '5px 5px 0 var(--cast)' }}
             >
               {cover ? (
                 <img key={cover.src} src={cover.src} alt={cover.alt} className="absolute inset-0 w-full h-full object-cover" />
@@ -1282,7 +1282,7 @@ function App() {
             {(coverCaption || isHomeHeroEditing) && (
               <div
                 className="absolute -bottom-4 left-4 md:left-6 max-w-[calc(100%-2rem)] inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[13px] md:text-sm font-bold -rotate-2"
-                style={{ backgroundColor: '#141014', color: '#FFFFFF', border: '2px solid var(--outline)' }}
+                style={{ backgroundColor: 'var(--bar)', color: '#FFFFFF', border: '2px solid var(--outline)' }}
               >
                 <MapPin className="w-4 h-4 shrink-0" style={{ color: '#FF7DB0' }} aria-hidden="true" />
                 <span className={clsx('truncate', heroFieldClass)} {...heroField('coverLabel')}>
@@ -1516,7 +1516,7 @@ function App() {
       {/* Phone tab bar */}
       {!isMenuOpen && (
       <div className="md:hidden fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-50">
-        <nav aria-label="Main pages" className="flex justify-between items-center p-1.5 rounded-[1.4rem]" style={{ backgroundColor: '#141014', border: '2px solid var(--outline)' }}>
+        <nav aria-label="Main pages" className="flex justify-between items-center p-1.5 rounded-[1.4rem] dark:shadow-[0_10px_30px_rgba(0,0,0,0.55)]" style={{ backgroundColor: 'var(--bar)', border: '2px solid var(--outline)' }}>
           {tabsMobileBottom.map(tab => {
             const active = activeTab === tab.id;
             return (

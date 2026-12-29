@@ -816,7 +816,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
                 aria-pressed={activeView === view}
                 className="flex-1 sm:flex-none min-h-11 px-3 sm:px-5 rounded-xl text-sm font-bold inline-flex items-center justify-center gap-2 transition-colors"
                 style={activeView === view
-                  ? { backgroundColor: 'var(--ink)', color: 'var(--bg)' }
+                  ? { backgroundColor: 'var(--pick)', color: 'var(--pick-ink)' }
                   : { color: 'var(--ink)' }}
               >
                 <Icon className="w-4 h-4" aria-hidden="true" />

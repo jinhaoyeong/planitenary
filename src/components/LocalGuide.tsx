@@ -195,7 +195,7 @@ export function LocalGuide({ itinerary }: { itinerary: Pick<Itinerary, 'homeCoun
                 className="px-3 py-1.5 rounded-full text-xs font-semibold border-2 transition-colors"
                 style={
                   code === country
-                    ? { backgroundColor: 'var(--ink)', color: 'var(--bg)', borderColor: 'var(--ink)' }
+                    ? { backgroundColor: 'var(--pick)', color: 'var(--pick-ink)', borderColor: 'var(--pick)' }
                     : { color: 'var(--ink)', borderColor: 'var(--outline)' }
                 }
               >

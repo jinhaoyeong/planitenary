@@ -3,7 +3,7 @@ import type { Itinerary, Activity, ActivityType } from '../data';
 import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, Calendar, Clock, Tag, X, Save, ExternalLink, ArrowRight } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Popup, ZoomControl, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { packFor } from '../lib/destinationPacks';
@@ -558,14 +558,16 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
       {/* Actual Map Area */}
       <div
         className="rounded-3xl overflow-hidden relative h-[350px] md:h-[540px] z-0"
-        style={{ backgroundColor: 'var(--bg-elevated)', border: '2px solid var(--outline)', boxShadow: '4px 4px 0 var(--outline)' }}
+        style={{ backgroundColor: 'var(--bg-elevated)', border: '2px solid var(--outline)', boxShadow: '4px 4px 0 var(--cast)' }}
       >
-        <MapContainer 
+        <MapContainer zoomControl={false} 
           center={mapCenter} 
           zoom={filteredLocations.length > 0 || itinerary.cities.length > 0 ? 13 : 2}
           scrollWheelZoom={false} 
           style={{ height: "100%", width: "100%" }}
         >
+          {/* Out of the way of a pin's note, which opens towards the top. */}
+          <ZoomControl position="bottomleft" />
           <TileLayer
             attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
             url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -609,7 +611,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
             >
               <div className="flex items-start justify-between mb-3">
                 <div className="flex flex-col">
-                  <span className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wide mb-1">
+                  <span className="text-[13px] font-semibold text-slate-400 mb-1">
                     {activityTypeLabels[item.activity.type]}
                   </span>
                   <h4 className="font-bold text-slate-800 dark:text-white group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors line-clamp-1">
@@ -641,7 +643,7 @@ export const Maps = ({ itinerary, onItineraryChange }: MapsProps) => {
                 }}
                 className="mt-3 w-full py-2 text-xs font-bold rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-emerald-50 dark:hover:bg-emerald-900/30 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
               >
-                Edit Location
+                Edit place
               </button>
             </motion.div>
           ))}

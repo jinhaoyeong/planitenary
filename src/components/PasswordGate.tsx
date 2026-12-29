@@ -595,7 +595,7 @@ function PasswordGate({ onUnlock, notice }: {
         }
         transition={{ duration: 0.7, ease: EASE_OUT_EXPO }}
         className="glass w-[calc(100%-2rem)] max-w-[26rem] rounded-[1.75rem] px-5 py-8 sm:px-8 sm:py-10 text-center relative z-10"
-        style={{ boxShadow: '6px 6px 0 var(--outline)' }}
+        style={{ boxShadow: '6px 6px 0 var(--cast)' }}
       >
         {/* Brand */}
         <motion.p
