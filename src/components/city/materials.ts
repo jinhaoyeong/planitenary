@@ -11,6 +11,8 @@ import { bounced } from './bounce';
 export const world = {
   night: { value: 0 },
   time: { value: 0 },
+  /** On the budget and checklist boards windows keep their light from further off. */
+  board: { value: 0 },
   window: { value: new Color('#ffc987') },
   /** Towards the sun, as the camera sees it. */
   sun: { value: new Vector3(0.4, 0.8, 0.4) },
@@ -44,14 +46,14 @@ vec3 lean(vec3 n,vec3 p,vec2 uv,vec2 slope){
 export const paintedMaterial = (on: { value: number }, top: { value: number } = { value: 999 }) => {
   const material = new MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uOn: on, uNight: world.night, uTime: world.time, uWindow: world.window, uSun: world.sun, uPink: world.pink, uTop: top });
+    Object.assign(shader.uniforms, { uOn: on, uNight: world.night, uBoard: world.board, uTime: world.time, uWindow: world.window, uSun: world.sun, uPink: world.pink, uTop: top });
     shader.vertexShader = `attribute vec4 paint;uniform float uTop;varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vTone = pow(paint.rgb / 255., vec3(2.2));
       vStuff = paint.a;
       vOwn = position;
       vFlat = uv;
       transformed.y = min(transformed.y, uTop);`)}`;
-    shader.fragmentShader = `uniform float uOn;uniform float uNight;uniform float uTime;uniform vec3 uWindow;uniform vec3 uSun;uniform vec3 uPink;
+    shader.fragmentShader = `uniform float uOn;uniform float uNight;uniform float uBoard;uniform float uTime;uniform vec3 uWindow;uniform vec3 uSun;uniform vec3 uPink;
       varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${GRAIN}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       float stuff = floor(vStuff + .5);
@@ -141,6 +143,8 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       } else if (stuff < 15.5) { // thatch and bark
         float straw = grain(vec3(vFlat.x * 60., vFlat.y * 7., vOwn.z * 4.));
         tone *= .66 + .62 * straw; slope = vec2((straw - .5) * 1.1, .12); rough = .96;
+      } else if (stuff > 16.5) { // a lit room behind a shop window
+        glow = tone * vec3(1., .86, .66) * (.34 + .14 * noise3(vec3(vFlat * 5., 2.))); rough = .5;
       } else { // living rock: layers, cracks and weathering
         float worn = grain(vOwn * vec3(7., 15., 7.) + noise3(vOwn * 4.) * 2.2); float crack = abs(noise3(vOwn * vec3(9., 4., 9.) + 20.) - .5);
         tone *= (.68 + .56 * worn) * (.86 + .14 * smoothstep(0., .06, crack));
@@ -163,7 +167,7 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       normal = lean(normal, -vViewPosition, vFlat, slope);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       bool isLamp = stuff > 7.5 && stuff < 8.5; bool isScreen = stuff > 13.5 && stuff < 14.5;
-      totalEmissiveRadiance += glow * (isLamp ? mix(.1, 1.7, uNight) : isScreen ? mix(.16, 1.05, uNight) : uNight * mix(1.25, .6, smoothstep(9., 26., length(vViewPosition))));
+      totalEmissiveRadiance += glow * (isLamp ? mix(.1, 1.7, uNight) : isScreen ? mix(.16, 1.05, uNight) : uNight * mix(1.25, .6, smoothstep(9., 26., length(vViewPosition)) * (1. - uBoard)));
       // At night landmarks are lit from below.
       totalEmissiveRadiance += tone * vec3(1., .72, .46) * uNight * (.1 + .4 * exp(-max(vOwn.y, 0.) * .62)) * smoothstep(.02, .16, vOwn.y) * (uOn < 0. ? .1 : .5 + .5 * uOn);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
@@ -176,4 +180,33 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       totalEmissiveRadiance += uPink * edge * max(uOn, 0.) * .22;`)}`;
   };
   return bounced(material);
+};
+
+/**
+ * The same paint on people who walk: legs and arms swing with the way they
+ * have come, so that a foot stays where it is put down. For the models in
+ * models/folk.ts, one step tall, drawn many at a time.
+ */
+export const walkingMaterial = () => {
+  const material = paintedMaterial({ value: -1 });
+  const paint = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    paint.call(material, shader, renderer);
+    shader.vertexShader = `vec3 swung(vec3 at, float pivot, float angle) { float c = cos(angle); float s = sin(angle); at.y -= pivot; return vec3(at.x, at.y * c + at.z * s + pivot, at.z * c - at.y * s); }
+      ${shader.vertexShader.replace('vOwn = position;', `vOwn = position;
+      #ifdef USE_INSTANCING
+        vec2 ahead = instanceMatrix[2].xz; float tall = max(length(instanceMatrix[1].xyz), .001);
+        float stride = dot(instanceMatrix[3].xz, normalize(ahead + vec2(1e-5))) * 7.4 / tall;
+        float side = sign(position.x); float cloth = step(11.5, paint.a) * step(paint.a, 12.5);
+        float isArm = step(.114, abs(position.x)) * step(.2, position.y) * step(position.y, .8) * step(abs(position.z), .12);
+        float isLeg = (1. - isArm) * step(position.y, .47) * (1. - cloth * .75);
+        float swing = sin(stride) * side;
+        float bend = max(0., cos(stride) * side) * .75;
+        transformed = mix(transformed, swung(transformed, .24, -bend), isLeg * step(position.y, .24) * (1. - cloth));
+        transformed = mix(transformed, swung(transformed, .47, swing * .52), isLeg);
+        transformed = mix(transformed, swung(transformed, .755, -swing * .42), isArm);
+        transformed.y += abs(cos(stride)) * .014;
+      #endif`)}`;
+  };
+  return material;
 };

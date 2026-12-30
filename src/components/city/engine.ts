@@ -48,7 +48,10 @@ import { paintedMaterial, world } from './materials';
 import { HOME } from './models';
 import { keepsLeft, regionOf, type Region } from './models/regions';
 import { footingOf, isOnSite, offSite, reachOfSite, settle, sitesAlong, spotsOn, type Footing, type Site, type Wish } from './placing';
-import { HOUSE_KINDS, budgetGround, budgetTower, plotHouse, towerRoof, townGround, woodsOf, yardTreesOf } from './models/small';
+import { woodsOf, yardTreesOf } from './models/small';
+import { BUILDING_AT, budgetGround, budgetPart, lotAt } from './models/budget';
+import { HOUSE_KINDS, SITE_KINDS, STEP, plotHouse, plotSite, siteFor, streetStrolls, townGround, townStrolls } from './models/town';
+import { makeStrollers } from './strollers';
 import { hashOf, randomFrom } from './random';
 import { dryOf, leaveShape, shapeOf, takeShape, type ModelShape } from './shapes';
 import { makeSkies } from './sky';
@@ -141,8 +144,8 @@ interface BuiltCity {
   motion: ((seconds: number) => void) | null;
 }
 
-interface Tower { key: string; label: string; holder: Group; roof: Mesh; clear: Mesh; slice: Slice; mark: Mark; low: number; high: number; toLow: number; toHigh: number }
-interface Plot { key: string; mark: Mark; grown: number; to: number }
+interface Tower { key: string; label: string; holder: Group; roof: Mesh; roofTop: number; turning: { mesh: Mesh; axis: 'y' | 'z'; pace: number } | null; clear: Mesh; slice: Slice; mark: Mark; low: number; high: number; toLow: number; toHigh: number }
+interface Plot { key: string; mark: Mark; grown: number; to: number; site: { mesh: InstancedMesh; no: number } }
 
 interface Label { mark: Mark; element: HTMLButtonElement; width: number; numbered: boolean; focused: boolean; isOffer: boolean; weight: number }
 
@@ -150,6 +153,8 @@ interface AttachOptions {
   onPick: (key: string) => void;
   /** Whether dragging up and down tilts the model; otherwise that scrolls the page. */
   tilts: boolean;
+  /** Free to look around: dragging moves across the city, and nothing on the page moves the view. */
+  roams?: boolean;
   onState?: (state: CityState) => void;
   /** The device let go of the drawing: ask for a new engine. */
   onLost?: () => void;
@@ -169,6 +174,10 @@ export interface CityEngine {
   inset: (pixels: number) => void;
   /** North at the top, as on a map. */
   faceNorth: () => void;
+  /** What one finger or the mouse does while looking around: move across the city, or turn and tilt it. */
+  grip: (next: 'move' | 'turn') => void;
+  /** Back to the view the page asked for. */
+  goBack: () => void;
   /** The place an offer stands for, by its key. */
   offered: (key: string) => OfferedPlace | null;
   /** The next tap on the ground says where on the real map it was, instead of picking a place; null goes back. */
@@ -179,8 +188,6 @@ export interface CityEngine {
 
 const FIELD_OF_VIEW = 24;
 const HALF_VIEW = Math.tan(((FIELD_OF_VIEW / 2) * Math.PI) / 180);
-/** The labels keep clear of the controls along the top of the stage, this far down. */
-const TOP_CONTROLS = 66;
 /** How many cities stay built, for going back and forth quickly. */
 const CITIES_KEPT = 5;
 /** Quick at first, a little too far, then back. */
@@ -1198,6 +1205,7 @@ const createEngine = (): CityEngine => {
   };
   scene.add(budget);
   let towers: Tower[] = [];
+  let budgetStrollers: ReturnType<typeof makeStrollers> | null = null;
   const syncBudget = (parts: Extract<ModelScene, { kind: 'budget' }>['towers']) => {
     const highest = Math.max(1, ...parts.map((part) => part.max));
     const scale = 9.3 / highest;
@@ -1207,13 +1215,22 @@ const createEngine = (): CityEngine => {
         ground.position.y = 0.4;
         ground.castShadow = true;
         ground.receiveShadow = true;
-        budget.add(boardUnder(18.4, 12.6), ground);
+        const strollers = makeStrollers(shapeOf);
+        strollers.send(streetStrolls(0.5, lotAt));
+        budgetStrollers = strollers;
+        budget.add(boardUnder(18.4, 12.6), ground, strollers.group);
       }
       towers.forEach((tower) => budget.remove(tower.holder));
       towers = parts.map(({ key, label }, i) => {
         const holder = new Group();
-        holder.position.set((i % 3 - 1) * 5.6, 0.5, (i < 3 ? -1 : 1) * 2.9);
-        const shape = listShape(`tower ${i % 6}`, () => budgetTower(i));
+        const [lotX, lotZ] = lotAt(i);
+        holder.position.set(lotX + BUILDING_AT[0], 0.5, lotZ + BUILDING_AT[1]);
+        const part = budgetPart(key, i);
+        const shape = listShape(`tower ${key}`, () => part.tower);
+        const lot = new Mesh(listShape(`lot ${key}`, () => part.lot).geometry, scenery);
+        lot.position.set(-BUILDING_AT[0], 0.003, -BUILDING_AT[1]);
+        lot.castShadow = true;
+        lot.receiveShadow = true;
         const mark = makeMark(label, [0, 0], 0, shape, 1, 0.5, false);
         mark.on = 1;
         const slice: Slice = { low: { value: 0 }, high: { value: 0 } };
@@ -1225,18 +1242,30 @@ const createEngine = (): CityEngine => {
           shader.vertexShader = `uniform float uTop;\n${shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.y = min(transformed.y, uTop);')}`;
         };
         mark.mesh.customDepthMaterial = shadow;
-        const { front, depth } = ghostMaterials(slice);
+        const roofShape = listShape(`roof ${key}`, () => part.roof);
+        const { front, depth } = ghostMaterials(slice, Math.max(roofShape.height, part.turning ? part.turning.at[1] + 1 : 0));
         const clear = new Mesh(shape.geometry, front);
         const behind = new Mesh(shape.geometry, depth);
         [behind.renderOrder, clear.renderOrder] = [1, 2];
         clear.add(behind);
-        const roof = new Mesh(listShape(`roof ${i % 6}`, () => towerRoof(i)).geometry, mark.mesh.material);
-        roof.material = paintedMaterial(mark.glow);
+        const roof = new Mesh(roofShape.geometry, paintedMaterial(mark.glow));
         roof.castShadow = true;
         roof.receiveShadow = true;
-        holder.add(mark.mesh, clear, roof);
+        let roofTop = roofShape.height;
+        let turning: Tower['turning'] = null;
+        if (part.turning) {
+          const { at, model, axis, pace } = part.turning;
+          const turner = listShape(`turning ${key}`, () => model);
+          const mesh = new Mesh(turner.geometry, roof.material);
+          mesh.position.set(...at);
+          mesh.castShadow = true;
+          roof.add(mesh);
+          roofTop = Math.max(roofTop, at[1] + turner.height);
+          turning = { mesh, axis, pace };
+        }
+        holder.add(lot, mark.mesh, clear, roof);
         budget.add(holder);
-        return { key, label, holder, roof, clear, slice, mark, low: 0, high: 0, toLow: 0, toHigh: 0 };
+        return { key, label, holder, roof, roofTop, turning, clear, slice, mark, low: 0, high: 0, toLow: 0, toHigh: 0 };
       });
     }
     parts.forEach((part, i) => {
@@ -1255,7 +1284,7 @@ const createEngine = (): CityEngine => {
       tower.slice.high.value = tower.high;
       tower.roof.position.y = tower.slice.low.value;
       tower.clear.visible = tower.high - tower.low > 0.05;
-      tower.mark.height = Math.max(tower.high, tower.low);
+      tower.mark.height = Math.max(tower.high, tower.low + tower.roofTop);
     }
     return moving;
   };
@@ -1267,6 +1296,20 @@ const createEngine = (): CityEngine => {
   scene.add(checklist);
   let plots: Plot[] = [];
   let checklistReach = 13;
+  let checklistSize: [across: number, deep: number] = [20, 16];
+  let townStrollers: ReturnType<typeof makeStrollers> | null = null;
+  /** The site sinks away as the house comes up. */
+  const layPlot = ({ mark: { mesh }, grown, site }: Plot) => {
+    mesh.visible = grown > 0.01;
+    mesh.scale.set(0.6 + grown * 0.4, Math.max(0.001, grown), 0.6 + grown * 0.4);
+    const left = Math.max(0, 1 - grown * 1.6);
+    placer.position.set(mesh.position.x, 0.452, mesh.position.z);
+    placer.rotation.set(0, 0, 0);
+    placer.scale.set(left ? 1 : 0, left, left ? 1 : 0);
+    placer.updateMatrix();
+    site.mesh.setMatrixAt(site.no, placer.matrix);
+    site.mesh.instanceMatrix.needsUpdate = true;
+  };
   const syncChecklist = (items: Extract<ModelScene, { kind: 'checklist' }>['plots']) => {
     const before = new Map(plots.map((plot) => [plot.key, plot.grown]));
     if (plots.map((plot) => plot.key).join() !== items.map((item) => item.key).join()) {
@@ -1278,44 +1321,49 @@ const createEngine = (): CityEngine => {
       });
       const across = Math.max(4, Math.ceil(Math.sqrt(items.length * 1.35)));
       const rows = Math.max(1, Math.ceil(items.length / across));
-      const [w, d] = [across * 2.15 + 1.5, rows * 2.15 + 1.5];
-      const lawn = new Mesh(shapeOf(townGround(across, rows, 2.15, homeRegion)), scenery);
+      const [w, d] = [across * STEP + 1.5, rows * STEP + 1.5];
+      const lawn = new Mesh(shapeOf(townGround(across, rows, items.length, homeRegion)), scenery);
       lawn.position.y = 0.4;
       lawn.castShadow = true;
       lawn.receiveShadow = true;
-      checklist.add(boardUnder(w, d), lawn);
+      townStrollers ??= makeStrollers(shapeOf);
+      townStrollers.send(townStrolls(across, rows, 0.4 + 0.07));
+      checklist.add(boardUnder(w, d), lawn, townStrollers.group);
       checklistReach = Math.max(8, Math.hypot(w, d) * 0.52);
-      // A plot staked out, with bare earth, until there is something on it.
-      const squares = new InstancedMesh(listShape('plot', () => (k) => {
-        k.use('ground', '#b79a80').stack([[soft(1.62, 1.62, 0.1, 2), 0], [soft(1.62, 1.62, 0.1, 2), 0.035]]).use('wood', '#e9dcc6');
-        for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) k.block(x * 0.74, 0, z * 0.74, 0.045, 0.2, 0.045);
-        k.use('plain', '#dc4a7c');
-        for (const at of [-0.74, 0.74]) k.block(0, 0.15, at, 1.48, 0.014, 0.014).block(at, 0.15, 0, 0.014, 0.014, 1.48);
-      }).geometry, scenery, Math.max(1, items.length));
-      squares.count = items.length;
-      squares.receiveShadow = true;
-      squares.frustumCulled = false;
-      checklist.add(squares);
+      checklistSize = [Math.max(9, w), Math.max(7, d)];
+      // A building site for everything there is still to do.
+      const kinds = items.map((item) => hashOf(item.key) % HOUSE_KINDS);
+      // Neighbours at different stages.
+      const stages = kinds.map((kind, i) => siteFor(kind, i * 2 + Math.floor(i / across) * (across % 5 === 0 ? 1 : 0)));
+      const sites = Array.from({ length: SITE_KINDS }, (_, site) => {
+        const count = stages.filter((stage) => stage === site).length;
+        if (!count) return null;
+        const mesh = new InstancedMesh(listShape(`site ${site}`, () => plotSite(site)).geometry, scenery, count);
+        mesh.count = 0;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        checklist.add(mesh);
+        return mesh;
+      });
       plots = items.map((item, i) => {
-        const x = ((i % across) - (across - 1) / 2) * 2.15;
-        const z = (Math.floor(i / across) - (rows - 1) / 2) * 2.15;
-        placer.position.set(x, 0.45, z);
-        placer.rotation.set(0, 0, 0);
-        placer.scale.set(1, 1, 1);
-        placer.updateMatrix();
-        squares.setMatrixAt(i, placer.matrix);
-        const roll = hashOf(item.key);
-        const kind = roll % HOUSE_KINDS;
+        const x = ((i % across) - (across - 1) / 2) * STEP;
+        const z = (Math.floor(i / across) - (rows - 1) / 2) * STEP;
+        const kind = kinds[i];
+        const siteMesh = sites[stages[i]]!;
+        const site = { mesh: siteMesh, no: siteMesh.count };
+        siteMesh.count += 1;
         const shape = listShape(`house ${homeRegion} ${kind}`, () => plotHouse(homeRegion, kind));
         const mark = makeMark('', [0, 0], 0, shape, 1, null, false);
         mark.on = 1;
         mark.mesh.userData.isShared = true;
-        mark.mesh.position.set(x, 0.485, z);
+        mark.mesh.position.set(x, 0.46, z);
         checklist.add(mark.mesh);
         // Already ticked things are standing when the page opens.
         const grown = before.get(item.key) ?? (isFirst && item.done ? 1 : 0);
-        return { key: item.key, mark, grown, to: item.done ? 1 : 0 };
+        return { key: item.key, mark, grown, to: item.done ? 1 : 0, site };
       });
+      plots.forEach(layPlot);
     }
     items.forEach((item, i) => { plots[i].to = item.done ? 1 : 0; });
   };
@@ -1325,9 +1373,9 @@ const createEngine = (): CityEngine => {
       if (Math.abs(plot.to - plot.grown) > 0.002) {
         plot.grown += (plot.to - plot.grown) * share;
         moving = true;
-      } else plot.grown = plot.to;
-      plot.mark.mesh.visible = plot.grown > 0.01;
-      plot.mark.mesh.scale.set(0.6 + plot.grown * 0.4, Math.max(0.001, plot.grown), 0.6 + plot.grown * 0.4);
+      } else if (plot.grown === plot.to) continue;
+      else plot.grown = plot.to;
+      layPlot(plot);
     }
     return moving;
   };
@@ -1388,7 +1436,7 @@ const createEngine = (): CityEngine => {
 
   let host: HTMLElement | null = null;
   /** The room the stage's own controls take along its top, left and right. */
-  const controls = { left: 0, right: 0, zoomWidth: 0, zoomTop: Infinity };
+  const controls = { top: 0, left: 0, right: 0, zoomWidth: 0, zoomTop: Infinity, freeWidth: 0, freeTop: Infinity };
   const measureControls = () => {
     const wide = (name: string) => host?.parentElement?.querySelector<HTMLElement>(name)?.offsetWidth ?? 0;
     const [left, right] = [wide('.city-switch'), wide('.city-controls .city-button')];
@@ -1397,12 +1445,24 @@ const createEngine = (): CityEngine => {
     const zoomButtons = host?.parentElement?.querySelector<HTMLElement>('.city-zoom');
     controls.zoomWidth = zoomButtons?.offsetWidth ? zoomButtons.offsetWidth + 18 : 0;
     controls.zoomTop = controls.zoomWidth && zoomButtons ? zoomButtons.offsetTop - 34 : Infinity;
+    const along = host?.parentElement?.querySelector<HTMLElement>('.city-controls');
+    controls.top = along ? along.offsetTop + along.offsetHeight + 8 : 0;
+    const below = host?.parentElement?.querySelector<HTMLElement>('.city-below');
+    controls.freeWidth = below?.offsetWidth ? below.offsetLeft + below.offsetWidth + 6 : 0;
+    controls.freeTop = controls.freeWidth && below ? below.offsetTop - 34 : Infinity;
   };
 
   /* ---------- Camera ---------- */
 
   const now = { x: 0, y: 1, z: 0, away: 120, turn: 1.9, tilt: 0.62 };
   const goal = { ...now };
+  /** The view that was last asked for; zooming out by hand leads back to it. */
+  const home = { ...now };
+  /** How quickly the camera gets where it is going: unhurried when flying, at once when it is moved by hand. */
+  let haste = 3.6;
+  /** Looking around freely, and what one finger does then. */
+  let roams = false;
+  let grip: 'move' | 'turn' = 'move';
   let isFirstView = true;
   /** What the camera was last pointed at: a city, or the kind of model. */
   let framed: BuiltCity | string | null = null;
@@ -1457,6 +1517,8 @@ const createEngine = (): CityEngine => {
     while (angle - now.turn > Math.PI) angle -= Math.PI * 2;
     while (angle - now.turn < -Math.PI) angle += Math.PI * 2;
     Object.assign(goal, view, { turn: angle });
+    Object.assign(home, goal);
+    haste = 3.6;
     // Another city, or another kind of model, is not something to glide across to: it starts in its place.
     const scene = current?.kind === 'city' ? onShow : (current?.kind ?? null);
     const isNewScene = scene !== framed;
@@ -1619,8 +1681,10 @@ const createEngine = (): CityEngine => {
     });
   };
 
-  const frameScene = () => {
+  const frameScene = (isAsked = false) => {
     if (!current) return;
+    // Somebody looking around is left where they are, until another city comes.
+    if (roams && !isAsked && framed === (current.kind === 'city' ? onShow : current.kind)) return;
     if (current.kind === 'budget') {
       const tower = towers.find(({ key }) => key === (current as { focus: string | null }).focus);
       if (tower) lookAt(tower.holder.position.x * 0.55, 3.6, tower.holder.position.z * 0.5, 9.5, 0.5, 0.42);
@@ -1628,7 +1692,17 @@ const createEngine = (): CityEngine => {
       return;
     }
     if (current.kind === 'checklist') {
-      lookAt(0, 0.6, 0, checklistReach, 0.55, 0.66);
+      // As close as the whole town still fits, and more from above where there is height to spare.
+      const [turn, tilt] = [0.55, (camera.aspect || 1) < 1.15 ? 0.8 : 0.66];
+      const [sin, cos, sinTilt, cosTilt] = [Math.sin(turn), Math.cos(turn), Math.sin(tilt), Math.cos(tilt)];
+      const [w, d] = checklistSize;
+      let away = 0;
+      for (const x of [-w / 2, w / 2]) for (const z of [-d / 2, d / 2]) for (const y of [-1.7, 1]) {
+        const near = x * sin * cosTilt + y * sinTilt + z * cos * cosTilt;
+        const [side, up] = [x * cos - z * sin, y * cosTilt - (x * sin + z * cos) * sinTilt];
+        away = Math.max(away, near + Math.max(Math.abs(side) / (0.95 * (camera.aspect || 1)), Math.abs(up) / 0.9) / HALF_VIEW);
+      }
+      aimAt({ x: 0, y: 0.6, z: 0, turn, tilt, away });
       return;
     }
     const built = onShow;
@@ -1717,6 +1791,7 @@ const createEngine = (): CityEngine => {
     }
     for (const { group } of cities.values()) group.visible = group === onShow?.group;
     table.visible = next.kind !== 'city';
+    world.board.value = next.kind === 'city' ? 0 : 1;
     sheet.visible = next.kind === 'city';
     budget.visible = next.kind === 'budget';
     checklist.visible = next.kind === 'checklist';
@@ -1767,7 +1842,8 @@ const createEngine = (): CityEngine => {
       const isTaken = (at: number, size: number, up: number) =>
         up < 4
         || (up > controls.zoomTop && at + size / 2 > width - controls.zoomWidth)
-        || (up < TOP_CONTROLS && (at - size / 2 < controls.left || (controls.right > 0 && at + size / 2 > width - controls.right)))
+        || (up > controls.freeTop && at - size / 2 < controls.freeWidth)
+        || (up < controls.top && (at - size / 2 < controls.left || (controls.right > 0 && at + size / 2 > width - controls.right)))
         || used.some(([ux, uy, usize]) => Math.abs(ux - at) < (usize + size) / 2 + 5 && Math.abs(uy - up) < 34);
       const findRoom = (size: number, at: number) => (numbered || current?.kind === 'budget' ? [0, 36, 54, 72] : label.isOffer ? [0, 36] : [0]).find((lift) => !isTaken(at, size, y - lift));
       let lift = findRoom(label.width, kept);
@@ -1903,6 +1979,9 @@ const createEngine = (): CityEngine => {
   const fingers = new Map<number, [number, number]>();
   /** How fast a drag was turning the model as it was let go, in radians a second. */
   let spin = 0;
+  /** How fast it was sliding, in pixels a second. */
+  const glide = { x: 0, y: 0 };
+  let sunMoved = 0;
   let lastMove = 0;
   let isInView = true;
   let shownNorth = '';
@@ -1917,7 +1996,7 @@ const createEngine = (): CityEngine => {
     if (settledFor < 2) keepPace((time - last) / 1000);
     const elapsed = Math.min(0.05, (time - last) / 1000 || 0.016);
     last = time;
-    const follow = calm.matches ? 1 : 1 - Math.exp(-elapsed * 3.6);
+    const follow = calm.matches ? 1 : 1 - Math.exp(-elapsed * haste);
     let moving = false;
     for (const part of Object.keys(now) as (keyof typeof now)[]) {
       const step = goal[part] - now[part];
@@ -1956,6 +2035,13 @@ const createEngine = (): CityEngine => {
       spin *= Math.exp(-elapsed * 3.4);
       moving = true;
     }
+    if (Math.hypot(glide.x, glide.y) > 12 && !fingers.size) {
+      slide(glide.x * elapsed, glide.y * elapsed);
+      const slower = Math.exp(-elapsed * 4.4);
+      glide.x *= slower;
+      glide.y *= slower;
+      moving = true;
+    }
     if (Math.abs(covered - coveredNow) > 0.5) {
       coveredNow += (covered - coveredNow) * follow;
       const [width, height] = [root.clientWidth, root.clientHeight];
@@ -1965,6 +2051,11 @@ const createEngine = (): CityEngine => {
     settledFor = moving ? 0 : settledFor + 1;
     // Zoomed or moved by hand, the shadows follow once it comes to rest.
     if (settledFor === 4) aimSun();
+    // On a long way across the city they come along.
+    else if (moving && roams && time - sunMoved > 350 && Math.hypot(goal.x - lit.x, goal.z - lit.z) > lit.size * 0.5) {
+      sunMoved = time;
+      aimSun();
+    }
     const north = now.turn.toFixed(2);
     if (north !== shownNorth) {
       shownNorth = north;
@@ -1974,9 +2065,21 @@ const createEngine = (): CityEngine => {
       onShow?.motion?.(time / 1000);
       onShow?.traffic?.move(time / 1000);
       if (path.length) walker.position.copy(path[Math.floor(((time / 1000) * 7) % path.length)]);
+      if (current?.kind === 'budget') {
+        budgetStrollers?.move(elapsed);
+        for (const { turning } of towers) if (turning) turning.mesh.rotation[turning.axis] = (time / 1000) * turning.pace;
+      } else if (current?.kind === 'checklist') townStrollers?.move(elapsed);
     }
     const flat = Math.cos(now.tilt);
     camera.position.set(now.x + Math.sin(now.turn) * flat * now.away, now.y + Math.sin(now.tilt) * now.away, now.z + Math.cos(now.turn) * flat * now.away);
+    // Low over the hills it stays above the ground.
+    if (onShow && now.away < 40 && onShow.land.isOn(camera.position.x, camera.position.z)) camera.position.y = Math.max(camera.position.y, onShow.land.surfaceAt(camera.position.x, camera.position.z) + 0.4);
+    // Up close, what is right before the eye is drawn too.
+    const near = Math.max(0.3, Math.min(2, now.away * 0.2));
+    if (Math.abs(camera.near / near - 1) > 0.04) {
+      camera.near = near;
+      camera.updateProjectionMatrix();
+    }
     camera.lookAt(now.x, now.y, now.z);
     camera.updateMatrixWorld();
     world.sun.value.copy(SUN_WAY).transformDirection(camera.matrixWorldInverse);
@@ -2011,29 +2114,98 @@ const createEngine = (): CityEngine => {
 
   /* ---------- Hands on ---------- */
 
-  const zoom = (factor: number) => {
-    goal.away = Math.max(10, Math.min(190, goal.away * factor));
+  /** Looks at another spot on the ground, no further than the edge of the model. */
+  const lookOver = (x: number, z: number) => {
+    const limit = onShow?.land.side ?? 9;
+    goal.x = Math.max(-limit, Math.min(limit, x));
+    goal.z = Math.max(-limit, Math.min(limit, z));
+    if (onShow) goal.y = onShow.land.surfaceAt(goal.x, goal.z);
+  };
+  /** Moves the ground along with a finger, by so many pixels. */
+  const slide = (dx: number, dy: number) => {
+    const step = (2 * HALF_VIEW * now.away) / Math.max(1, root.clientHeight);
+    const [across, along] = [dx * step, (dy * step) / Math.max(0.35, Math.sin(now.tilt))];
+    const [sin, cos] = [Math.sin(now.turn), Math.cos(now.turn)];
+    lookOver(goal.x - across * cos - along * sin, goal.z + across * sin - along * cos);
+    now.x = goal.x;
+    now.z = goal.z;
+  };
+  /** Closer or further off. What is under `at`, a spot on the stage, stays there. */
+  /** What is under the pointer on one of the boards: a building, or the ground. */
+  const boardAt = ([px, py]: [x: number, y: number], away: number) => {
+    const [width, height] = [root.clientWidth || 1, root.clientHeight || 1];
+    const [a, b] = [((px / width) * 2 - 1) * HALF_VIEW * camera.aspect, (1 - (py / height) * 2) * HALF_VIEW];
+    const [sin, cos, sinTilt, cosTilt] = [Math.sin(goal.turn), Math.cos(goal.turn), Math.sin(goal.tilt), Math.cos(goal.tilt)];
+    const eye = new Vector3(goal.x + sin * cosTilt * away, goal.y + sinTilt * away, goal.z + cos * cosTilt * away);
+    const ray = new Vector3(-sin * cosTilt + a * cos - b * sin * sinTilt, -sinTilt + b * cosTilt, -cos * cosTilt - a * sin - b * cos * sinTilt);
+    let far = Math.min(away * 1.6, ray.y < -0.01 ? (eye.y - 0.55) / -ray.y : Infinity);
+    if (current?.kind === 'budget') for (const { holder: { position }, mark } of towers) {
+      // Where the look goes into the box round it, and where it comes out.
+      const [into, out] = (['x', 'y', 'z'] as const).reduce<[number, number]>(([from, to], side) => {
+        const [low, high] = side === 'y' ? [0.5, 0.5 + mark.height] : [position[side] - 1.1, position[side] + 1.1];
+        const [one, two] = [(low - eye[side]) / (ray[side] || 1e-6), (high - eye[side]) / (ray[side] || 1e-6)];
+        return [Math.max(from, Math.min(one, two)), Math.min(to, Math.max(one, two))];
+      }, [0, Infinity]);
+      if (into < out && into < far) far = into;
+    }
+    const spot = eye.addScaledVector(ray, far);
+    const [wide, deep] = current?.kind === 'budget' ? [9, 6.2] : [checklistReach, checklistReach];
+    return spot.set(Math.max(-wide, Math.min(wide, spot.x)), Math.max(0.5, spot.y), Math.max(-deep, Math.min(deep, spot.z)));
+  };
+  const zoom = (factor: number, at?: [x: number, y: number]) => {
+    const before = goal.away;
+    const isBoard = current?.kind === 'budget' || current?.kind === 'checklist';
+    goal.away = Math.max(roams ? 3.4 : isBoard ? 4.6 : 7, Math.min(isBoard ? home.away * 1.3 : 190, before * factor));
+    const share = 1 - goal.away / before;
+    if (at && share > 0 && isBoard) {
+      const spot = boardAt(at, before);
+      goal.x += (spot.x - goal.x) * share;
+      goal.y += (spot.y - goal.y) * share;
+      goal.z += (spot.z - goal.z) * share;
+    } else if (at && share > 0) {
+      const [width, height] = [root.clientWidth || 1, root.clientHeight || 1];
+      const [a, b] = [((at[0] / width) * 2 - 1) * HALF_VIEW * camera.aspect, (1 - (at[1] / height) * 2) * HALF_VIEW];
+      const [sin, cos, sinTilt, cosTilt] = [Math.sin(goal.turn), Math.cos(goal.turn), Math.sin(goal.tilt), Math.cos(goal.tilt)];
+      // Where that spot meets the ground; towards the horizon, only so far.
+      const far = Math.min(before * 2.2, (before * sinTilt) / Math.max(0.05, sinTilt - b * cosTilt));
+      const [x, z] = [sin * cosTilt * before + far * (-sin * cosTilt + a * cos - b * sin * sinTilt), cos * cosTilt * before + far * (-cos * cosTilt - a * sin - b * cos * sinTilt)];
+      lookOver(goal.x + x * share, goal.z + z * share);
+    } else if (!roams && share < 0) {
+      // On the way out it finds its way back to the middle.
+      const back = Math.min(1, -share);
+      goal.x += (home.x - goal.x) * back;
+      goal.y += (home.y - goal.y) * back;
+      goal.z += (home.z - goal.z) * back;
+    }
+    haste = 9;
     wake();
+  };
+  const isUsed = () => root.dispatchEvent(new CustomEvent('model-turned', { bubbles: true }));
+  const tiltBy = (dy: number) => {
+    goal.tilt = Math.max(roams ? 0.1 : 0.2, Math.min(roams ? 1.5 : 1.35, goal.tilt + dy * 0.005));
+    now.tilt = goal.tilt;
   };
   const turnBy = (dx: number, dy: number, canTilt: boolean) => {
     goal.turn -= dx * 0.0075;
     now.turn -= dx * 0.0075;
-    if (canTilt) {
-      goal.tilt = Math.max(0.2, Math.min(1.35, goal.tilt + dy * 0.005));
-      now.tilt = goal.tilt;
-    }
-    root.dispatchEvent(new CustomEvent('model-turned', { bubbles: true }));
+    if (canTilt) tiltBy(dy);
+    isUsed();
     wake();
   };
   let travelled = 0;
   let spread = 0;
   let between: [number, number] = [0, 0];
+  let slant = 0;
+  /** What two fingers have done so far while looking around, and what that turned out to mean. */
+  const pinch = { apart: 0, along: 0, means: null as 'zoom' | 'tilt' | null };
   canvas.addEventListener('pointerdown', (event) => {
     fingers.set(event.pointerId, [event.clientX, event.clientY]);
     canvas.setPointerCapture(event.pointerId);
     if (fingers.size === 1) travelled = 0;
     spread = 0;
     spin = 0;
+    Object.assign(glide, { x: 0, y: 0 });
+    Object.assign(pinch, { apart: 0, along: 0, means: null });
   });
   canvas.addEventListener('pointermove', (event) => {
     const finger = fingers.get(event.pointerId);
@@ -2043,33 +2215,57 @@ const createEngine = (): CityEngine => {
     fingers.set(event.pointerId, [event.clientX, event.clientY]);
     travelled += Math.abs(dx) + Math.abs(dy);
     if (fingers.size === 1) {
-      turnBy(dx, dy, tilts || event.pointerType === 'mouse');
       const since = Math.max(4, event.timeStamp - lastMove) / 1000;
       lastMove = event.timeStamp;
+      // The right or middle button, or Shift, does what the left one doesn't.
+      const isOther = event.pointerType === 'mouse' && ((event.buttons & 6) !== 0 || event.shiftKey);
+      if (roams && (grip === 'move') !== isOther) {
+        slide(dx, dy);
+        const keep = since > 0.1 ? 0 : 0.6;
+        glide.x = keep * glide.x + (keep ? 0.4 * (dx / since) : 0);
+        glide.y = keep * glide.y + (keep ? 0.4 * (dy / since) : 0);
+        isUsed();
+        wake();
+        return;
+      }
+      turnBy(dx, dy, roams || tilts || event.pointerType === 'mouse');
       spin = since > 0.1 ? 0 : Math.max(-4, Math.min(4, spin * 0.6 + ((-dx * 0.0075) / since) * 0.4));
       return;
     }
     const [a, b] = [...fingers.values()];
     const distance = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
     const centre: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const lies = Math.atan2(b[1] - a[1], b[0] - a[0]);
     if (spread) {
-      zoom(spread / distance);
-      now.away = goal.away;
-      // Two fingers also slide the model.
-      const scale = now.away * 0.00095;
-      const mx = (centre[0] - between[0]) * scale;
-      const my = (centre[1] - between[1]) * scale;
-      const cos = Math.cos(now.turn);
-      const sin = Math.sin(now.turn);
-      const limit = onShow?.land.side ?? 20;
-      goal.x = Math.max(-limit, Math.min(limit, goal.x - mx * cos - my * sin));
-      goal.z = Math.max(-limit, Math.min(limit, goal.z + mx * sin - my * cos));
-      now.x = goal.x;
-      now.z = goal.z;
+      let twist = lies - slant;
+      if (twist > Math.PI) twist -= Math.PI * 2;
+      if (twist < -Math.PI) twist += Math.PI * 2;
+      const { left, top } = canvas.getBoundingClientRect();
+      if (roams) {
+        // Both fingers up or down together tilt it; anything else zooms, turns and moves it, as on a map.
+        pinch.apart += Math.abs(distance - spread) + Math.abs(twist) * distance * 0.5;
+        pinch.along += centre[1] - between[1];
+        if (!pinch.means && Math.max(pinch.apart, Math.abs(pinch.along)) > 14) pinch.means = Math.abs(pinch.along) > pinch.apart * 1.4 ? 'tilt' : 'zoom';
+        if (pinch.means === 'tilt') tiltBy(centre[1] - between[1]);
+        if (pinch.means === 'zoom') {
+          goal.turn += twist;
+          now.turn += twist;
+        }
+        isUsed();
+      }
+      if (!roams || pinch.means === 'zoom') {
+        zoom(spread / distance, [centre[0] - left, centre[1] - top]);
+        now.away = goal.away;
+        // Two fingers also slide the model.
+        slide(centre[0] - between[0], centre[1] - between[1]);
+      }
+      wake();
     }
     spread = distance;
     between = centre;
+    slant = lies;
   });
+  canvas.addEventListener('contextmenu', (event) => { if (roams) event.preventDefault(); });
   /** The real place under a spot on the screen: where a line from the eye first meets the ground. */
   const groundAt = (x: number, y: number): [number, number] | null => {
     if (!onShow) return null;
@@ -2111,22 +2307,39 @@ const createEngine = (): CityEngine => {
     const wasOne = fingers.size === 1;
     fingers.delete(event.pointerId);
     spread = 0;
-    if (!wasOne || calm.matches || event.type !== 'pointerup' || event.timeStamp - lastMove > 60) spin = 0;
-    if (event.type === 'pointerup' && wasOne && travelled < 8) pickAt(event.clientX, event.clientY);
+    if (!wasOne || calm.matches || event.type !== 'pointerup' || event.timeStamp - lastMove > 60) {
+      spin = 0;
+      Object.assign(glide, { x: 0, y: 0 });
+    }
+    if (event.type === 'pointerup' && wasOne && travelled < 8 && event.button !== 2) pickAt(event.clientX, event.clientY);
     wake();
   };
   canvas.addEventListener('pointerup', lift);
   canvas.addEventListener('pointercancel', lift);
-  canvas.addEventListener('wheel', (event) => {
-    // The wheel scrolls the page; with Ctrl or a pinch on a trackpad it zooms.
-    if (!event.ctrlKey && !event.metaKey) return;
+  /** When the page was last scrolled with the wheel: a long scroll that comes over the model goes on. */
+  let scrolledAt = -Infinity;
+  window.addEventListener('wheel', (event) => {
+    if (event.timeStamp - scrolledAt < 220 || !root.contains(event.target as Node)) scrolledAt = event.timeStamp;
+  }, { capture: true, passive: true });
+  root.addEventListener('wheel', (event) => {
+    const isPinch = event.ctrlKey || event.metaKey;
+    if (!isPinch && !roams && scrolledAt === event.timeStamp) return;
     event.preventDefault();
-    zoom(Math.exp(event.deltaY * 0.008));
+    const { left, top } = canvas.getBoundingClientRect();
+    const by = Math.max(-140, Math.min(140, event.deltaY * (event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? 120 : 1)));
+    zoom(Math.exp(by * (isPinch ? 0.009 : 0.0017)), [event.clientX - left, event.clientY - top]);
+    isUsed();
   }, { passive: false });
   canvas.addEventListener('keydown', (event) => {
-    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+    const way = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[event.key];
+    if (way && (roams || way[0])) {
       event.preventDefault();
-      turnBy(event.key === 'ArrowLeft' ? -24 : 24, 0, false);
+      if (!roams || event.shiftKey || grip === 'turn') return turnBy(way[0] * 24, way[1] * 24, roams);
+      const reach = goal.away * 0.07;
+      const [sin, cos] = [Math.sin(goal.turn), Math.cos(goal.turn)];
+      lookOver(goal.x + (way[0] * cos + way[1] * sin) * reach, goal.z + (way[1] * cos - way[0] * sin) * reach);
+      haste = 9;
+      wake();
     } else if (event.key === '+' || event.key === '=') zoom(0.85);
     else if (event.key === '-') zoom(1.18);
   });
@@ -2137,13 +2350,20 @@ const createEngine = (): CityEngine => {
       shownNorth = '';
       onPick = options.onPick;
       tilts = options.tilts;
+      const wasRoaming = roams;
+      roams = Boolean(options.roams);
+      grip = 'move';
       onState = options.onState;
       onLost = options.onLost;
       onState?.(state);
       covered = 0;
-      canvas.style.touchAction = options.tilts ? 'none' : 'pan-y';
+      canvas.style.touchAction = options.tilts || roams ? 'none' : 'pan-y';
       next.append(root);
+      const { aspect } = camera;
       resize();
+      // A tall screen shows less of what lies to the sides: from further off it is all still there.
+      if (roams && !wasRoaming) goal.away = Math.min(190, goal.away * Math.max(1, Math.min(1.7, aspect / camera.aspect)));
+      if (wasRoaming && !roams) frameScene();
       const sizes = new ResizeObserver(() => { resize(); wake(); });
       sizes.observe(root);
       const views = new IntersectionObserver(([entry]) => {
@@ -2173,9 +2393,9 @@ const createEngine = (): CityEngine => {
       isNight = next;
       wake();
     },
-    zoom,
+    zoom: (factor) => zoom(factor),
     inset(pixels) {
-      if (covered === pixels) return;
+      if (covered === pixels || roams) return;
       covered = pixels;
       frameScene();
       wake();
@@ -2183,6 +2403,14 @@ const createEngine = (): CityEngine => {
     faceNorth() {
       goal.turn = Math.round(now.turn / (Math.PI * 2)) * Math.PI * 2;
       spin = 0;
+      haste = 5;
+      wake();
+    },
+    grip(next) { grip = next; },
+    goBack() {
+      spin = 0;
+      Object.assign(glide, { x: 0, y: 0 });
+      frameScene(true);
       wake();
     },
     offered(key) {

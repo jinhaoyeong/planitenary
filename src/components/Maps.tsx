@@ -244,6 +244,14 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
     });
 
     onItineraryChange({ ...itinerary, days: updatedDays });
+    // The model goes to it, so it is seen where it landed.
+    const itsDay = updatedDays.find((day) => day.day === selectedDay);
+    const itsPlace = itsDay?.activities.findIndex((activity) => activity.name === activityToAdd.name && activity.time === activityToAdd.time) ?? -1;
+    if (itsDay && itsPlace >= 0) {
+      setModelCityName(itsDay.city.trim());
+      setPickedStop(stopKey(itsDay.day, itsPlace));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
     setShowAddModal(false);
     setSearchQuery('');
     setSearchResults([]);
@@ -394,7 +402,6 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   /* A stop the map can't find: its spot is tapped on the model. */
   const startAiming = () => {
     setAimingAt(pickedStop);
-    if (window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: 'smooth' });
   };
   const putStopAt = (coordinates: [number, number]) => {
     onItineraryChange?.({ ...itinerary, days: itinerary.days.map((day) => ({ ...day, activities: day.activities.map((activity, index) => (stopKey(day.day, index) === aimingAt ? { ...activity, coordinates } : activity)) })) });
@@ -418,7 +425,6 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
             zoomControl={false}
             center={mapCenter}
             zoom={allLocations.length > 0 || itinerary.cities.length > 0 ? 13 : 2}
-            scrollWheelZoom={false}
             style={{ height: '100%', width: '100%' }}
           >
             {/* Out of the way of a pin's note, which opens towards the top. */}

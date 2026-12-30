@@ -85,7 +85,6 @@ export default function FlatMap({ scene, onPick, onSpot, isMain, under }: {
           center={centre ?? [20, 0]}
           zoom={centre ? 12 : 2}
           zoomControl={false}
-          scrollWheelZoom={false}
           dragging={isMain || !window.matchMedia('(pointer: coarse)').matches}
           style={{ height: '100%', width: '100%' }}
         >

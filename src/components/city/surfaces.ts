@@ -336,22 +336,23 @@ export const deckMaterial = () => {
 export interface Slice { low: { value: number }; high: { value: number } }
 const SLICE = 'float cut = clamp(position.y, uLow, uHigh);vec3 at = vec3(position.x, cut, position.z);';
 /** Pink glass: clearest where it faces you, with a bright rim, so its shape can be read. Drawn over its own depth, or the far side would show through. */
-export const ghostMaterials = ({ low, high }: Slice = { low: { value: -99 }, high: { value: 999 } }) => {
-  const uniforms = { uLow: low, uHigh: high, uPink: world.pink, uSun: world.sun, uNight: world.night };
+/** `clear` is how far up from its foot it stays thin, so that what stands inside can be seen. */
+export const ghostMaterials = ({ low, high }: Slice = { low: { value: -99 }, high: { value: 999 } }, clear = 0) => {
+  const uniforms = { uClear: { value: clear }, uLow: low, uHigh: high, uPink: world.pink, uSun: world.sun, uNight: world.night };
   const front = new ShaderMaterial({
     uniforms,
     transparent: true,
     depthWrite: false,
     vertexShader: `uniform float uLow;uniform float uHigh;varying vec3 vTo;varying vec3 vOut;varying float vUp;void main(){${SLICE}
       vec4 seen = modelViewMatrix * vec4(at, 1.);vTo = -seen.xyz;vOut = normalMatrix * normal;vUp = at.y;gl_Position = projectionMatrix * seen;}`,
-    fragmentShader: `uniform float uLow;uniform vec3 uPink;uniform vec3 uSun;uniform float uNight;varying vec3 vTo;varying vec3 vOut;varying float vUp;void main(){
+    fragmentShader: `uniform float uLow;uniform float uClear;uniform vec3 uPink;uniform vec3 uSun;uniform float uNight;varying vec3 vTo;varying vec3 vOut;varying float vUp;void main(){
       if (vUp < uLow + .006) discard; // what is folded away at the foot
       vec3 out1 = normalize(vOut);
       float rim = pow(1. - abs(dot(normalize(vTo), out1)), 2.);
       float lit = .5 + .5 * dot(out1, uSun);
       float line = .8 + .2 * smoothstep(.1, .4, abs(fract(vUp * 9.) - .5));
       vec3 tone = mix(uPink * .55, mix(uPink, vec3(1., .62, .74), .62), smoothstep(.15, .95, lit)) + vec3(1., .7, .82) * rim * .3;
-      gl_FragColor = vec4(tone * mix(1., .8, uNight), (.56 + .34 * rim) * line);}`,
+      gl_FragColor = vec4(tone * mix(1., .8, uNight), (.56 + .34 * rim) * line * (uClear > 0. ? mix(.36, .9, smoothstep(uClear * .9, uClear * 1.5, vUp - uLow)) : 1.));}`,
   });
   const depth = new ShaderMaterial({
     uniforms,

@@ -1,4 +1,5 @@
 import { TAU, around, corners, mix, rect, ring, vec, type Kit, type P2, type P3, type RoofOptions } from '../kit';
+import { anyWay, folk, someone } from './folk';
 
 /** The parts models share: trees, columns, arches, halls, pagodas, houses and stalls. */
 
@@ -235,16 +236,17 @@ export const awning = (k: Kit, x: number, y: number, z: number, w: number, d: nu
     k.face([[a, y - 0.03, z + d], [b, y - 0.03, z + d], [b, y, z + d], [a, y, z + d]]).face([[b, y - 0.03, z + d - 0.002], [a, y - 0.03, z + d - 0.002], [a, y, z + d - 0.002], [b, y, z + d - 0.002]]);
   }
 };
-export const person = (k: Kit, x: number, z: number, tone = '#d2527b', y = 0, h = 0.15) => {
-  k.use('plain', tone).lathe(x, z, [[h * 0.1, y], [h * 0.17, y + h * 0.3], [h * 0.15, y + h * 0.62], [h * 0.05, y + h * 0.76]], 7);
-  k.use('plain', '#e8bf9f').ball(x, y + h * 0.88, z, h * 0.11, h * 0.13, h * 0.11, 7);
+/** Somebody standing about, in a top of this colour. */
+export const person = (k: Kit, x: number, z: number, tone = '#d2527b', y = 0, h = 0.15, turn?: number) => {
+  const seed = Math.round(x * 131 + z * 57) + 7;
+  folk(k, x, y, z, h, { ...someone(seed), top: tone }, { few: true, turn: turn ?? anyWay(seed), legs: seed % 3 ? 'step' : 'stand', arms: seed % 3 ? [0.35, -0.3] : [0.1, 0.1] });
 };
-const COATS = ['#d2527b', '#3f6f9a', '#e9e4da', '#d99a3a', '#4b5a52', '#a8443a', '#7d6aa5', '#2f3a48'];
 /** A few people about, always the same ones in the same place. */
-export const people = (k: Kit, count: number, x: number, z: number, w: number, d: number, y = 0) => {
+export const people = (k: Kit, count: number, x: number, z: number, w: number, d: number, y = 0, h = 0.155) => {
   for (let i = 0; i < count; i += 1) {
     const [a, b] = [Math.sin(i * 12.9 + x * 7 + 1) * 43758.5, Math.sin(i * 78.2 + z * 5 + 2) * 23421.6];
-    person(k, x + (a - Math.floor(a) - 0.5) * w, z + (b - Math.floor(b) - 0.5) * d, COATS[(i * 5 + Math.round(Math.abs(x * 3))) % COATS.length], y);
+    const seed = i * 7 + Math.round(Math.abs(x * 13 + z * 29));
+    folk(k, x + (a - Math.floor(a) - 0.5) * w, y, z + (b - Math.floor(b) - 0.5) * d, h * (0.94 + (seed % 4) * 0.03), someone(seed), { few: true, turn: anyWay(seed), legs: seed % 4 ? 'step' : 'stand', arms: seed % 4 ? [0.35, -0.3] : [0.1, 0.12] });
   }
 };
 export const lantern = (k: Kit, x: number, y: number, z: number, r = 0.05, tone = '#e2412f') => {

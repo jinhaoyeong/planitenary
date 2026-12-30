@@ -164,6 +164,12 @@ export const daysWithPlace = (days: DayPlan[], dayNumber: number, { name, type, 
     return { ...day, activities: [...day.activities, { time, name, type, description: '', ...(coords ? { coordinates: coords } : {}) }] };
   });
 
+/** Whether a stop that was renamed is still the same place: "Hongya Cave" and "Hongya Cave at night" are, "Jiefangbei" isn't. */
+export const isStillThere = (before: string, after: string) => {
+  const [a, b] = [before.trim().toLowerCase(), after.trim().toLowerCase()];
+  return a.includes(b) || b.includes(a) || a.split(/[^\p{L}\p{N}]+/u).some((word) => word.length > 3 && b.includes(word));
+};
+
 /** A place somebody wants to see, picked before the trip has any days. */
 export interface Wish extends NewPlace { city: string }
 

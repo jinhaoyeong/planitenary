@@ -31,7 +31,7 @@ import { PhotoGallery } from './PhotoGallery';
 import { hapticSuccess } from '../lib/haptics';
 import { useSwipe } from '../hooks/useSwipe';
 import { CityStage } from './city/CityStage';
-import { cityOfDay, dayOfKey, dayScene, daysWithPlace, daysWithWishes, stopKey, type NewPlace, type Wish } from '../lib/cityScenes';
+import { cityOfDay, dayOfKey, dayScene, daysWithPlace, daysWithWishes, isStillThere, isWorthAsking, stopKey, type NewPlace, type Wish } from '../lib/cityScenes';
 import { useModelCities } from '../hooks/useModelCities';
 
 const ICON_OPTIONS: { id: ActivityType, icon: any, label: string }[] = [
@@ -176,7 +176,7 @@ const tripCostSign = (itinerary: Pick<Itinerary, 'homeCountry' | 'destinationCou
   };
 };
 
-const ActivityItem = ({ activity, number, isUpClose, onLook, isEditing, onEdit, onCancel, onDelete, costSign = () => '¥', localMap }: { 
+const ActivityItem = ({ activity, number, isUpClose, onLook, spot, onPlace, isEditing, onEdit, onCancel, onDelete, costSign = () => '¥', localMap }: { 
   activity: Activity; 
   /** Its place in the day, as on the model. */
   number: number;
@@ -184,6 +184,10 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, isEditing, onEdit, 
   isUpClose: boolean;
   /** Shows it on the model, or the whole day again. */
   onLook: () => void;
+  /** Set while its place on the model is only near enough: it is being looked up, or the map has no such name. */
+  spot?: 'looking' | 'unknown' | null;
+  /** Lets its place be pointed out on the model. */
+  onPlace?: () => void;
   isEditing: boolean;
   onEdit?: (updated: Activity) => void;
   onCancel?: () => void;
@@ -773,6 +777,16 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, isEditing, onEdit, 
           </div>
         </div>
         {activity.description && <p className="text-[15px] text-slate-500 dark:text-slate-400 leading-relaxed mb-3">{activity.description}</p>}
+        {spot && (
+          <p className="text-[15px] leading-relaxed mb-3" style={{ color: 'var(--ink-muted)' }} role="status">
+            {spot === 'looking' ? 'Looking up its spot on the map…' : 'The map doesn’t know this name, so it stands near your other stops.'}
+            {spot === 'unknown' && onPlace && (
+              <button type="button" onClick={onPlace} className="filter-chip !text-[13px] mt-2 flex">
+                <MapPin className="w-4 h-4 shrink-0" aria-hidden="true" /> Show where it is
+              </button>
+            )}
+          </p>
+        )}
 
         {(reactionA || reactionB) && (
           <div className="mb-3 inline-flex items-center gap-1.5 rounded-full bg-slate-100/90 dark:bg-slate-800/90 px-2 py-1">
@@ -1255,6 +1269,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     }
 
     const updatedTime = normalizeTimeInput(updated.time) || '09:00';
+    // Another place now: the spot of the one before is not its own.
+    const before = targetDay.activities[activityIndex];
+    if (updated.coordinates && String(updated.coordinates) === String(before.coordinates) && !isStillThere(before.name, updated.name)) updated = { ...updated, coordinates: undefined };
     const updatedDays = customItinerary.days.map((day, idx) => {
       if (idx !== dayIndex) return day;
       const updatedActivities = day.activities.map((activity, activityIdx) =>
@@ -1307,6 +1324,13 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     const updatedItinerary = { ...customItinerary, days: updatedDays };
     setCustomItinerary(updatedItinerary);
     onItineraryChange?.(updatedItinerary); // Ensure this propagates up
+    // The model goes to it, so it is seen where it landed.
+    const placed = updatedDays.find((day) => day.day === targetDayNumber)?.activities.findIndex((activity) => activity.name === activityToAdd.name && activity.time === activityToAdd.time) ?? -1;
+    if (placed >= 0 && targetDayNumber === selectedDay) {
+      const key = stopKey(targetDayNumber, placed);
+      setFocusedStop(key);
+      window.setTimeout(() => showStopCard(key), 450);
+    }
     setShowAddModal(false);
     setSearchQuery('');
     setSearchResults([]);
@@ -1503,6 +1527,23 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     const city = currentDay && cityOfDay(cities, currentDay);
     return currentDay && city ? dayScene(city, currentDay, focusedStop) : null;
   }, [cities, currentDay, focusedStop]);
+  /** What there is to say about where a stop stands, when that isn't its real place. */
+  const spotOf = (key: string) => {
+    for (const { name, stops } of cities) {
+      const stop = stops.find((entry) => entry.key === key);
+      if (stop) return stop.isRough && isWorthAsking(stop, name) ? (stop.isUnknown ? 'unknown' as const : 'looking' as const) : null;
+    }
+    return null;
+  };
+  /* A stop the map can't find: its spot is tapped on the model. */
+  const [placingStop, setPlacingStop] = useState<string | null>(null);
+  const placingName = currentDay?.activities.find((_, index) => stopKey(currentDay.day, index) === placingStop)?.name;
+  const putStopAt = (coordinates: [number, number]) => {
+    hapticSuccess();
+    saveDays(customItinerary.days.map((day) => ({ ...day, activities: day.activities.map((activity, index) => (stopKey(day.day, index) === placingStop ? { ...activity, coordinates } : activity)) })));
+    setFocusedStop(placingStop);
+    setPlacingStop(null);
+  };
   /** Flies to a stop, or back to the whole day when it is the one already up close. */
   const lookAtStop = (key: string) => setFocusedStop((current) => (current === key ? null : key));
   const showStopCard = (key: string) => document.getElementById(`stop-${key}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
@@ -2291,7 +2332,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
   return (
     <div className="model-page">
-      {openDayScene && <CityStage scene={openDayScene} onPick={pickOnModel} size={openDayScene.kind === 'city' && openDayScene.offers ? 'normal' : 'short'} stays={!isEditingMode && currentDay.activities.length > 0} adding={{ days: [{ day: currentDay.day, label: `Day ${currentDay.day}` }], add: (place) => addPlaceToDay(place, currentDay.day) }} />}
+      {openDayScene && <CityStage scene={openDayScene} onPick={pickOnModel} size={openDayScene.kind === 'city' && openDayScene.offers ? 'normal' : 'short'} stays={!isEditingMode && currentDay.activities.length > 0} aiming={placingName ? { name: placingName, onSpot: putStopAt, onCancel: () => setPlacingStop(null) } : null} adding={{ days: [{ day: currentDay.day, label: `Day ${currentDay.day}` }], add: (place) => addPlaceToDay(place, currentDay.day) }} />}
       <div className="model-body space-y-5">
       {/* Back to all days, edit, photos; then every day in one swipeable row */}
       <div className="space-y-3">
@@ -2505,6 +2546,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   number={idx + 1}
                   isUpClose={focusedStop === stopKey(currentDay.day, originalIndex)}
                   onLook={() => pickOnModel(stopKey(currentDay.day, originalIndex))}
+                  spot={spotOf(stopKey(currentDay.day, originalIndex))}
+                  onPlace={() => setPlacingStop(stopKey(currentDay.day, originalIndex))}
                   costSign={dayCostSign}
                   localMap={dayLocalMap}
                   isEditing={isEditingMode && editingActivityIndex === originalIndex}
@@ -2525,6 +2568,12 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 </div>
               </motion.div>
             ))}
+
+            {!isEditingMode && currentDay.activities.length > 0 && (
+              <button type="button" onClick={() => handleAddActivity(currentDay.day)} className="pill-btn pill-ghost w-full justify-center min-h-12">
+                <Plus className="w-4 h-4" aria-hidden="true" /> Add a stop
+              </button>
+            )}
 
             {isEditingMode && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

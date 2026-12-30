@@ -846,8 +846,26 @@ textarea.editorial-input {
   gap: 0.5rem;
 }
 .is-short .city-zoom { display: none; }
+/* What stands along the lower left: the way into the free view, and in it what dragging does. */
+.city-below {
+  position: absolute;
+  z-index: 5;
+  left: 0.85rem;
+  bottom: 1.1rem;
+}
+.city-button.is-worded {
+  width: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0 0.95rem 0 0.8rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
 /* While a spot is being chosen the card is under the buttons, and the names let taps through. */
-.city-zoom.is-raised { bottom: 6.6rem; }
+.city-zoom.is-raised,
+.city-below.is-raised { bottom: calc(1.6rem + var(--spot-card, 5.3rem) + env(safe-area-inset-bottom)); }
 /* The note about the street map standing in: a phone has no room beside it. */
 .city-zoom.is-over-notice { display: none; }
 @media (min-width: 48rem) {
@@ -864,7 +882,8 @@ textarea.editorial-input {
   position: absolute;
   z-index: 5;
   left: 0.85rem;
-  bottom: 1.1rem;
+  bottom: 4.4rem;
+  max-width: calc(100% - 5.4rem);
   border-radius: 0.75rem;
   padding: 0.4rem 0.8rem;
   font-size: 0.9rem;
@@ -873,6 +892,45 @@ textarea.editorial-input {
 }
 @media (min-width: 64rem) {
   .is-short .city-zoom { display: grid; }
+}
+/* The free view: the model over the whole screen. */
+.city-free {
+  position: fixed;
+  inset: 0;
+  z-index: 75;
+  overflow: hidden;
+  background: linear-gradient(var(--stage) 62%, var(--bg));
+  overscroll-behavior: none;
+  animation: model-in 0.25s ease both;
+}
+.city-free .city-controls { top: calc(0.85rem + env(safe-area-inset-top)); }
+.city-free .city-zoom,
+.city-free .city-below { bottom: calc(1.1rem + env(safe-area-inset-bottom)); }
+.city-free .city-zoom.is-raised,
+.city-free .city-below.is-raised { bottom: calc(1.6rem + var(--spot-card, 5.3rem) + env(safe-area-inset-bottom)); }
+.city-free .city-hint { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
+.city-free .city-card { bottom: calc(0.85rem + env(safe-area-inset-bottom)); }
+.city-free .city-credit { bottom: calc(0.45rem + env(safe-area-inset-bottom)); }
+.city-free .city-switch button { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.6rem; }
+.coarse-pointer { display: none; }
+@media (pointer: coarse) {
+  .coarse-pointer { display: inline; }
+  .fine-pointer { display: none; }
+}
+/* On a phone the card takes the buttons' place; beside it there is room for them. */
+.city-free .is-under-card { display: none; }
+@media (min-width: 48rem) {
+  .city-free .city-zoom.is-under-card { display: grid; }
+  .city-free .city-below.is-under-card { display: block; }
+}
+/* On a phone the map's credit runs along the very bottom, under the buttons. */
+@media (max-width: 47.99rem) {
+  .city-zoom,
+  .city-below { bottom: 1.75rem; }
+  .city-hint { bottom: 5rem; }
+  .city-free .city-zoom,
+  .city-free .city-below { bottom: calc(1.9rem + env(safe-area-inset-bottom)); }
+  .city-free .city-hint { bottom: calc(5.4rem + env(safe-area-inset-bottom)); }
 }
 /* Points north, whichever way the model is turned. */
 .is-compass svg { transform: rotate(var(--north, 0rad)); }
@@ -955,5 +1013,6 @@ textarea.editorial-input {
 }
 @media (prefers-reduced-motion: reduce) {
   .city-model canvas,
+  .city-free,
   .city-card { animation: none; }
 }

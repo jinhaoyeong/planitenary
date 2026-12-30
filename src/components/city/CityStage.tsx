@@ -1,8 +1,9 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Check, ExternalLink, Minus, Moon, Navigation2, Plus, RotateCw, Sun, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { Check, ExternalLink, Home, Maximize2, Minus, Moon, Move, Navigation2, Plus, Rotate3d, RotateCw, Sun, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTheme } from '../../contexts/ThemeContext';
-import type { ModelScene, NewPlace } from '../../lib/cityScenes';
+import { dayOfKey, type ModelScene, type ModelStop, type NewPlace } from '../../lib/cityScenes';
 import { googleMapsSearchUrl } from '../../lib/destinationPacks';
 import type { CityEngine, CityState, OfferedPlace } from './engine';
 
@@ -13,8 +14,12 @@ let wasTold = false;
 
 /** Said once, until the model has been turned. */
 const TURNED_KEY = 'model-turned';
-const hasTurned = () => {
-  try { return localStorage.getItem(TURNED_KEY) === 'true'; } catch { return true; }
+const ROAMED_KEY = 'model-roamed';
+const wasDone = (key: string) => {
+  try { return localStorage.getItem(key) === 'true'; } catch { return true; }
+};
+const setDone = (key: string) => {
+  try { localStorage.setItem(key, 'true'); } catch { /* It is said again next time. */ }
 };
 
 /** What to do with a sight that is not in the plan yet. */
@@ -84,6 +89,31 @@ function PlaceCard({ offered: { place, far }, city, adding, onClose }: { offered
   );
 }
 
+/** One of the trip's own stops, tapped while looking around. */
+function StopCard({ stop, city, onOpen, onClose }: { stop: ModelStop; city: string; onOpen?: () => void; onClose: () => void }) {
+  return (
+    <>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-bold leading-snug" style={{ letterSpacing: '-0.02em' }}>{stop.name}</h2>
+          <p className="text-[15px]" style={{ color: 'var(--ink-muted)' }}>
+            {stop.isIdea ? 'One of your ideas' : `On day ${dayOfKey(stop.key)}`}{stop.isRough && '. Its real spot isn’t known yet, so it stands close to your other stops.'}
+          </p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close" className="w-11 h-11 -m-2 grid place-items-center shrink-0" style={{ color: 'var(--ink-muted)' }}>
+          <X className="w-5 h-5" aria-hidden="true" />
+        </button>
+      </div>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        {onOpen && <button type="button" onClick={onOpen} className="pill-btn pill-sm pill-primary min-h-11">See details</button>}
+        <a href={googleMapsSearchUrl(`${stop.name} ${city}`)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm pill-ghost min-h-11">
+          <ExternalLink className="w-4 h-4" aria-hidden="true" /> Google Maps
+        </a>
+      </div>
+    </>
+  );
+}
+
 /**
  * The 3D model at the top of a page (beside it on a wide screen). It shows the
  * scene it is given and says which building was tapped. Its code loads on its
@@ -107,13 +137,29 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
 }) {
   const { theme, toggleTheme } = useTheme();
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const freeRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
+  const spotWatch = useRef<ResizeObserver | null>(null);
+  // The buttons stand on top of that card, however many lines its name takes.
+  const spotRef = useCallback((section: HTMLElement | null) => {
+    spotWatch.current?.disconnect();
+    const stage = section?.parentElement;
+    if (!section || !stage) return;
+    spotWatch.current = new ResizeObserver(() => stage.style.setProperty('--spot-card', `${section.offsetHeight}px`));
+    spotWatch.current.observe(section);
+  }, []);
   const [engine, setEngine] = useState<CityEngine | null>(null);
   /** Why there is no model: its code didn't arrive, or the device can't draw it. */
   const [trouble, setTrouble] = useState<'code' | 'graphics' | null>(null);
   const [starts, setStarts] = useState(0);
   const [isTold, setIsTold] = useState(() => wasTold);
-  const [showsHint, setShowsHint] = useState(() => !hasTurned());
+  const [showsHint, setShowsHint] = useState(() => !wasDone(TURNED_KEY));
+  /** Looking around over the whole screen, and what dragging does there. */
+  const [wantsFree, setWantsFree] = useState(false);
+  const [grip, setGrip] = useState<'move' | 'turn'>('move');
+  const [showsHelp, setShowsHelp] = useState(() => !wasDone(ROAMED_KEY));
+  /** The stop that was tapped there. */
+  const [spot, setSpot] = useState<string | null>(null);
   const [state, setState] = useState<CityState>('ready');
   /** The sight up close, for the city it is in. */
   const [offer, setOffer] = useState<{ key: string; city: string; offered: OfferedPlace } | null>(null);
@@ -126,17 +172,32 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
   if (seen !== seenKey) {
     setSeen(seenKey);
     setOffer(null);
+    setSpot(null);
   }
-  const shown = useMemo(() => (offer && scene.kind === 'city' ? { ...scene, focus: offer.key } : scene), [scene, offer]);
+  const isAiming = Boolean(aiming);
+  // Somewhere to point at is easiest found with the whole screen, and the whole city, to hand.
+  const isFree = Boolean(engine) && scene.kind === 'city' && (wantsFree || isAiming);
+  const shown = useMemo(() => (scene.kind === 'city' && (offer || (isFree && spot)) ? { ...scene, focus: offer?.key ?? spot } : scene), [scene, offer, isFree, spot]);
+  const spotted = scene.kind === 'city' && isFree ? scene.city.stops.find(({ key }) => key === spot) : undefined;
+  const leave = useCallback(() => {
+    setWantsFree(false);
+    setSpot(null);
+    setOffer(null);
+    aiming?.onCancel();
+  }, [aiming]);
 
   const pick = useCallback((key: string) => {
     const offered = key.startsWith('offer:') ? engine?.offered(key) : null;
-    if (offered && city) setOffer((current) => (current?.key === key ? null : { key, city, offered }));
-    else {
+    if (offered && city) {
+      setSpot(null);
+      setOffer((current) => (current?.key === key ? null : { key, city, offered }));
+    } else {
       setOffer(null);
-      onPick?.(key);
+      // While looking around it says what it is first; the page behind stays as it was.
+      if (isFree) setSpot((current) => (current === key ? null : key));
+      else onPick?.(key);
     }
-  }, [engine, city, onPick]);
+  }, [engine, city, onPick, isFree]);
   const pickRef = useRef(pick);
   useEffect(() => { pickRef.current = pick; }, [pick]);
 
@@ -154,16 +215,18 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
   }, [starts]);
 
   useLayoutEffect(() => {
-    const host = hostRef.current;
+    const host = isFree ? freeRef.current : hostRef.current;
     if (!engine || !host) return;
     const turned = () => {
-      setShowsHint(false);
-      try { localStorage.setItem(TURNED_KEY, 'true'); } catch { /* It is said again next time. */ }
+      if (isFree) setShowsHelp(false);
+      else setShowsHint(false);
+      setDone(isFree ? ROAMED_KEY : TURNED_KEY);
     };
     host.addEventListener('model-turned', turned);
     const detach = engine.attach(host, {
       onPick: (key) => pickRef.current(key),
       tilts,
+      roams: isFree,
       onState: setState,
       onLost: () => { setEngine(null); setStarts((count) => count + 1); },
     });
@@ -171,11 +234,39 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
       host.removeEventListener('model-turned', turned);
       detach();
     };
-  }, [engine, tilts]);
+  }, [engine, tilts, isFree]);
+  useEffect(() => { if (isFree) engine?.grip(grip); }, [engine, isFree, grip]);
+
+  // The page behind keeps still, and Escape goes back to it.
+  useEffect(() => {
+    if (!isFree) return;
+    const page = document.getElementById('root');
+    const from = document.activeElement;
+    const { overflow } = document.documentElement.style;
+    page?.setAttribute('inert', '');
+    document.documentElement.style.overflow = 'hidden';
+    freeRef.current?.querySelector('canvas')?.focus({ preventScroll: true });
+    return () => {
+      page?.removeAttribute('inert');
+      document.documentElement.style.overflow = overflow;
+      if (from instanceof HTMLElement && from.isConnected) from.focus({ preventScroll: true });
+    };
+  }, [isFree]);
+  useEffect(() => {
+    if (!isFree) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (offer || spot) {
+        setOffer(null);
+        setSpot(null);
+      } else leave();
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [isFree, offer, spot, leave]);
 
   useEffect(() => { engine?.setNight(theme === 'dark'); }, [engine, theme]);
   useEffect(() => { engine?.show(shown); }, [engine, shown]);
-  const isAiming = Boolean(aiming);
   const aimingRef = useRef(aiming);
   useEffect(() => { aimingRef.current = aiming; }, [aiming]);
   useEffect(() => {
@@ -191,6 +282,85 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
   // The streets can stand in for a city; the towers of the budget and the checklist's houses are only gone.
   if (trouble && !isCity && isTold) return null;
 
+  const note = isCity && !trouble && state !== 'ready' && (
+    <div className="city-note" role="status">
+      {state === 'loading' && <p>Building {name} from the map…</p>}
+      {state === 'nowhere' && <p>The map has no place called {name}. Check how it is spelled.</p>}
+      {state === 'failed' && (
+        <>
+          <p>The map of {name} didn’t load.</p>
+          <button type="button" onClick={() => engine?.retry()} className="pill-btn pill-sm pill-primary min-h-11"><RotateCw className="w-4 h-4" aria-hidden="true" /> Try again</button>
+        </>
+      )}
+    </div>
+  );
+  const credit = (
+    <p className="city-credit">
+      Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>, <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>
+    </p>
+  );
+  const whereIsIt = aiming && !offer && (
+    <section ref={spotRef} aria-label="Choose the spot" className={clsx('city-card flex items-center justify-between gap-3', trouble && 'is-over-streets')}>
+      <p className="min-w-0 text-[15px] leading-snug" role="status">
+        <span className="block font-bold line-clamp-2">Where is {aiming.name}?</span>
+        <span style={{ color: 'var(--ink-muted)' }}>Tap its spot. You can move the map or zoom in first.</span>
+      </p>
+      <button type="button" onClick={aiming.onCancel} className="pill-btn pill-sm pill-ghost min-h-11 shrink-0">Cancel</button>
+    </section>
+  );
+  const card = offer ? (
+    <section ref={cardRef} aria-label="Picked sight" className="city-card">
+      <PlaceCard key={offer.key} offered={offer.offered} city={offer.city} adding={adding} onClose={() => setOffer(null)} />
+    </section>
+  ) : spotted && (
+    <section aria-label="Picked stop" className="city-card">
+      <StopCard
+        stop={spotted}
+        city={name}
+        onClose={() => setSpot(null)}
+        onOpen={onPick && (() => {
+          leave();
+          // Tapping what the page already looks at would let go of it.
+          if (focus !== spotted.key) onPick(spotted.key);
+        })}
+      />
+    </section>
+  );
+
+  /* Its own layer over the whole screen, borrowing the same model. */
+  const free = isFree && createPortal(
+    <div className="city-free" role="dialog" aria-modal="true" aria-label={`Looking around ${name}`}>
+      <div ref={freeRef} className="absolute inset-0" />
+      <div className="city-controls">
+        <div className="min-w-0">{!aiming && children}</div>
+        <button type="button" onClick={leave} className="city-button is-worded"><X className="w-5 h-5" aria-hidden="true" /> Close</button>
+      </div>
+      {note}
+      {!card && !aiming && showsHelp && state === 'ready' && (
+        <p className="city-hint">
+          <span className="fine-pointer">Drag to move, scroll to zoom, hold the right button to turn</span>
+          <span className="coarse-pointer">Drag to move, pinch to zoom, twist two fingers to turn</span>
+        </p>
+      )}
+      <div className={clsx('city-below', card && 'is-under-card', aiming && 'is-raised')}>
+        <div className="city-switch" role="group" aria-label="What dragging does">
+          <button type="button" aria-pressed={grip === 'move'} onClick={() => setGrip('move')}><Move className="w-4 h-4" aria-hidden="true" /> Move</button>
+          <button type="button" aria-pressed={grip === 'turn'} onClick={() => setGrip('turn')}><Rotate3d className="w-4 h-4" aria-hidden="true" /> Turn</button>
+        </div>
+      </div>
+      <div className={clsx('city-zoom', card && 'is-under-card', aiming && 'is-raised')}>
+        <button type="button" className="city-button" onClick={() => engine?.goBack()} aria-label="Back to the first view" title="Back to the first view"><Home className="w-5 h-5" aria-hidden="true" /></button>
+        <button type="button" className="city-button is-compass" onClick={() => engine?.faceNorth()} aria-label="Turn north to the top" title="Turn north to the top"><Navigation2 className="w-5 h-5" aria-hidden="true" /></button>
+        <button type="button" className="city-button" onClick={() => engine?.zoom(0.7)} aria-label="Zoom in" title="Zoom in"><Plus className="w-5 h-5" aria-hidden="true" /></button>
+        <button type="button" className="city-button" onClick={() => engine?.zoom(1.4)} aria-label="Zoom out" title="Zoom out"><Minus className="w-5 h-5" aria-hidden="true" /></button>
+      </div>
+      {credit}
+      {whereIsIt}
+      {card}
+    </div>,
+    document.body,
+  );
+
   return (
     <div className={clsx('city-stage', `is-${size}`, stays && (isCity || !trouble) && 'is-staying', trouble && !isCity && 'is-gone')}>
       <div ref={hostRef} className="absolute inset-0" />
@@ -200,7 +370,7 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
         </Suspense>
       )}
       <div className={clsx('city-controls', trouble && !isCity && 'hidden')}>
-        <div className="min-w-0">{children}</div>
+        <div className="min-w-0">{!isFree && children}</div>
         <button
           type="button"
           onClick={toggleTheme}
@@ -226,46 +396,25 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
         </section>
       )}
 
-      {isCity && !trouble && state !== 'ready' && (
-        <div className="city-note" role="status">
-          {state === 'loading' && <p>Building {name} from the map…</p>}
-          {state === 'nowhere' && <p>The map has no place called {name}. Check how it is spelled.</p>}
-          {state === 'failed' && (
-            <>
-              <p>The map of {name} didn’t load.</p>
-              <button type="button" onClick={() => engine?.retry()} className="pill-btn pill-sm pill-primary min-h-11"><RotateCw className="w-4 h-4" aria-hidden="true" /> Try again</button>
-            </>
-          )}
-        </div>
-      )}
+      {!isFree && note}
 
       {showsHint && engine && !offer && !aiming && state === 'ready' && <p className="city-hint">{isCity && scene.offers > 0 ? 'Drag to turn, tap a place' : 'Drag to turn the model'}</p>}
-      {engine && !offer && (
-        <div className={clsx('city-zoom', aiming && 'is-raised')}>
+      {engine && isCity && !offer && !isFree && state === 'ready' && (
+        <div className="city-below">
+          <button type="button" onClick={() => setWantsFree(true)} className="city-button is-worded"><Maximize2 className="w-[1.1rem] h-[1.1rem]" aria-hidden="true" /> Free view</button>
+        </div>
+      )}
+      {engine && !offer && !isFree && (
+        <div className="city-zoom">
           {isCity && size === 'tall' && <button type="button" className="city-button is-compass" onClick={() => engine.faceNorth()} aria-label="Turn north to the top"><Navigation2 className="w-5 h-5" aria-hidden="true" /></button>}
           <button type="button" className="city-button" onClick={() => engine.zoom(0.78)} aria-label="Zoom in"><Plus className="w-5 h-5" aria-hidden="true" /></button>
           <button type="button" className="city-button" onClick={() => engine.zoom(1.28)} aria-label="Zoom out"><Minus className="w-5 h-5" aria-hidden="true" /></button>
         </div>
       )}
-      {isCity && !trouble && !offer && !aiming && (
-        <p className="city-credit">
-          Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>, <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>
-        </p>
-      )}
-      {aiming && !offer && (
-        <section aria-label="Choose the spot" className={clsx('city-card flex items-center justify-between gap-3', trouble && 'is-over-streets')}>
-          <p className="min-w-0 text-[15px] leading-snug" role="status">
-            <span className="block font-bold line-clamp-2">Where is {aiming.name}?</span>
-            <span style={{ color: 'var(--ink-muted)' }}>Tap its spot. You can {trouble ? 'move the map' : 'turn the model'} or zoom in first.</span>
-          </p>
-          <button type="button" onClick={aiming.onCancel} className="pill-btn pill-sm pill-ghost min-h-11 shrink-0">Cancel</button>
-        </section>
-      )}
-      {offer && (
-        <section ref={cardRef} aria-label="Picked sight" className="city-card">
-          <PlaceCard key={offer.key} offered={offer.offered} city={offer.city} adding={adding} onClose={() => setOffer(null)} />
-        </section>
-      )}
+      {isCity && !trouble && !offer && !isFree && credit}
+      {!isFree && whereIsIt}
+      {!isFree && card}
+      {free}
     </div>
   );
 }
