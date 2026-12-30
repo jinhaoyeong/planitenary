@@ -135,7 +135,7 @@ interface BuiltCity {
   laid: Record<'ground' | 'banks' | 'decks' | 'tracks' | 'stations' | 'ropes', Mesh<BufferGeometry, Material>>;
   /** What the land was last levelled for. */
   laidFor: string;
-  trees: { x: number; y: number; z: number; size: number; gone: boolean; wood: InstancedMesh; slot: number }[];
+  trees: { x: number; y: number; z: number; size: number; gone: boolean; /** Gone for the plan, not only for an idea. */ cut: boolean; wood: InstancedMesh; slot: number }[];
   woods: InstancedMesh[];
   region: Region;
   /** How people build there. */
@@ -148,6 +148,10 @@ interface BuiltCity {
   reach: number;
   /** Buildings put up for this trip's own stops. */
   extras: Map<string, Mark>;
+  /** See-through ones for saved ideas. The land isn't changed for them, so they can stay, unseen, while a page shows only the plan. */
+  ideas: Map<string, Mark>;
+  /** Houses, and what grows there, that had to go for the plan; an idea only takes more away while it is seen. */
+  cleared: { houses: Set<House>; isTaken: (x: number, z: number) => boolean };
   islands: Map<Mark, Island>;
   /** Which building each stop is, by the stop's key. */
   markOf: Map<string, Mark>;
@@ -394,18 +398,25 @@ const createEngine = (): CityEngine => {
 
   const placer = new Object3D();
 
+  /** Pink glass is drawn over its own depth. */
+  const seeThrough = (mesh: Mesh<BufferGeometry, Material>) => {
+    const depth = new Mesh(mesh.geometry, ghost.depth);
+    depth.renderOrder = 1;
+    mesh.renderOrder = 2;
+    mesh.add(depth);
+  };
+  // Never seen: with it in the scene the paint for ideas is made at the start with all the rest, not at the first look at one.
+  const glass = new Mesh<BufferGeometry, Material>(new BufferGeometry(), ghost.front);
+  glass.visible = false;
+  seeThrough(glass);
+  scene.add(glass);
   /** A building to pick out: a model of its own colours, or a see-through one for what is only an idea. */
   const makeMark = (name: string, at: Spot, radius: number, shape: ModelShape, size: number, from: number | null, isShared: boolean, isIdea = false): Mark => {
     const { wide, deep, mid } = shape.foot;
     const glow = { value: 0 };
     const mesh = new Mesh<BufferGeometry, Material>(shape.geometry, isIdea ? ghost.front : paintedMaterial(glow));
     mesh.name = name;
-    if (isIdea) {
-      const depth = new Mesh(shape.geometry, ghost.depth);
-      depth.renderOrder = 1;
-      mesh.renderOrder = 2;
-      mesh.add(depth);
-    }
+    if (isIdea) seeThrough(mesh);
     mesh.castShadow = !isIdea;
     mesh.receiveShadow = !isIdea;
     return {
@@ -611,7 +622,8 @@ const createEngine = (): CityEngine => {
     const { mesh, site, footing, size, shape } = mark;
     const grounds = spotsOn(site, 1.05, 37).map(({ x, z }) => (land.isWet(x, z) ? land.waterAt(x, z) - 0.05 : land.heightAt(x, z)));
     const [low, high] = [Math.min(...grounds), Math.max(...grounds)];
-    const level = footing.atWater ? footing.level : Math.max(footing.level, high + 0.002);
+    // An idea has no ground made for it: on a slope it goes into the hill a little, and has a foot on the lower side.
+    const level = footing.atWater || mark.isIdea ? footing.level : Math.max(footing.level, high + 0.002);
     mesh.position.set(site.at[0] + ox, level, site.at[1] + oz);
     mesh.rotation.y = site.turn;
     mesh.scale.setScalar(size);
@@ -622,17 +634,17 @@ const createEngine = (): CityEngine => {
       mesh.remove(old);
       (old.geometry as BufferGeometry).dispose();
     }
-    if (shape && !mark.isIdea && !shape.spans && level - low > 0.03) {
+    if (shape && !shape.spans && level - low > 0.03) {
       const { wide, deep, mid } = shape.foot;
       const wall = (more: number) => soft(wide + more, deep + more, Math.min(wide, deep) * 0.06, 3);
       const drop = (level - low) / size + 0.12;
       const quay = new Mesh(shapeOf((k) => {
         k.use('stone', '#b7aa9a').stack([[wall(0.05), -drop], [wall(0.02), -0.02]], mid[0], mid[1]);
         if (!footing.atWater) k.use('stone', '#cfc4b4').stack([[wall(0.09), -0.055], [wall(0.09), 0.012]], mid[0], mid[1]);
-      }), scenery);
+      }), mark.isIdea ? ghost.front : scenery);
       quay.name = 'footing';
-      quay.castShadow = true;
-      quay.receiveShadow = true;
+      if (mark.isIdea) seeThrough(quay);
+      quay.castShadow = quay.receiveShadow = !mark.isIdea;
       mesh.add(quay);
     }
     if (mesh.parent !== group) group.add(mesh);
@@ -671,7 +683,7 @@ const createEngine = (): CityEngine => {
       const slot = wood.count;
       wood.count += 1;
       wood.setColorAt(slot, tone.setScalar(0.82 + random() * 0.34));
-      return { ...spot, gone: false, wood, slot };
+      return { ...spot, gone: false, cut: false, wood, slot };
     });
     return { woods, trees };
   };
@@ -953,7 +965,7 @@ const createEngine = (): CityEngine => {
     const built: BuiltCity = {
       id, land, streets, group, canvas, picture, painted: '', landmarks, town, cover: coverOf(land, town), trees, woods, region, look, country, view, laid, laidFor: '', traffic: null, dressed: null, waterAt: waterNear(land, view),
       reach: Math.hypot(land.side + Math.abs(view.x), land.side + Math.abs(view.z)) * 1.01,
-      extras: new Map(), islands, markOf: new Map(), rough: new Set(), stopsKey: '',
+      extras: new Map(), ideas: new Map(), cleared: { houses: new Set(), isTaken: () => false }, islands, markOf: new Map(), rough: new Set(), stopsKey: '',
       risen: calm.matches ? 1 : 0,
       motion: wheels.length ? (seconds) => wheels.forEach((wheel) => { wheel.rotation.z = seconds * 0.16; }) : null,
     };
@@ -1046,8 +1058,8 @@ const createEngine = (): CityEngine => {
   /** Levels the land under everything that stands on it, and lays the roads, banks, railways and ropes over the land as it is then. */
   const layCity = function* (built: BuiltCity): Steps {
     const { land, streets, laid, town, group } = built;
-    const here = [...built.landmarks.map(({ mark }) => mark), ...built.extras.values()].filter(({ far, instead }) => !far && !instead);
-    const laidFor = JSON.stringify(here.map(({ site, footing, isIdea }) => [site, footing, isIdea]));
+    const here = [...built.landmarks.map(({ mark }) => mark), ...built.extras.values()].filter(({ far }) => !far);
+    const laidFor = JSON.stringify(here.map(({ site, footing }) => [site, footing]));
     if (laidFor === built.laidFor) return;
     built.laidFor = laidFor;
     land.level(here.filter(({ shape }) => !shape?.spans).map(padOf));
@@ -1146,10 +1158,13 @@ const createEngine = (): CityEngine => {
     const under = ropes.map(({ way }) => sitesAlong(way.filter((_, i) => i % 3 === 0 || i === way.length - 1).map(([x, , z]) => [x, z]), 0.3).map((site, i) => ({ site, y: way[Math.min(way.length - 1, i * 3)][1] })));
     const platforms = stationSpots(railways);
     yield;
-    town.clear((house) => isTaken(house) || lined.some((site) => Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0.004)) || platforms.some(([x, z]) => Math.hypot(x - house.x, z - house.z) < house.reach + 0.15) || spots.some(([x, z]) => Math.hypot(x - house.x, z - house.z) < house.reach + 0.075) || under.some((pieces) => pieces.some(({ site, y }) => house.top > y - 0.4 && Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0))));
-    built.dressed = { land, streets, green: built.dressed?.green ?? greenOf(land), town: built.town, look: built.look, isTaken: (x, z) => isCovered(x, z) || isLined(x, z, 0.012) };
+    const mustGo = (house: House) => isTaken(house) || lined.some((site) => Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0.004)) || platforms.some(([x, z]) => Math.hypot(x - house.x, z - house.z) < house.reach + 0.15) || spots.some(([x, z]) => Math.hypot(x - house.x, z - house.z) < house.reach + 0.075) || under.some((pieces) => pieces.some(({ site, y }) => house.top > y - 0.4 && Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0)));
+    const houses = new Set(town.houses.filter(mustGo));
+    built.cleared = { houses, isTaken: (x, z) => isCovered(x, z) || isLined(x, z, 0.012) };
+    town.clear((house) => houses.has(house));
+    built.dressed = { land, streets, green: built.dressed?.green ?? greenOf(land), town: built.town, look: built.look, isTaken: built.cleared.isTaken };
     if (built === onShow) sharpen();
-    for (const tree of built.trees) tree.gone = isCovered(tree.x, tree.z) || isLined(tree.x, tree.z, 0.03) || spots.some(([x, z]) => Math.hypot(x - tree.x, z - tree.z) < 0.1);
+    for (const tree of built.trees) tree.gone = tree.cut = isCovered(tree.x, tree.z) || isLined(tree.x, tree.z, 0.03) || spots.some(([x, z]) => Math.hypot(x - tree.x, z - tree.z) < 0.1);
   };
 
   /** Where the map has stations, or stops, on the board. */
@@ -1170,18 +1185,73 @@ const createEngine = (): CityEngine => {
   /** Stands the town up as far as it has come: from the middle outwards. */
   const raiseTown = (built: BuiltCity) => {
     for (const tree of built.trees) setTree(tree, tree.gone ? 0 : tree.size * Math.max(0, shareAt(built, tree.x, tree.z)));
-    for (const wood of built.woods) wood.instanceMatrix.needsUpdate = true;
-    for (const mark of [...built.landmarks.map((entry) => entry.mark), ...built.extras.values()]) {
+    for (const { instanceMatrix } of built.woods) {
+      instanceMatrix.addUpdateRange(0, instanceMatrix.array.length);
+      instanceMatrix.needsUpdate = true;
+    }
+    for (const mark of [...built.landmarks.map((entry) => entry.mark), ...built.extras.values(), ...built.ideas.values()]) {
       mark.mesh.scale.y = Math.max(0.001, shareAt(built, ...mark.at)) * mark.size;
     }
     refreshShadows();
   };
 
-  /** Matches the trip's stops to landmarks, and puts up a building at the spot of every other one. */
-  const syncStops = function* (built: BuiltCity, stops: ModelStop[]): Steps {
-    const stopsKey = JSON.stringify(stops);
-    if (stopsKey === built.stopsKey) return;
+  const planOf = (stops: ModelStop[]) => stops.filter(({ isIdea }) => !isIdea);
+  /** What a stop's building goes by: another name, spot or look is another building. */
+  const idOf = ({ name, coords, look, own }: ModelStop) => `${name.trim().toLowerCase()} ${coords?.join() ?? ''} ${look ?? (own ? 'own' : '')}`;
+  /** Puts up a building at the spot of a stop or an idea, clear of what is `taken`. */
+  const putUp = (built: BuiltCity, stop: ModelStop, taken: Mark[]): Mark => {
     const { land } = built;
+    const isIdea = Boolean(stop.isIdea);
+    const name = stop.name.trim();
+    // An idea for a place that stands here already takes its spot.
+    const real = isIdea ? built.landmarks.find(({ place }) => !place.shared && place.matches(name))?.mark : undefined;
+    if (real?.shape) {
+      real.shape.used += 1;
+      const mark = makeMark(name, real.at, real.radius, real.shape, real.size, real.from, true, true);
+      Object.assign(mark, { far: real.far, instead: real, site: real.site, footing: real.footing });
+      mark.mesh.position.copy(real.mesh.position);
+      mark.mesh.rotation.copy(real.mesh.rotation);
+      mark.mesh.scale.setScalar(mark.size);
+      built.group.add(mark.mesh);
+      return mark;
+    }
+    const look = modelForStop(name, stop.type, stop.look);
+    // With nothing better to show than a pin, the building that really stands there.
+    const own = look === 'spot' && stop.coords && !stop.isRough ? stop.own ?? buildingAt(land.map, stop.coords) : undefined;
+    const shape = takeShape(own ?? look, built.region, built.country);
+    const full = reachOf(shape);
+    const exact: Spot = stop.coords ? land.spotOf(stop.coords) : [built.view.x, built.view.z];
+    const isFar = !land.isOn(...exact, 0.3);
+    const straight = own ? 0 : 0.22 + ((hashOf(name) % 7) - 3) * 0.12;
+    const scale = (full * sizeOn(land) * (isFar ? 1.05 : 0.82)) / shape.half;
+    if (isFar) {
+      const at = besideBoard(land, exact, boardFor(scale * shape.half), boardsOf(taken));
+      const mark = makeMark(name, at, scale * shape.half, shape, scale, outsideOf(at), true, isIdea);
+      mark.site = { ...mark.site, at: [0, 0], turn: outward(at) };
+      mark.mesh.position.set(at[0], 0, at[1]);
+      mark.mesh.rotation.y = mark.site.turn;
+      mark.mesh.scale.setScalar(scale);
+      built.group.add(mark.mesh);
+      if (stop.coords) {
+        mark.far = metresBetween([land.map.lat, land.map.lng], stop.coords);
+        mark.board = boardFor(mark.radius);
+        buildIsland(built, mark, stop.coords, name);
+      }
+      return mark;
+    }
+    // At its own spot, smaller when something stands close by; only moved aside when that is not enough.
+    const placed = settle(land, { ...wishFor(shape, scale, exact, turnsFor(shape, straight, Boolean(own))), stiff: shape.sea ? 0.004 : 0.012 }, [...taken.filter((other) => !other.far && !other.instead).map(({ site }) => site), ...land.map.cables.flatMap((line) => sitesAlong(land.onBoard(line), 0.3))]);
+    const mark = makeMark(name, placed.site.at, placed.scale * shape.half, shape, placed.scale, null, true, isIdea);
+    Object.assign(mark, { site: placed.site, footing: footingOf(land, placed, shape.sea) });
+    if (isIdea) stand(land, built.group, mark);
+    return mark;
+  };
+
+  /** Matches the plan's stops to landmarks, and puts up a building at the spot of every other one. */
+  const syncStops = function* (built: BuiltCity, stops: ModelStop[]): Steps {
+    const plan = planOf(stops);
+    const stopsKey = JSON.stringify(plan);
+    if (stopsKey === built.stopsKey) return;
     // What was in the plan before: anything new makes an entrance.
     const isFirst = built.stopsKey === '';
     const before = new Set(built.markOf.values());
@@ -1189,14 +1259,14 @@ const createEngine = (): CityEngine => {
     built.markOf.clear();
     built.rough.clear();
     const wanted = new Map<string, { stop: ModelStop; keys: string[] }>();
-    for (const stop of stops) {
-      const landmark = stop.isIdea ? undefined : built.landmarks.find(({ place }) => place.matches(stop.name));
+    for (const stop of plan) {
+      const landmark = built.landmarks.find(({ place }) => place.matches(stop.name));
       if (landmark) {
         built.markOf.set(stop.key, landmark.mark);
         continue;
       }
       if (stop.isRough) built.rough.add(stop.key);
-      const id = `${stop.isIdea ? 'idea ' : ''}${stop.name.trim().toLowerCase()} ${stop.coords?.join() ?? ''} ${stop.look ?? (stop.own ? 'own' : '')}`;
+      const id = idOf(stop);
       const entry = wanted.get(id);
       if (entry) entry.keys.push(stop.key);
       else wanted.set(id, { stop, keys: [stop.key] });
@@ -1205,62 +1275,16 @@ const createEngine = (): CityEngine => {
     const lit = new Map([...built.extras].map(([id, mark]) => [id, mark.on]));
     for (const mark of built.extras.values()) dropMark(built, mark);
     built.extras.clear();
+    // The ideas stand clear of the plan, so they look for their spots anew.
+    for (const id of [...built.ideas.keys()]) dropIdea(built, id);
     const taken = built.landmarks.map(({ mark }) => mark);
     const fresh: Mark[] = [];
     for (const [id, { stop, keys }] of wanted) {
       yield;
-      const name = stop.name.trim();
-      // An idea for a place that stands here already takes its spot.
-      const real = stop.isIdea ? built.landmarks.find(({ place }) => !place.shared && place.matches(name))?.mark : undefined;
-      const look = modelForStop(name, stop.type, stop.look);
-      // With nothing better to show than a pin, the building that really stands there.
-      const own = look === 'spot' && stop.coords && !stop.isRough ? stop.own ?? buildingAt(land.map, stop.coords) : undefined;
-      const shape = takeShape(own ?? look, built.region, built.country);
-      const full = reachOf(shape);
-      if (real?.shape) {
-        leaveShape(shape);
-        real.shape.used += 1;
-        const mark = makeMark(name, real.at, real.radius, real.shape, real.size, real.from, true, true);
-        const isNew = !isFirst && !lit.has(id);
-        Object.assign(mark, { far: real.far, instead: real, site: real.site, footing: real.footing, on: isNew ? 1 : lit.get(id) ?? 0, grown: isNew && !calm.matches ? 0 : 1 });
-        mark.mesh.position.copy(real.mesh.position);
-        mark.mesh.rotation.copy(real.mesh.rotation);
-        mark.mesh.scale.setScalar(mark.size);
-        mark.mesh.visible = false;
-        built.group.add(mark.mesh);
-        built.extras.set(id, mark);
-        for (const key of keys) built.markOf.set(key, mark);
-        if (isNew) fresh.push(mark);
-        continue;
-      }
-      const exact: Spot = stop.coords ? land.spotOf(stop.coords) : [built.view.x, built.view.z];
-      const isFar = !land.isOn(...exact, 0.3);
-      const straight = own ? 0 : 0.22 + ((hashOf(name) % 7) - 3) * 0.12;
-      const scale = (full * sizeOn(land) * (isFar ? 1.05 : 0.82)) / shape.half;
-      let mark: Mark;
-      if (isFar) {
-        const at = besideBoard(land, exact, boardFor(scale * shape.half), boardsOf(taken));
-        mark = makeMark(name, at, scale * shape.half, shape, scale, outsideOf(at), true, stop.isIdea);
-        mark.site = { ...mark.site, at: [0, 0], turn: outward(at) };
-        mark.mesh.position.set(at[0], 0, at[1]);
-        mark.mesh.rotation.y = mark.site.turn;
-        mark.mesh.scale.setScalar(scale);
-        built.group.add(mark.mesh);
-        if (stop.coords) {
-          mark.far = metresBetween([land.map.lat, land.map.lng], stop.coords);
-          mark.board = boardFor(mark.radius);
-          buildIsland(built, mark, stop.coords, name);
-        }
-      } else {
-        // At its own spot, smaller when something stands close by; only moved aside when that is not enough.
-        const placed = settle(land, { ...wishFor(shape, scale, exact, turnsFor(shape, straight, Boolean(own))), stiff: shape.sea ? 0.004 : 0.012 }, [...taken.filter((other) => !other.far && !other.instead).map(({ site }) => site), ...land.map.cables.flatMap((line) => sitesAlong(land.onBoard(line), 0.3))]);
-        mark = makeMark(name, placed.site.at, placed.scale * shape.half, shape, placed.scale, null, true, stop.isIdea);
-        Object.assign(mark, { site: placed.site, footing: footingOf(land, placed, shape.sea) });
-      }
+      const mark = putUp(built, stop, taken);
       const isNew = !isFirst && !lit.has(id);
       mark.on = isNew ? 1 : lit.get(id) ?? 0;
       if (isNew && !calm.matches) mark.grown = 0;
-      if (stop.isIdea) mark.mesh.visible = false;
       taken.push(mark);
       built.extras.set(id, mark);
       for (const key of keys) built.markOf.set(key, mark);
@@ -1277,8 +1301,105 @@ const createEngine = (): CityEngine => {
     yield* layCity(built);
     yield;
     fresh.forEach(ripple);
-    for (const mark of new Set(built.markOf.values())) if (!mark.ring && !mark.isIdea && !mark.shape?.spans) ringRound(built, mark);
+    for (const mark of new Set(built.markOf.values())) if (!mark.ring && !mark.shape?.spans) ringRound(built, mark);
     raiseTown(built);
+  };
+
+  /* ---------- Saved ideas ---------- */
+
+  const dropIdea = (built: BuiltCity, id: string) => {
+    const mark = built.ideas.get(id);
+    if (!mark) return;
+    built.ideas.delete(id);
+    dropMark(built, mark);
+  };
+  /** Houses and trees make room for the ideas that are seen, and are back when they aren't. */
+  const makeRoom = (built: BuiltCity) => {
+    const seen = [...built.ideas.values()].filter(({ mesh, far, instead }) => mesh.visible && !far && !instead);
+    const { houses, isTaken } = built.cleared;
+    const [isUnder, isCovered] = [isInTheWayOf(seen), isNear(seen, 0.05)];
+    built.town.clear((house) => houses.has(house) || isUnder(house));
+    const woods = new Set<InstancedMesh>();
+    for (const tree of built.trees) {
+      const isGone = tree.cut || isCovered(tree.x, tree.z);
+      if (isGone === tree.gone) continue;
+      tree.gone = isGone;
+      setTree(tree, isGone ? 0 : tree.size * Math.max(0, shareAt(built, tree.x, tree.z)));
+      tree.wood.instanceMatrix.addUpdateRange(tree.slot * 16, 16);
+      woods.add(tree.wood);
+    }
+    for (const wood of woods) wood.instanceMatrix.needsUpdate = true;
+    if (built.dressed) built.dressed = { ...built.dressed, isTaken: seen.length ? (x, z) => isTaken(x, z) || isCovered(x, z) : isTaken };
+    if (built === onShow) sharpen();
+  };
+  /** The picked ideas come up out of the ground; the others go. */
+  const showIdeas = (built: BuiltCity) => {
+    let isChanged = false;
+    for (const mark of built.ideas.values()) {
+      const isSeen = picked.has(mark);
+      if (mark.mesh.visible === isSeen) continue;
+      isChanged = true;
+      mark.mesh.visible = isSeen;
+      if (mark.instead) mark.instead.mesh.visible = !isSeen;
+      const island = built.islands.get(mark);
+      if (island) island.group.visible = isSeen;
+      if (!isSeen || calm.matches) continue;
+      mark.grown = 0;
+      ripple(mark);
+    }
+    if (isChanged) makeRoom(built);
+  };
+  /** Ideas that could not be made. */
+  const unmade = new Set<string>();
+  let isRaising = false;
+  /** Puts up the ideas that aren't there yet, a piece at a time: the city is drawn and turned all the while, and they come up in it once they are made. */
+  const raiseIdeas = (built: BuiltCity, wanted: Map<string, ModelStop>) => {
+    if (isRaising) return;
+    isRaising = true;
+    const { stopsKey } = built;
+    const isStill = () => !isOver && built.stopsKey === stopsKey && cities.get(built.id) === built;
+    const steps = function* (): Steps {
+      for (const [id, stop] of wanted) {
+        yield;
+        if (!isStill()) return;
+        if (built.ideas.has(id)) continue;
+        let mark: Mark;
+        try {
+          mark = putUp(built, stop, [...built.landmarks.map((entry) => entry.mark), ...built.extras.values(), ...built.ideas.values()]);
+        } catch (error) {
+          // The others still come, and this one isn't tried again and again.
+          console.error(`The idea ${stop.name} could not be put on the map:`, error);
+          unmade.add(id);
+          continue;
+        }
+        mark.mesh.visible = false;
+        const island = built.islands.get(mark);
+        if (island) island.group.visible = false;
+        built.ideas.set(id, mark);
+      }
+    };
+    paced(steps()).finally(() => {
+      isRaising = false;
+      if (isOver || !current || current.kind !== 'city' || relaying) return;
+      currentKey = '';
+      show(current);
+      wake();
+    });
+  };
+  /** Shows the ideas a page speaks of, and hides the others. */
+  const syncIdeas = (built: BuiltCity, stops: ModelStop[]) => {
+    const wanted = new Map<string, ModelStop>();
+    const keys = new Map<string, Mark>();
+    for (const stop of stops) if (stop.isIdea) wanted.set(idOf(stop), stop);
+    // A page without any only leaves them out; one that has some says which are left.
+    if (wanted.size) for (const id of [...built.ideas.keys()]) if (!wanted.has(id)) dropIdea(built, id);
+    for (const id of unmade) wanted.delete(id);
+    if ([...wanted.keys()].some((id) => !built.ideas.has(id))) raiseIdeas(built, wanted);
+    for (const stop of stops) {
+      const mark = stop.isIdea && built.ideas.get(idOf(stop));
+      if (mark) keys.set(stop.key, mark);
+    }
+    return keys;
   };
 
   /** Brings the town up the first time it is seen, and new buildings after that. */
@@ -1290,7 +1411,7 @@ const createEngine = (): CityEngine => {
       raiseTown(built);
       moving = true;
     }
-    for (const mark of [...built.landmarks.map((entry) => entry.mark), ...built.extras.values()]) {
+    for (const mark of [...built.landmarks.map((entry) => entry.mark), ...built.extras.values(), ...built.ideas.values()]) {
       if (mark.grown >= 1 && mark.hop <= 0) continue;
       mark.grown = Math.min(1, mark.grown + elapsed / 0.75);
       mark.hop = Math.max(0, mark.hop - elapsed / 0.6);
@@ -1348,7 +1469,7 @@ const createEngine = (): CityEngine => {
         if (cities.size >= CITIES_KEPT) {
           const [oldest, stale] = [...cities][0];
           scene.remove(stale.group);
-          for (const mark of [...stale.landmarks.map((entry) => entry.mark), ...stale.extras.values()]) dropMark(stale, mark);
+          for (const mark of [...stale.landmarks.map((entry) => entry.mark), ...stale.extras.values(), ...stale.ideas.values()]) dropMark(stale, mark);
           // What is left is the city's own, but for what drives there and grows there.
           stale.group.traverse((part) => { if (part instanceof InstancedMesh) part.dispose(); else if (part instanceof Mesh && part.material !== scenery) (part.geometry as BufferGeometry).dispose(); });
           stale.laid.ropes.geometry.dispose();
@@ -2101,7 +2222,7 @@ const createEngine = (): CityEngine => {
       atOnce(steps);
     } else if (next.kind === 'city' && current?.kind === 'city' && host) {
       const built = cities.get(mapIdOf(next.city));
-      if (built && built === onShow && built.stopsKey !== JSON.stringify(next.city.stops)) {
+      if (built && built === onShow && built.stopsKey !== JSON.stringify(planOf(next.city.stops))) {
         relay(built, next, next.city.stops);
         return;
       }
@@ -2114,8 +2235,9 @@ const createEngine = (): CityEngine => {
       onShow = built;
       if (built) wearCity(built);
       if ((state === 'ready') !== (built !== null)) say(built ? 'ready' : 'loading');
+      const ideaOf = built && syncIdeas(built, next.city.stops);
       marks = next.marks.flatMap(({ key, no }) => {
-        const mark = built?.markOf.get(key);
+        const mark = built?.markOf.get(key) ?? ideaOf?.get(key);
         return mark ? [{ key, mark, no }] : [];
       });
       picked = new Set(marks.map(({ mark }) => mark));
@@ -2132,11 +2254,7 @@ const createEngine = (): CityEngine => {
       // With one of them up close, the others step back.
       const closest = marks.find(({ key }) => key === next.focus)?.mark;
       if (closest) for (const mark of picked) if (mark !== closest) tints.set(mark, 0.38);
-      for (const mark of built?.extras.values() ?? []) {
-        if (!mark.isIdea) continue;
-        mark.mesh.visible = picked.has(mark);
-        if (mark.instead) mark.instead.mesh.visible = !mark.mesh.visible;
-      }
+      if (built) showIdeas(built);
     } else {
       if (state !== 'ready') say('ready');
       onShow = null;
@@ -2170,12 +2288,13 @@ const createEngine = (): CityEngine => {
     } else {
       // Two stops in one building share a label: "2, 3".
       const byMark = new Map<Mark, typeof marks>();
+      const roughIdeas = new Set(next.city.stops.flatMap(({ key, isIdea, isRough }) => (isIdea && isRough ? [key] : [])));
       for (const entry of marks) byMark.set(entry.mark, [...(byMark.get(entry.mark) ?? []), entry]);
       setLabels([...[...byMark].map(([mark, entries]) => ({
         key: entries.find(({ key }) => key === next.focus)?.key ?? entries[0].key,
         mark,
         text: withDistance(mark, mark.shared ? next.city.stops.find(({ key }) => key === entries[0].key)?.name ?? mark.name : mark.name),
-        isRough: entries.every(({ key }) => onShow?.rough.has(key)),
+        isRough: entries.every(({ key }) => onShow?.rough.has(key) || roughIdeas.has(key)),
         numbers: entries[0].no === undefined ? undefined : entries.map(({ no }) => no).join(', '),
         focused: entries.some(({ key }) => key === next.focus),
         weight: mark.shared ? 0 : mark.height,
@@ -2255,7 +2374,7 @@ const createEngine = (): CityEngine => {
     scene.environmentIntensity = dark < 0.5 ? 0.44 - dark * 0.44 : 0.42 + (dark - 0.5) * 0.7 + moon * 0.3;
     dressing.light(dark);
     (table.material as ShadowMaterial).opacity = 0.15 + 0.25 * dark;
-    const all = onShow ? [...onShow.landmarks.map(({ mark }) => mark), ...onShow.extras.values()] : current?.kind === 'budget' ? towers.map(({ mark }) => mark) : plots.map(({ mark }) => mark);
+    const all = onShow ? [...onShow.landmarks.map(({ mark }) => mark), ...onShow.extras.values(), ...onShow.ideas.values()] : current?.kind === 'budget' ? towers.map(({ mark }) => mark) : plots.map(({ mark }) => mark);
     for (const { on, glow, ring, board, mesh } of all) {
       glow.value = on;
       if (!ring) continue;
@@ -2304,9 +2423,14 @@ const createEngine = (): CityEngine => {
   };
 
   /** Gives every picture on the way to the screen as many dots as are to be drawn now. */
+  /** The size and sharpness everything is made for. */
+  let madeFor = '';
   const setDots = () => {
     const [width, height, ratio] = [root.clientWidth, root.clientHeight, ratioNow()];
     if (!width || !height) return;
+    // Another page with as much room for it: everything is there already, and making it anew costs more than drawing.
+    if (madeFor === `${width} ${height} ${ratio}`) return;
+    madeFor = `${width} ${height} ${ratio}`;
     renderer.setPixelRatio(ratio);
     renderer.setSize(width, height, false);
     finish.resize(width, height, ratio);

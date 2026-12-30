@@ -1375,8 +1375,9 @@ function App() {
             key={activeTab}
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            transition={{ duration: 0.25, ease: 'easeInOut' }}
+            // The next page waits for this one to go, so it goes quickly.
+            exit={{ opacity: 0, transition: { duration: 0.08 } }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
             className="w-full"
           >
             <Suspense fallback={<TabLoading />}>

@@ -43,6 +43,8 @@ export interface Town {
 }
 
 const TOWERS_TALLER = 1.9;
+/** Up to this many houses are sent to the graphics chip one by one. */
+const FEW = 60;
 /** How far an ordinary house goes on under the ground: deeper than the banks are high. */
 const DEEP = BANK + 0.1;
 /** What a house's height is saved as part of, for the shader that brings it up. */
@@ -436,15 +438,19 @@ export const buildTown = function* (land: Land, streets: Streets, look: TownLook
     houses,
     around,
     clear(isInTheWay) {
-      let isChanged = false;
+      const changed: typeof houses = [];
       for (const house of houses) {
         const isGone = isInTheWay(house);
         if (isGone === house.isGone) continue;
         house.isGone = isGone;
-        isChanged = true;
+        changed.push(house);
         for (let vertex = house.start; vertex < house.start + house.count; vertex += 1) points[vertex * 3 + 1] = isGone ? below : heights[vertex];
       }
-      if (isChanged) position.needsUpdate = true;
+      if (!changed.length) return;
+      // A few houses are sent to the graphics chip on their own; the whole town takes far longer.
+      if (changed.length > FEW) position.addUpdateRange(0, points.length);
+      else for (const { start, count } of changed) position.addUpdateRange(start * 3, count * 3);
+      position.needsUpdate = true;
     },
     settle() {
       let isChanged = false;
@@ -470,6 +476,7 @@ export const buildTown = function* (land: Land, streets: Streets, look: TownLook
         }
       });
       if (isChanged) {
+        position.addUpdateRange(0, points.length);
         position.needsUpdate = true;
         side.needsUpdate = true;
       }

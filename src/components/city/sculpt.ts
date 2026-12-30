@@ -7,12 +7,15 @@ import type { P3 } from './kit';
  * shoulders and folds instead of a pile of balls.
  */
 
+/** `Math.hypot` guards against numbers far larger than any here, and takes many times as long for it. */
+const far3 = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
+
 /** How far a point is from the surface; less than nothing inside. */
 export type Solid = (x: number, y: number, z: number) => number;
 
 export const orb = (cx: number, cy: number, cz: number, rx: number, ry = rx, rz = rx): Solid => {
   const least = Math.min(rx, ry, rz);
-  return (x, y, z) => (Math.hypot((x - cx) / rx, (y - cy) / ry, (z - cz) / rz) - 1) * least;
+  return (x, y, z) => (far3((x - cx) / rx, (y - cy) / ry, (z - cz) / rz) - 1) * least;
 };
 /** A limb: thick at one end, thinner at the other. */
 export const limb = (a: P3, b: P3, ra: number, rb = ra): Solid => {
@@ -20,12 +23,12 @@ export const limb = (a: P3, b: P3, ra: number, rb = ra): Solid => {
   const length = dx * dx + dy * dy + dz * dz || 1;
   return (x, y, z) => {
     const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy + (z - a[2]) * dz) / length));
-    return Math.hypot(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - (ra + (rb - ra) * t);
+    return far3(x - a[0] - dx * t, y - a[1] - dy * t, z - a[2] - dz * t) - (ra + (rb - ra) * t);
   };
 };
 export const slabOf = (cx: number, cy: number, cz: number, w: number, h: number, d: number, soft = 0.04): Solid => (x, y, z) => {
   const [qx, qy, qz] = [Math.abs(x - cx) - w / 2 + soft, Math.abs(y - cy) - h / 2 + soft, Math.abs(z - cz) - d / 2 + soft];
-  return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - soft;
+  return far3(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - soft;
 };
 /** Melts shapes together; `melt` is how far round each other they flow. */
 export const melted = (melt: number, ...solids: Solid[]): Solid => (x, y, z) => {
@@ -48,12 +51,29 @@ export const mirrored = (solid: Solid): Solid => (x, y, z) => solid(Math.abs(x),
 /** Folds, ridges or roughness on the surface. */
 export const textured = (solid: Solid, bump: Solid): Solid => (x, y, z) => solid(x, y, z) + bump(x, y, z);
 
+/** How many points a side are looked at together at first; and how far a corner is from the middle for each half side, with room for rough solids, far steeper than a true distance. */
+const [LUMP, REACH] = [16, Math.sqrt(3) * 2.8];
+
 /** Turns a solid into a smooth mesh: one point in every cell the surface passes through. */
 export const sculpt = (solid: Solid, [x0, y0, z0]: P3, [x1, y1, z1]: P3, cell: number): BufferGeometry => {
   const [nx, ny, nz] = [Math.ceil((x1 - x0) / cell) + 1, Math.ceil((y1 - y0) / cell) + 1, Math.ceil((z1 - z0) / cell) + 1];
   const field = new Float32Array(nx * ny * nz);
   const at = (i: number, j: number, k: number) => i + nx * (j + ny * k);
-  for (let k = 0; k < nz; k += 1) for (let j = 0; j < ny; j += 1) for (let i = 0; i < nx; i += 1) field[at(i, j, k)] = solid(x0 + i * cell, y0 + j * cell, z0 + k * cell);
+  // Most of the block is thin air or solid stone. Where the middle of a lump is further from the surface than its corners can reach, all of it is on that side; else its eight parts are looked at.
+  const fill = (i: number, j: number, k: number, size: number) => {
+    if (i >= nx || j >= ny || k >= nz) return;
+    const half = (size - 1) / 2;
+    const middle = solid(x0 + (i + half) * cell, y0 + (j + half) * cell, z0 + (k + half) * cell);
+    if (size === 1) field[at(i, j, k)] = middle;
+    else if (Math.abs(middle) > half * REACH * cell) {
+      const [toX, toY, toZ] = [Math.min(nx, i + size), Math.min(ny, j + size), Math.min(nz, k + size)];
+      for (let c = k; c < toZ; c += 1) for (let b = j; b < toY; b += 1) for (let a = i; a < toX; a += 1) field[at(a, b, c)] = middle;
+    } else {
+      const next = size / 2;
+      for (let part = 0; part < 8; part += 1) fill(i + (part & 1) * next, j + ((part >> 1) & 1) * next, k + (part >> 2) * next, next);
+    }
+  };
+  for (let k = 0; k < nz; k += LUMP) for (let j = 0; j < ny; j += LUMP) for (let i = 0; i < nx; i += LUMP) fill(i, j, k, LUMP);
   const which = new Int32Array(nx * ny * nz).fill(-1);
   const points: number[] = [];
   const normals: number[] = [];
@@ -83,7 +103,7 @@ export const sculpt = (solid: Solid, [x0, y0, z0]: P3, [x1, y1, z1]: P3, cell: n
         which[at(i, j, k)] = points.length / 3;
         points.push(px, py, pz);
         const [gx, gy, gz] = [solid(px + tiny, py, pz) - solid(px - tiny, py, pz), solid(px, py + tiny, pz) - solid(px, py - tiny, pz), solid(px, py, pz + tiny) - solid(px, py, pz - tiny)];
-        const long = Math.hypot(gx, gy, gz) || 1;
+        const long = far3(gx, gy, gz) || 1;
         normals.push(gx / long, gy / long, gz / long);
       }
     }
