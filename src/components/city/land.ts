@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, CanvasTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, ShapeUtils, Vector2 } from 'three';
+import { BufferAttribute, BufferGeometry, CanvasTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, NoColorSpace } from 'three';
 import { EXTENT, GROUND, placeOn, realPlace, type CityMap, type Line } from '../../lib/cityMap/format';
 import { Raster } from '../../lib/cityMap/shapes';
 import { CONCRETE, Slabs, Streets, TRACK, type Street } from './streets';
@@ -46,7 +46,6 @@ export const BANK = 0.17;
 export const FLOOR = -0.95;
 const HILLS_TALLER = 1.7;
 const TALLEST_HILL = 4.6;
-const TOWERS_TALLER = 1.9;
 
 /** A whole city; or, with `round`, the piece around a far place, that wide and level where the place itself stands. */
 export const layLand = (map: CityMap, round?: { radius: number; level: number }): Land => {
@@ -597,255 +596,7 @@ export const deckShape = (land: Land, streets: Streets, crossings: Crossing[], t
   return slabs.done();
 };
 
-/* ---------- The town ---------- */
-
-export interface House {
-  x: number;
-  z: number;
-  /** From its middle to its furthest corner. */
-  reach: number;
-  /** The ground it stands on, and its roof. */
-  y: number;
-  top: number;
-  outline: Spot[];
-}
-export interface Town {
-  shape: BufferGeometry;
-  houses: House[];
-  /** Takes away the houses standing where something else is to be, and puts back the rest. */
-  clear: (isInTheWay: (house: House) => boolean) => void;
-  /** Brings every house up or down to the land, after that was levelled. */
-  settle: () => void;
-}
-
-/** How far an ordinary house goes on under the ground: deeper than the banks are high. */
-const DEEP = BANK + 0.1;
-/** What a house's height is saved as part of, for the shader that brings it up. */
-export const TALLEST = 8;
-
-type Put = (x: number, height: number, z: number, nx: number, ny: number, nz: number) => void;
-/** A roof over four corners, its ridge the long way: with slopes at its ends, or gables. */
-const pitch = (outline: Spot[], y: number, isHipped: boolean, put: Put) => {
-  const long = (from: number) => Math.hypot(outline[(from + 1) % 4][0] - outline[from][0], outline[(from + 1) % 4][1] - outline[from][1]);
-  const start = long(0) >= long(1) ? 0 : 1;
-  const [a, b, c, d] = [0, 1, 2, 3].map((i) => outline[(start + i) % 4]);
-  const short = long((start + 1) % 4);
-  const top = y + Math.min(0.1, Math.max(0.018, short * 0.42));
-  const between = (p: Spot, q: Spot, t: number): Spot => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
-  const [one, two] = [between(b, c, 0.5), between(d, a, 0.5)];
-  const inset = isHipped ? Math.min(0.42, (short * 0.45) / (long(start) || 1)) : 0;
-  const [near, far] = [between(one, two, inset), between(two, one, inset)];
-  const [cx, cz] = between(one, two, 0.5);
-  const face = (corners: [Spot, number][]) => {
-    const [p, q, r] = corners.map(([[x, z], height]) => [x, height, z]);
-    const [u, v] = [[q[0] - p[0], q[1] - p[1], q[2] - p[2]], [r[0] - p[0], r[1] - p[1], r[2] - p[2]]];
-    let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-    // Facing up and away from the middle, whichever way round the corners came.
-    const isOut = n[1] * 4 + n[0] * ((p[0] + q[0]) / 2 - cx) + n[2] * ((p[2] + q[2]) / 2 - cz) > 0;
-    const size = (Math.hypot(...n) || 1) * (isOut ? 1 : -1);
-    n = n.map((part) => part / size);
-    for (const [[x, z], height] of isOut ? corners : [corners[0], corners[2], corners[1]]) put(x, height, z, n[0], n[1], n[2]);
-  };
-  face([[a, y], [b, y], [near, top]]);
-  face([[a, y], [near, top], [far, top]]);
-  face([[b, y], [c, y], [near, top]]);
-  face([[c, y], [d, y], [far, top]]);
-  face([[c, y], [far, top], [near, top]]);
-  face([[d, y], [a, y], [far, top]]);
-};
-
-/** Cuts a ring along one line and keeps one side of it. */
-const cutRing = (ring: Spot[], axis: 0 | 1, at: number, side: 1 | -1): Spot[] => {
-  const kept: Spot[] = [];
-  ring.forEach((to, i) => {
-    const from = ring[(i + ring.length - 1) % ring.length];
-    const [a, b] = [(from[axis] - at) * side, (to[axis] - at) * side];
-    if (a * b < 0) {
-      const t = a / (a - b);
-      kept.push([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
-    }
-    if (b >= 0) kept.push(to);
-  });
-  return kept.length > 2 ? kept : [];
-};
-const BLOCK = 0.75;
-/** Whole blocks drawn as one building, cut into pieces: each follows the land, and only the pieces a landmark stands on have to go. */
-const inPieces = (outlines: Spot[][]): Spot[][][] => {
-  const [outer, ...yards] = outlines;
-  const reach = ([0, 1] as const).map((axis) => [Math.min(...outer.map((spot) => spot[axis])), Math.max(...outer.map((spot) => spot[axis]))]);
-  const axis = reach[0][1] - reach[0][0] >= reach[1][1] - reach[1][0] ? 0 : 1;
-  const [low, high] = reach[axis];
-  if (high - low < BLOCK) return [outlines];
-  // Beside a courtyard rather than through it, where that is possible.
-  const at = [0.5, 0.42, 0.58, 0.34, 0.66].map((share) => low + (high - low) * share)
-    .find((line) => yards.every((yard) => yard.every((spot) => spot[axis] < line) || yard.every((spot) => spot[axis] > line))) ?? (low + high) / 2;
-  return ([1, -1] as const).flatMap((side) => {
-    const [half, ...rest] = outlines.map((ring) => cutRing(ring, axis, at, side));
-    return half.length ? inPieces([half, ...rest.filter((ring) => ring.length)]) : [];
-  });
-};
-
-/** Every building at its own place, with its own outline and height. Tall ones get a narrower top or something on their roof; of the small ones this share has a pitched roof. */
-export const buildTown = (land: Land, streets: Streets, pitched = 0): Town => {
-  const { map, metres, heightAt, onBoard, isRound, isOn } = land;
-  const houses: (House & { start: number; count: number; isGone: boolean })[] = [];
-  let total = 0;
-  const known = map.buildings.flatMap(({ rings, height, isGuess }, id) => {
-    const pieces = inPieces(rings.map(onBoard));
-    return pieces.flatMap((outlines) => {
-      // Roads are drawn wider than they are, so the houses along them step back a little.
-      const [outer] = outlines;
-      const [xs, zs] = [outer.map(([x]) => x), outer.map(([, z]) => z)];
-      const [x, z] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...zs) + Math.max(...zs)) / 2];
-      const reach = Math.max(...outer.map(([px, pz]) => Math.hypot(px - x, pz - z)));
-      const wetCorners = (outline: Spot[]) => outline.filter(([px, pz]) => land.isWet(px, pz)).length;
-      const wasWet = wetCorners(outer);
-      // Where a step back is not enough, it is built a little smaller. It never steps into the water.
-      for (const share of [1, 0.82, 0.66, 0.5]) {
-        const own = share < 1 ? outlines.map((outline) => outline.map(([px, pz]): Spot => [x + (px - x) * share, z + (pz - z) * share])) : outlines;
-        const step = streets.roomFor(own[0], x, z, reach * share);
-        if (!step) continue;
-        const moved = step[0] || step[1] ? own.map((outline) => outline.map(([px, pz]): Spot => [px + step[0], pz + step[1]])) : own;
-        if (wetCorners(moved[0]) > wasWet) continue;
-        return [{ outlines: moved, height: height * (0.4 + share * 0.6), isGuess, id, isPiece: pieces.length > 1 }];
-      }
-      return [];
-    });
-  });
-  const parts = (isRound ? known.filter(({ outlines: [outer] }) => outer.every(([x, z]) => isOn(x, z, 0.06))) : known).map(({ outlines, height, isGuess, id: i, isPiece }) => {
-    let roof: number[][];
-    const [outer, ...yards] = outlines;
-    if (outer.length === 4 && !yards.length) roof = [[0, 1, 2], [0, 2, 3]];
-    else {
-      const flat = (outline: Spot[]) => outline.map(([x, z]) => new Vector2(x, z));
-      try { roof = ShapeUtils.triangulateShape(flat(outer), yards.map(flat)); } catch { roof = []; }
-    }
-    const [xs, zs] = [outer.map(([x]) => x), outer.map(([, z]) => z)];
-    const x = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const z = (Math.min(...zs) + Math.max(...zs)) / 2;
-    // What stands all in the water is a pier or a moored ship: it lies low on the water, whatever the map says.
-    const isAfloat = outer.every(([px, pz]) => land.isWet(px, pz));
-    const grounds = outer.map(([px, pz]) => (isAfloat ? land.waterAt(px, pz) : heightAt(px, pz)));
-    const y = Math.min(...grounds) - 0.05;
-    const top = Math.max(...grounds) + Math.max(0.05, ((isAfloat ? Math.min(6, height) : height) / metres) * TOWERS_TALLER);
-    const reach = Math.max(...outer.map(([px, pz]) => Math.hypot(px - x, pz - z)));
-    // The walls go on into the ground, and down to the water where one stands over the bank.
-    const tiers = [{ outlines, roof, from: y - DEEP, to: top }];
-    const tall = top - y;
-    const isPitched = !isPiece && outer.length === 4 && !yards.length && tall < 0.5 && reach < 0.42 && ((i * 61) % 100) / 100 < pitched;
-    if (isPitched) tiers[0].roof = [];
-    else if (!isPiece && !yards.length && outer.length <= 6 && tall > 0.3 && roof.length) {
-      const [cx, cz] = [outer.reduce((sum, [px]) => sum + px, 0) / outer.length, outer.reduce((sum, [, pz]) => sum + pz, 0) / outer.length];
-      const inset = (share: number) => [outer.map(([px, pz]): Spot => [cx + (px - cx) * share, cz + (pz - cz) * share])];
-      if (tall > 0.8 && i % 3) {
-        const step = y + tall * (0.8 + (i % 4) * 0.04);
-        tiers[0].to = step;
-        tiers.push({ outlines: inset(0.72), roof, from: step, to: top });
-      } else if (i % 4) tiers.push({ outlines: inset(0.4 + (i % 3) * 0.08), roof, from: top, to: top + 0.035 + (i % 5) * 0.012 });
-    }
-    const count = tiers.reduce((sum, tier) => sum + tier.outlines.reduce((corners, outline) => corners + outline.length, 0) * 6 + tier.roof.length * 3, 0);
-    houses.push({ x, z, reach, y, top, outline: outer, start: total, count: count + (isPitched ? 18 : 0), isGone: false });
-    total += count + (isPitched ? 18 : 0);
-    return { tiers, isGuess, isPitched, id: i };
-  });
-
-  const points = new Float32Array(total * 3);
-  const normals = new Int8Array(total * 4);
-  // How tall it is, a number of its own, whether it is drawn on the map, and how far up this corner is.
-  const kinds = new Uint8Array(total * 4);
-  parts.forEach(({ tiers, isGuess, isPitched, id: i }, house) => {
-    const { y, top, start } = houses[house];
-    const tall = Math.min(255, Math.ceil(((top - y) / TALLEST) * 255));
-    const own = (i * 97) % 256;
-    let at = start;
-    const put = (x: number, height: number, z: number, nx: number, ny: number, nz: number) => {
-      points[at * 3] = x;
-      points[at * 3 + 1] = height;
-      points[at * 3 + 2] = z;
-      normals[at * 4] = nx * 127;
-      normals[at * 4 + 1] = ny * 127;
-      normals[at * 4 + 2] = nz * 127;
-      kinds.set([tall, own, isGuess ? 0 : 255, Math.max(0, Math.min(1, (height - y) / (top - y))) * 255], at * 4);
-      at += 1;
-    };
-    for (const { outlines, roof, from, to } of tiers) {
-      for (const outline of outlines) {
-        for (let corner = 0; corner < outline.length; corner += 1) {
-          const [ax, az] = outline[corner];
-          const [bx, bz] = outline[(corner + 1) % outline.length];
-          const length = Math.hypot(bx - ax, bz - az) || 1;
-          // Outlines run clockwise seen from above, courtyards the other way: outside is always on the left.
-          const [nx, nz] = [(bz - az) / length, (ax - bx) / length];
-          put(ax, from, az, nx, 0, nz);
-          put(ax, to, az, nx, 0, nz);
-          put(bx, from, bz, nx, 0, nz);
-          put(bx, from, bz, nx, 0, nz);
-          put(ax, to, az, nx, 0, nz);
-          put(bx, to, bz, nx, 0, nz);
-        }
-      }
-      const corners = outlines.flat();
-      for (const [a, b, c] of roof) {
-        // Its face to the sky, whichever way round the corners came.
-        const isUp = (corners[b][1] - corners[a][1]) * (corners[c][0] - corners[a][0]) - (corners[b][0] - corners[a][0]) * (corners[c][1] - corners[a][1]) > 0;
-        for (const corner of isUp ? [a, b, c] : [a, c, b]) put(corners[corner][0], to, corners[corner][1], 0, 1, 0);
-      }
-    }
-    if (isPitched) pitch(tiers[0].outlines[0], top, i % 5 < 3, put);
-  });
-  const heights = new Float32Array(total);
-  for (let vertex = 0; vertex < total; vertex += 1) heights[vertex] = points[vertex * 3 + 1];
-  const floating = houses.map(({ outline }) => outline.every(([x, z]) => land.isWet(x, z)));
-  const groundsOf = ({ outline }: House, i: number) => outline.map(([x, z]) => (floating[i] ? land.waterAt(x, z) : heightAt(x, z)));
-  const standing = houses.map((house, i) => Math.max(...groundsOf(house, i)));
-  /** How far down each house's walls go. */
-  const feet = houses.map(({ y }) => y - DEEP);
-
-  const shape = new BufferGeometry();
-  const position = new BufferAttribute(points, 3);
-  shape.setAttribute('position', position);
-  shape.setAttribute('normal', new BufferAttribute(normals, 4, true));
-  shape.setAttribute('kind', new BufferAttribute(kinds, 4, true));
-  const below = FLOOR + 0.1;
-  return {
-    shape,
-    houses,
-    clear(isInTheWay) {
-      let isChanged = false;
-      for (const house of houses) {
-        const isGone = isInTheWay(house);
-        if (isGone === house.isGone) continue;
-        house.isGone = isGone;
-        isChanged = true;
-        for (let vertex = house.start; vertex < house.start + house.count; vertex += 1) points[vertex * 3 + 1] = isGone ? below : heights[vertex];
-      }
-      if (isChanged) position.needsUpdate = true;
-    },
-    settle() {
-      let isChanged = false;
-      houses.forEach((house, i) => {
-        const grounds = groundsOf(house, i);
-        const next = Math.max(...grounds);
-        // Ground raised for a landmark lifts what is beside it, but never the water: a wall over it still reaches down.
-        const waters = house.outline.filter(([x, z]) => land.isWet(x, z)).map(([x, z]) => land.waterAt(x, z) - 0.05);
-        const [up, foot] = [next - standing[i], Math.min(Math.min(...grounds) - 0.05 - DEEP, ...waters)];
-        // One corner may be lower now though the house itself stays where it was.
-        if (Math.abs(up) < 0.002 && foot > feet[i] - 0.002) return;
-        standing[i] = next;
-        feet[i] = Math.min(feet[i] + up, foot);
-        house.y += up;
-        house.top += up;
-        isChanged = true;
-        for (let vertex = house.start; vertex < house.start + house.count; vertex += 1) {
-          // What goes into the ground still does, on the lowest side too.
-          heights[vertex] = kinds[vertex * 4 + 3] ? heights[vertex] + up : Math.min(heights[vertex] + up, foot);
-          if (!house.isGone) points[vertex * 3 + 1] = heights[vertex];
-        }
-      });
-      if (isChanged) position.needsUpdate = true;
-    },
-  };
-};
+/* ---------- The woods ---------- */
 
 /** Spots for trees: in the parks and woods, thicker where they are large. */
 export const treeSpots = (land: Land, streets: Streets, most: number, random: () => number): Spot[] => {
@@ -857,7 +608,45 @@ export const treeSpots = (land: Land, streets: Streets, most: number, random: ()
     const [u, v] = [random() * EXTENT, random() * EXTENT];
     if (green.at(u, v) !== 1) continue;
     const [x, z] = [(u / EXTENT) * side * 2 - side, (v / EXTENT) * side * 2 - side];
+    // They stand in groves, with open grass between those.
+    const grove = Math.sin(x * 1.9 + Math.sin(z * 1.3) * 1.7) * Math.sin(z * 2.1 + Math.sin(x * 1.1) * 1.4);
+    if (random() > 0.5 + grove * 0.62) continue;
     if (!isWet(x, z) && streets.offRoad(x, z, undefined, 0.12) > 0.05 && (!land.isRound || land.isOn(x, z, 0.12))) spots.push([x, z]);
+  }
+  return spots;
+};
+
+/** Smaller trees where people live and farm: along the streets, in the yards between the houses, and by the fields. */
+export const streetTrees = (land: Land, streets: Streets, { isFree, livedAt }: { isFree: (x: number, z: number) => boolean; livedAt: (x: number, z: number) => number }, most: number, random: () => number): Spot[] => {
+  const { side, isWet, isRound, isOn } = land;
+  const isGood = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < side - 0.06 && !isWet(x, z) && (!isRound || isOn(x, z, 0.1));
+  const beside: Spot[] = [];
+  for (const street of streets.all) {
+    const { kind, half, gap, x: xs, z: zs, level, deck } = street;
+    if (kind > 3) continue;
+    // One side of a street may have them and the next not, but the main streets always do.
+    if (kind === 3 && random() < 0.55) continue;
+    const every = Math.max(1, Math.round((kind < 2 ? 0.15 : 0.19) / gap));
+    for (let i = 1; i < xs.length - 1; i += every) {
+      if (level[i] !== 0 || deck[i]) continue;
+      const [ax, az] = [xs[i + 1] - xs[i - 1], zs[i + 1] - zs[i - 1]];
+      const far = (half + 0.012) / Math.max(1e-6, Math.hypot(ax, az));
+      for (const hand of [-1, 1]) {
+        const [x, z] = [xs[i] - az * far * hand, zs[i] + ax * far * hand];
+        if (random() < 0.85 && isGood(x, z) && streets.offRoad(x, z, street, 0.12) > 0.02) beside.push([x, z]);
+      }
+    }
+  }
+  const spots: Spot[] = [];
+  const keep = Math.min(1, (most * 0.55) / Math.max(1, beside.length));
+  for (const spot of beside) if (random() < keep) spots.push(spot);
+  for (let tries = 0; tries < most * 8 && spots.length < most; tries += 1) {
+    const [x, z] = [(random() * 2 - 1) * side, (random() * 2 - 1) * side];
+    const lived = livedAt(x, z);
+    // By the fields they stand in rows and clumps.
+    const clump = Math.sin(x * 3.1 + z * 1.7) * Math.sin(z * 2.7 - x * 1.3);
+    if (lived < 0.12 ? random() > 0.1 + Math.max(0, clump - 0.35) : !isFree(x, z)) continue;
+    if (isGood(x, z) && streets.offRoad(x, z, undefined, 0.15) > 0.03) spots.push([x, z]);
   }
   return spots;
 };

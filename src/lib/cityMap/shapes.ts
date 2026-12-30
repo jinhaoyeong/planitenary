@@ -80,12 +80,17 @@ export const joinUp = (lines: Line[]): Line[] => {
   return all.filter((_, i) => !gone.has(i));
 };
 
-const CELLS = 1024;
 /** A picture of what is where: a number for each small square of the map. */
 export class Raster {
-  readonly cells = new Uint8Array(CELLS * CELLS);
+  readonly across: number;
+  readonly cells: Uint8Array;
+  constructor(across = 1024) {
+    this.across = across;
+    this.cells = new Uint8Array(across * across);
+  }
   /** Fills a shape; its inner rings stay empty. */
   fill(rings: Line[], value: number) {
+    const CELLS = this.across;
     const scale = CELLS / EXTENT;
     let [top, bottom] = [CELLS, 0];
     for (const ring of rings) {
@@ -113,6 +118,7 @@ export class Raster {
   }
   /** Marks a line, this wide. */
   stroke(line: Line, width: number, value: number) {
+    const CELLS = this.across;
     const scale = CELLS / EXTENT;
     const reach = Math.max(0.5, (width * scale) / 2);
     for (let i = 2; i < line.length; i += 2) {
@@ -128,6 +134,7 @@ export class Raster {
     return this;
   }
   at(x: number, y: number) {
+    const CELLS = this.across;
     const column = Math.floor((x * CELLS) / EXTENT);
     const row = Math.floor((y * CELLS) / EXTENT);
     return column < 0 || row < 0 || column >= CELLS || row >= CELLS ? 0 : this.cells[row * CELLS + column];

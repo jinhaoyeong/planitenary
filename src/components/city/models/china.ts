@@ -5,20 +5,20 @@ import { LOOKS, TONE, arcade, arch, box, bush, cloudPine, cornice, flag, gazebo,
 /** China: palaces, gardens, the wall, and the towers along the Huangpu. */
 
 const GREY: HallLook = { ...LOOKS.cn, wall: '#b3b1ac', door: '#8f2f24', pillar: '#a33327', tile: '#666d73', ridge: '#535a60', gable: '#a9a7a2', bracket: '#3f8780', horns: '#535a60', sweep: 0.08 };
-const willow = (k: Kit, x: number, z: number, h = 0.7, y = 0) => {
+export const willow = (k: Kit, x: number, z: number, h = 0.7, y = 0) => {
   k.use('thatch', '#6f543f').tube([vec(x, y - 0.02, z), vec(x + h * 0.06, y + h * 0.4, z), vec(x - h * 0.03, y + h * 0.75, z)], (t) => h * mix(0.05, 0.025, t), 6);
   k.use('leaves', '#96b562').lump(x, y + h * 0.84, z, h * 0.27, h * 0.17, h * 0.27, 0.16, x * 5, 1);
   around(19, (cx, cz, _, i) => { const out = 0.2 + (i % 3) * 0.06; k.tube([vec(x + cx * h * 0.12, y + h * 0.9, z + cz * h * 0.12), vec(x + cx * h * out, y + h * 0.8, z + cz * h * out), vec(x + cx * h * (out + 0.05), y + h * 0.52, z + cz * h * (out + 0.05)), vec(x + cx * h * (out + 0.03), y + h * (0.2 + ((i * 5) % 4) * 0.07), z + cz * h * (out + 0.03))], (t) => h * mix(0.034, 0.012, t), 4); });
 };
 /** A wall in the traditional way: plaster under a ridge of tiles. */
-const gardenWall = (k: Kit, x: number, z: number, long: number, turn = 0, h = 0.28, tone = '#f0ebe0', tile = '#59616a', y = 0) => k.at(x, y, z, turn, 1, (a) => a.use('plain', tone).block(0, -0.05, 0, long, h + 0.05, 0.06).use('tile', tile).gable(0, h, 0, long + 0.02, 0.065, 0.16));
+export const gardenWall = (k: Kit, x: number, z: number, long: number, turn = 0, h = 0.28, tone = '#f0ebe0', tile = '#59616a', y = 0) => k.at(x, y, z, turn, 1, (a) => a.use('plain', tone).block(0, -0.05, 0, long, h + 0.05, 0.06).use('tile', tile).gable(0, h, 0, long + 0.02, 0.065, 0.16));
 /** A terrace of white marble with a balustrade. */
-const terrace = (k: Kit, w: number, d: number, y: number, h: number, x = 0, z = 0) => {
+export const terrace = (k: Kit, w: number, d: number, y: number, h: number, x = 0, z = 0) => {
   k.use('skin', '#f0ebe1').stack([[rect(w, d), y - 0.06], [rect(w, d), y + h * 0.3], [rect(w - 0.05, d - 0.05), y + h * 0.4], [rect(w - 0.05, d - 0.05), y + h * 0.78], [rect(w + 0.02, d + 0.02), y + h * 0.88], [rect(w + 0.02, d + 0.02), y + h]], x, z);
   const line = rect(w - 0.03, d - 0.03).map(([px, pz]): P2 => [px + x, pz + z]);
   railing(k, [...line, line[0]], y + h, 0.075, 0.11);
 };
-const incense = (k: Kit, x: number, z: number, y = 0) => { k.use('metal', '#8f7a45').lathe(x, z, [[0.07, y], [0.04, y + 0.05], [0.09, y + 0.09], [0.1, y + 0.17], [0.075, y + 0.2]], 12); k.canopy(x, y + 0.27, z, 6, 0.12, 0.08, 0, { tile: '#8f7a45', under: '#7a6538', ridgeTone: '#a98f52', sweep: 0.03, stuff: 'metal' }); around(4, (cx, cz) => k.use('metal', '#8f7a45').round(x + cx * 0.07, y + 0.18, z + cz * 0.07, 0.008, 0.008, 0.1, 5)); };
+export const incense = (k: Kit, x: number, z: number, y = 0) => { k.use('metal', '#8f7a45').lathe(x, z, [[0.07, y], [0.04, y + 0.05], [0.09, y + 0.09], [0.1, y + 0.17], [0.075, y + 0.2]], 12); k.canopy(x, y + 0.27, z, 6, 0.12, 0.08, 0, { tile: '#8f7a45', under: '#7a6538', ridgeTone: '#a98f52', sweep: 0.03, stuff: 'metal' }); around(4, (cx, cz) => k.use('metal', '#8f7a45').round(x + cx * 0.07, y + 0.18, z + cz * 0.07, 0.008, 0.008, 0.1, 5)); };
 
 export const forbiddenCity: Builder = (k) => {
   plot(k, rect(3.9, 3.8), '#c9c1b5', 0.03, 'stone');

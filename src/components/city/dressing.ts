@@ -1,6 +1,7 @@
 import { AdditiveBlending, BufferGeometry, Color, DynamicDrawUsage, Group, InstancedMesh, Matrix4, PlaneGeometry, ShaderMaterial, type Material } from 'three';
 import { EXTENT } from '../../lib/cityMap/format';
 import { Raster } from '../../lib/cityMap/shapes';
+import { HOME_PARTS, PART_ROOM, furnish, pole, type HomePart, type PutPart } from './homeDetails';
 import type { Builder, Kit } from './kit';
 import type { Land } from './land';
 import { world } from './materials';
@@ -8,11 +9,13 @@ import { bush, rockAt } from './models/parts';
 import { shapeOf } from './shapes';
 import { Streets } from './streets';
 import { cityNow } from './surfaces';
+import type { House, Town } from './town';
+import type { TownLook } from './townLooks';
 
 /**
  * What only shows up close: tufts of grass, flowers, bushes and stones where
- * the map has a park or a wood, and lamps along the streets, which light the
- * road at night. It is laid out around the spot that is looked at, always the
+ * the map has a park or a wood, what people have on their roofs and walls and
+ * in their yards, and lamps along the streets, which light the road at night. It is laid out around the spot that is looked at, always the
  * same in the same place, and dwindles towards the edge of that.
  */
 
@@ -66,7 +69,7 @@ export const greenOf = ({ map }: Land) => {
   return green;
 };
 
-export interface Dressed { land: Land; streets: Streets; green: Raster; isTaken: (x: number, z: number) => boolean }
+export interface Dressed { land: Land; streets: Streets; green: Raster; town: Town; look: TownLook; isTaken: (x: number, z: number) => boolean }
 
 export const makeDressing = (scenery: Material, isLight: boolean) => {
   const group = new Group();
@@ -85,6 +88,8 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
   const flowers = [['#fff4e2', '#ffe9a8'], ['#f7a8c4', '#ef7fae', '#ffd3e2'], ['#ffc75a', '#ffde8a']].map((tones) => make(shapeOf(tuft(tones)), Math.round(420 * share), false));
   const bushes = make(shapeOf(thicket), Math.round(1500 * share), true);
   const rocks = make(shapeOf(stones), 260, true);
+  const poles = make(shapeOf(pole), Math.round(700 * share), true);
+  const parts = Object.fromEntries((Object.keys(HOME_PARTS) as HomePart[]).map((part) => [part, make(shapeOf(HOME_PARTS[part]), Math.round(PART_ROOM[part] * share), !isLight && part !== 'cooler')])) as Record<HomePart, InstancedMesh>;
   const lamps = make(shapeOf(lamp), Math.round(1100 * share), !isLight);
   /** The light a lamp throws on the road. */
   const pools = make(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), lamps.instanceMatrix.count, false, new ShaderMaterial({
@@ -109,7 +114,7 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
     if (colour) mesh.setColorAt(mesh.count, colour);
     mesh.count += 1;
   };
-  const all = [grass, ...flowers, bushes, rocks, lamps, pools];
+  const all = [grass, ...flowers, bushes, rocks, poles, ...Object.values(parts), lamps, pools];
   let shown: { of: Dressed; x: number; z: number; reach: number } | null = null;
 
   /** Every spot of a grid round the middle, a little out of line. */
@@ -150,6 +155,58 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
       put(rocks, px, land.heightAt(px, pz) - 0.008, pz, own * 60, (0.05 + hash(px, pz, 7) * 0.06) * near);
     });
   };
+  /** The houses near by with all that is on them; nearest first, so that if it runs out it does so at the edge. */
+  const layHomes = ({ town, look }: Dressed, x: number, z: number, reach: number) => {
+    const near: { house: House; away: number }[] = [];
+    for (const house of town.houses) {
+      const away = Math.hypot(house.x - x, house.z - z) / reach;
+      if (away < 1 && !house.isGone) near.push({ house, away });
+    }
+    near.sort((a, b) => a.away - b.away);
+    let share = 1;
+    const putPart: PutPart = (part, px, y, pz, turn, wide, tall, deep, colour) => {
+      const mesh = parts[part];
+      if (mesh.count >= mesh.instanceMatrix.count) return;
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      matrix.set(cos * wide * share, 0, sin * deep * share, px, 0, tall * share, 0, y, -sin * wide * share, 0, cos * deep * share, pz, 0, 0, 0, 1);
+      mesh.setMatrixAt(mesh.count, matrix);
+      mesh.setColorAt(mesh.count, tone.set(colour ?? '#ffffff'));
+      mesh.count += 1;
+    };
+    const grown = Math.min(1.35, Math.max(1, reach / 9));
+    for (const { house, away } of near) {
+      share = Math.min(1, (1 - away) * 5);
+      furnish(house, look, grown, putPart);
+    }
+  };
+  /** Hedges and shrubs in the yards. */
+  const layYards = ({ land, streets, town, look, green, isTaken }: Dressed, x: number, z: number, reach: number) => {
+    const [shade, light] = cityNow.grass.value;
+    const { side } = land;
+    scatter(x, z, reach, Math.max(0.09, reach * 0.0125) / Math.sqrt(share), 61, (px, pz, own, near) => {
+      const lived = town.around.livedAt(px, pz);
+      if (own > look.yard * 0.62 || lived < 0.1 || !town.around.isFree(px, pz)) return;
+      if (Math.max(Math.abs(px), Math.abs(pz)) > side - 0.05 || land.isWet(px, pz) || streets.offRoad(px, pz, undefined, 0.15) < 0.03 || isTaken(px, pz)) return;
+      if (green.at(((px / side) * 0.5 + 0.5) * EXTENT, ((pz / side) * 0.5 + 0.5) * EXTENT) === 1) return;
+      tone.copy(shade).lerp(light, 0.2 + hash(px, pz, 5) * 0.8);
+      put(bushes, px, land.heightAt(px, pz) - 0.004, pz, own * 50, (0.026 + hash(px, pz, 7) * 0.026) * near, tone);
+    });
+  };
+  const layPoles = ({ land, streets, isTaken }: Dressed, x: number, z: number, reach: number) => {
+    for (const street of streets.all) {
+      const { kind, half, gap, x: xs, z: zs, level, deck } = street;
+      if (kind < 2) continue;
+      const every = Math.max(2, Math.round(0.34 / gap));
+      for (let i = Math.round(every * 0.7); i < xs.length - 1; i += every) {
+        const near = Math.min(1, (1 - Math.hypot(xs[i] - x, zs[i] - z) / reach) * 5);
+        if (near <= 0 || level[i] !== 0 || deck[i]) continue;
+        const [nx, nz] = Streets.across(street, i);
+        const [px, pz] = [xs[i] - nx * (half + 0.009), zs[i] - nz * (half + 0.009)];
+        if (isTaken(px, pz) || land.isWet(px, pz) || streets.offRoad(px, pz, street, 0.1) < 0.012) continue;
+        put(poles, px, land.heightAt(px, pz), pz, Math.atan2(nz, -nx), 0.13 * near);
+      }
+    }
+  };
   const layLamps = ({ land, streets, isTaken }: Dressed, x: number, z: number, reach: number) => {
     const taken = new Set<number>();
     for (const street of streets.all) {
@@ -189,6 +246,12 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
       shown = { of, x, z, reach };
       all.forEach((mesh) => { mesh.count = 0; });
       layGreen(of, x, z, reach);
+      // On a roof seen from further off none of it would be larger than a dot.
+      if (reach < 13) {
+        layHomes(of, x, z, Math.min(reach, 9.5));
+        layYards(of, x, z, Math.min(reach, 9.5));
+        if (of.look.poles) layPoles(of, x, z, Math.min(reach, 8));
+      }
       layLamps(of, x, z, reach);
       for (const mesh of all) {
         mesh.instanceMatrix.needsUpdate = true;

@@ -11,6 +11,14 @@ const leafy = (tone: string, seed = 0): Builder => (k) => {
   trunk(k, 0.5);
   k.use('leaves', tone).lump(0, 0.68, 0, 0.3, 0.3, 0.29, 0.2, seed, 1).lump(0.17, 0.52, 0.08, 0.19, 0.17, 0.19, 0.12, seed + 2, 0).lump(-0.16, 0.55, -0.07, 0.19, 0.17, 0.18, 0.12, seed + 4, 0);
 };
+/** The same with fewer faces, for the many that are small. */
+const leafyFew = (tone: string, seed = 0): Builder => (k) => {
+  k.use('thatch', '#7d6048').round(0, -0.05, 0, 0.03, 0.05, 0.5, 3).use('leaves', tone).lump(0, 0.62, 0, 0.32, 0.34, 0.31, 0.16, seed, 0).lump(0.13, 0.46, 0.08, 0.22, 0.19, 0.22, 0.12, seed + 2, 0);
+};
+const firFew = (tone: string): Builder => (k) => {
+  k.use('thatch', '#7d6048').round(0, -0.05, 0, 0.03, 0.05, 0.25, 3).use('leaves', tone);
+  for (const [y, r, h] of [[0.12, 0.27, 0.56], [0.46, 0.18, 0.56]]) k.lathe(0, 0, [[r, y], [0, y + h]], 6);
+};
 const fir = (tone: string): Builder => (k) => {
   trunk(k, 0.25);
   k.use('leaves', tone);
@@ -54,6 +62,21 @@ const WOODS: Record<Region, [Builder, number][]> = {
   pacific: [[leafy('#7f9f62'), 0.6], [palm, 0.25], [fir('#54785a'), 0.15]],
 };
 export const woodsOf = (region: Region) => WOODS[region];
+/** What stands along the streets and in the yards. */
+const YARDS: Partial<Record<Region, [Builder, number][]>> & { other: [Builder, number][] } = {
+  other: [[leafyFew('#74994f'), 0.55], [leafyFew('#8aa352', 7), 0.33], [firFew('#4f7452'), 0.12]],
+  japan: [[leafyFew('#6b9450'), 0.5], [leafyFew('#eeb0c0', 5), 0.14], [firFew('#4b6f50'), 0.36]],
+  china: [[leafyFew('#6a9450'), 0.6], [leafyFew('#87a354', 7), 0.34], [leafyFew('#eeb0c0', 5), 0.06]],
+  korea: [[leafyFew('#74994f'), 0.55], [firFew('#4b6f50'), 0.35], [leafyFew('#eeb0c0', 5), 0.1]],
+  tropics: [[palm, 0.35], [leafyFew('#588f46'), 0.65]],
+  india: [[leafyFew('#58854a'), 0.75], [palm, 0.25]],
+  desert: [[palm, 0.85], [leafyFew('#8a9f5c'), 0.15]],
+  africa: [[thorn, 0.5], [leafyFew('#7a924e'), 0.5]],
+  south: [[cypress, 0.4], [leafyFew('#849d57'), 0.6]],
+  snow: [[firFew('#4a6f55'), 0.65], [leafyFew('#8ea34d'), 0.35]],
+  latin: [[palm, 0.35], [leafyFew('#66954a'), 0.65]],
+};
+export const yardTreesOf = (region: Region) => YARDS[region] ?? YARDS.other;
 
 /* ---------- Traffic: each points along x and is about one step long ---------- */
 

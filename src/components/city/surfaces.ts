@@ -1,11 +1,12 @@
+import { bounced } from './bounce';
 import {
-  BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshDepthMaterial, MeshStandardMaterial, Points, RGBADepthPacking, ShaderMaterial, Vector2, Vector3, Vector4,
+  BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshStandardMaterial, Points, ShaderMaterial, Vector2, Vector3, Vector4,
   type Texture,
 } from 'three';
-import { TALLEST } from './land';
 import { GRAIN, world } from './materials';
-import { REGIONS, type Region } from './models/regions';
+import type { Region } from './models/regions';
 import { DETAIL } from './textures';
+import { TOWNS } from './townLooks';
 
 /** What the land, the water and the ordinary buildings are made of. The landmarks' own materials are in materials.ts. */
 
@@ -17,7 +18,7 @@ export interface Ground {
   close: { value: Texture | null };
   patch: { value: Vector4 };
 }
-type Shader = { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string };
+export type Shader = { uniforms: Record<string, unknown>; vertexShader: string; fragmentShader: string };
 
 /** What the shaders need to know of the city on show. */
 export const cityNow = {
@@ -25,28 +26,38 @@ export const cityNow = {
   rise: { value: 1 },
   heart: { value: new Vector2() },
   reach: { value: 30 },
-  walls: { value: Array.from({ length: 6 }, () => new Color('#efe7da')) },
-  roofs: { value: Array.from({ length: 4 }, () => new Color('#8a7f78')) },
+  walls: { value: Array.from({ length: 8 }, () => new Color('#efe7da')) },
+  roofs: { value: Array.from({ length: 6 }, () => new Color('#8a7f78')) },
+  /** Shutters by the windows, timber fronts, lit signs over the shops, and balconies. */
+  habits: { value: new Vector4() },
   /** Its bare earth, how much of that is sand, and its grass: in the shade, in the light, and at the tips. */
   soil: { value: new Color('#bfae9b') },
   sand: { value: 0 },
   grass: { value: [new Color('#34502a'), new Color('#6c8f42'), new Color('#b3bf6c')] },
   /** The picture the water reflects, how to find a spot in it, and how much of it there is. */
   mirror: { value: null as Texture | null },
+  /** Where people live, from 0 to 1, and how much of the ground is built on. */
+  cover: { value: null as Texture | null },
+  /** How much of the open country is fields, how wet those are, and their colours. */
+  fields: { value: new Vector2(0.8, 0) },
+  crops: { value: Array.from({ length: 5 }, () => new Color('#8fa75a')) },
   mirrorSpot: { value: new Matrix4() },
   mirrored: { value: 0 },
 };
 
 /** Paints ordinary buildings the way they are in that part of the world. */
 export const wearRegion = (region: Region) => {
-  const { houses } = REGIONS[region];
-  const modern = ['#ece4d8', '#d9cfc6', '#cfd2d4'];
-  cityNow.walls.value.forEach((colour, i) => colour.set(i < 3 ? houses[i % houses.length].wall : modern[i - 3]).lerp(new Color('#f1e8de'), 0.18));
-  cityNow.roofs.value.forEach((colour, i) => colour.set(houses[i % houses.length].roof));
+  const { walls, roofs, signs, slabs } = TOWNS[region];
+  cityNow.walls.value.forEach((colour, i) => colour.set(walls[i % walls.length]));
+  cityNow.roofs.value.forEach((colour, i) => colour.set(roofs[i % roofs.length]));
+  cityNow.habits.value.set(['south', 'tropics', 'latin', 'africa', 'north'].includes(region) ? 1 : 0, region === 'japan' ? 1 : region === 'china' ? 0.45 : 0, signs ? 1 : 0.35, slabs || region === 'japan' ? 1 : 0.6);
   const [soil, sand, ...grass] = LANDS[region] ?? LANDS.other;
   cityNow.soil.value.set(soil);
   cityNow.sand.value = sand;
   cityNow.grass.value.forEach((colour, i) => colour.set(grass[i]));
+  const { share, wet, crops } = FIELDS[region] ?? FIELDS.other;
+  cityNow.fields.value.set(share, wet);
+  cityNow.crops.value.forEach((colour, i) => colour.set(crops[i % crops.length]));
 };
 type Look = [soil: string, sand: number, shade: string, light: string, tips: string];
 /** The earth and the grass there. */
@@ -61,10 +72,18 @@ const LANDS: Partial<Record<Region, Look>> & { other: Look } = {
   latin: ['#c6a686', 0.3, '#435a39', '#6f8a58', '#abb47c'],
   snow: ['#b5aea6', 0.05, '#47594b', '#6d8568', '#a4ae93'],
 };
-/** How many small houses there have a pitched roof. */
-export const pitchedIn = (region: Region) => {
-  const { houses } = REGIONS[region];
-  return houses.filter(({ gable }) => gable !== 'flat').length / houses.length;
+/** What grows in the country round the town: how much of it is fields, how many of those stand under water, and their colours. */
+const FIELDS: Partial<Record<Region, { share: number; wet: number; crops: string[] }>> & { other: { share: number; wet: number; crops: string[] } } = {
+  other: { share: 0.9, wet: 0, crops: ['#788b56', '#b2a36a', '#5b7048', '#989863', '#796350'] },
+  japan: { share: 0.92, wet: 0.5, crops: ['#799056', '#92a261', '#5a734a', '#afa569', '#6d5e4d'] },
+  china: { share: 0.92, wet: 0.35, crops: ['#798f56', '#b1a56a', '#5b724a', '#97a162', '#7a6653'] },
+  korea: { share: 0.92, wet: 0.45, crops: ['#798f56', '#a7a166', '#5c734b', '#909c62', '#746252'] },
+  tropics: { share: 0.9, wet: 0.5, crops: ['#69874f', '#8ba25e', '#4f6d45', '#a3a565', '#79634c'] },
+  india: { share: 0.88, wet: 0.2, crops: ['#808a56', '#b5a26d', '#65764c', '#a19663', '#836953'] },
+  desert: { share: 0.25, wet: 0, crops: ['#848b60', '#b2a079', '#717a56', '#ac9b7b', '#a28f6f'] },
+  africa: { share: 0.7, wet: 0, crops: ['#8d8c5b', '#af9b6b', '#737950', '#9e8e62', '#8e6d53'] },
+  south: { share: 0.92, wet: 0, crops: ['#848c5f', '#b8a776', '#68734e', '#9e9668', '#8b725b'] },
+  snow: { share: 0.6, wet: 0, crops: ['#768562', '#9a9871', '#5b6d53', '#89906b', '#6f6256'] },
 };
 
 /** Where a point is in the world, for patterns that don't care which piece they are on. */
@@ -74,17 +93,17 @@ const withPlace = (shader: Shader, before = '') => {
     vFacing = mat3(modelMatrix) * normal;${before}`)}`;
 };
 /** Moonlight takes a little of the red out of everything, but leaves it light enough to see. */
-const NIGHT_TONE = 'vec3(.84, .92, .88)';
+export const NIGHT_TONE = 'vec3(.84, .92, .88)';
 
 const LAND = { uRoad: { value: new Color('#7d7a80') }, uPave: { value: new Color('#cfc4b6') }, uLine: { value: new Color('#fbf7f0') }, uCliff: { value: new Color('#a38c7a') } };
 /** The land, with its roads and parks painted on and the water cut out of it. */
-export const groundMaterial = ({ picture, side, close, patch }: Ground) => {
+export const groundMaterial = ({ picture, side, close, patch }: Ground, cover: { value: Texture | null } = cityNow.cover) => {
   const material = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ...LAND, uSoil: cityNow.soil, uSand: cityNow.sand, uGrass: cityNow.grass, uDetail: world.detail, uPicture: picture, uSide: side, uClose: close, uPatch: patch, uNight: world.night, uWindow: world.window });
+    Object.assign(shader.uniforms, { ...LAND, uSoil: cityNow.soil, uSand: cityNow.sand, uGrass: cityNow.grass, uDetail: world.detail, uPicture: picture, uSide: side, uClose: close, uPatch: patch, uNight: world.night, uWindow: world.window, uCover: cover, uFields: cityNow.fields, uCrops: cityNow.crops });
     withPlace(shader, '\n    vMap = position.xz / uSide * .5 + .5;');
     shader.vertexShader = `uniform float uSide;varying vec2 vMap;\n${shader.vertexShader}`;
-    shader.fragmentShader = `uniform float uSide;uniform sampler2D uPicture;uniform sampler2D uClose;uniform vec4 uPatch;uniform vec3 uSoil;uniform float uSand;uniform vec3 uGrass[3];uniform vec3 uPave;uniform vec3 uRoad;uniform vec3 uLine;uniform vec3 uCliff;uniform vec3 uWindow;uniform float uNight;
+    shader.fragmentShader = `uniform float uSide;uniform sampler2D uPicture;uniform sampler2D uClose;uniform vec4 uPatch;uniform vec3 uSoil;uniform float uSand;uniform vec3 uGrass[3];uniform vec3 uPave;uniform vec3 uRoad;uniform vec3 uLine;uniform vec3 uCliff;uniform vec3 uWindow;uniform sampler2D uCover;uniform vec2 uFields;uniform vec3 uCrops[5];uniform float uNight;
       varying vec2 vMap;varying vec3 vWorld;varying vec3 vFacing;\n${GRAIN}\n${DETAIL}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 near = (vMap - uPatch.xy) / uPatch.z + .5;
@@ -121,22 +140,61 @@ export const groundMaterial = ({ picture, side, close, patch }: Ground) => {
       soil = mix(soil, grass * vec3(1.06, 1., .9), tuft);
       float isYard = smoothstep(.0, .22, paint.g) * (1. - isPark);
       soil = mix(soil, uPave * (.5 + .78 * slabs.z), isYard * .85) * (1. - .2 * isYard);
+      vec4 cover = texture2D(uCover, vMap); float inTown = smoothstep(.12, .5, cover.r + (broad - .5) * .16);
+      // Between the houses: gardens with shrubs, paved yards, a car park with its bays, and gravel paths.
+      float plot = noise3(vec3(at * 4.3, 11.)) * .7 + noise3(vec3(at * 11., 3.)) * .3 + (lumps.z - .5) * .16;
+      vec3 garden = mix(uGrass[0] * .7, uGrass[1] * mix(vec3(.8, .92, .78), vec3(1.08, 1.02, .74), trees.a), smoothstep(.1, .8, trees.z));
+      garden = mix(grass * 1.02, garden, smoothstep(.5, .62, noise3(vec3(turned * 7., 21.))));
+      vec3 yard = mix(uPave * vec3(.86, .87, .88), uGrass[2], .16) * (.44 + .7 * slabs.z);
+      vec2 bays = vec2(turned.x / .021, turned.y / .062); float bay = step(.86, fract(bays.x)) * step(.2, fract(bays.y)) * (1. - fadeOf(bays));
+      vec3 park = mix(uRoad * (.7 + .7 * tar.z), uLine * .82, bay * .7);
+      float isPlanted = smoothstep(0., .09, plot - mix(.3, .44, smoothstep(.3, .9, cover.r))); float isParked = smoothstep(.27, .245, plot);
+      vec3 between1 = mix(mix(yard, park, isParked), garden, isPlanted);
+      // Close to the walls there is a path all round.
+      between1 = mix(between1, yard * 1.04, isYard * mix(.75, .35, isPlanted));
+      // The open country: fields with their rows of crops, hedges between them, some under water.
+      float farm = 0.; vec3 field = grass; float pool = 0.; vec2 furrow = vec2(0.); float hedge = 0.;
+      if (inTown < .99 && isPark < .99) {
+        float whole = floor(noise3(vec3(at * .16, 31.)) * 7.); float lie = whole * .55; mat2 way = mat2(cos(lie), sin(lie), -sin(lie), cos(lie));
+        vec2 q = way * at + (vec2(noise3(vec3(at * 1.7, 41.)), noise3(vec3(at * 1.7, 47.))) - .5) * .16;
+        float row = floor(q.y / .34); q.x += hash21(vec2(row, whole)) * .6; float size = .42 + .5 * hash21(vec2(row, whole + 5.));
+        vec2 id = vec2(floor(q.x / size), row) + whole * 17.; vec2 off = vec2(abs(fract(q.x / size) - .5) * size, abs(fract(q.y / .34) - .5) * .34);
+        float rim = min(size * .5 - off.x, .17 - off.y);
+        // Neighbours often grow the same.
+        float mine = mix(hash21(id), clamp(noise3(vec3(id * .31, 9.)) * 1.5 - .25, 0., .999), .55);
+        float along = mix(q.x, q.y, step(.5, fract(mine * 13.))); float rows = along / .013; float b = fadeOf(vec2(rows, 0.));
+        float crest = .5 + .5 * sin(rows * 6.2832);
+        vec3 crop = mix(uCrops[int(mine * 4.99)], mix(uGrass[1], uGrass[2], .35), .5) * (.9 + .2 * hash21(id + 3.));
+        crop *= .8 + .4 * noise3(vec3(at * 3.1, 13.));
+        field = crop * mix(.72 + .5 * crest, .97, b) * (.74 + .5 * mix(blades.z, earth.z, step(.8, mine)));
+        pool = step(hash21(id + 8.), uFields.y) * step(mine, .8) * (1. - steep);
+        field = mix(field, mix(vec3(.42, .53, .55), crop, .5 + .4 * crest * (1. - b)), pool * .7);
+        hedge = smoothstep(.02, .008, rim + (trees.z - .5) * .02); field = mix(field, garden * .82, hedge); field = mix(field, uSoil * .9, smoothstep(.004, .0, abs(rim - .019)) * .5);
+        // Where it is too steep to plough, grass and woods go on; and here and there a field is left to them.
+        farm = (1. - smoothstep(.02, .07, 1. - upward.y)) * step(hash21(id + 5.), uFields.x) * smoothstep(.72, .6, broad);
+        furrow = way[0] * cos(rows * 6.2832) * .5 * (1. - b) * (1. - hedge) * (1. - pool);
+      }
+      vec3 open = mix(mix(soil, grass, 1. - uSand * .85), field, farm * (1. - uSand * .5));
+      // Banks and beaches stay bare.
+      float shore = smoothstep(.02, .3, textureLod(uPicture, vMap, 3.6).b);
+      open = mix(open, soil, shore * .85);
+      soil = mix(open, mix(between1, soil, shore * .6), inTown);
       // Steep ground is bare rock with moss on it.
       vec3 cliff = uCliff * (.42 + 1.12 * stone.z); cliff = mix(cliff, uGrass[1] * (.45 + .8 * stone.z), stone.a * .8);
       soil = mix(soil, cliff, steep * .85); grass = mix(grass, cliff, steep * smoothstep(.45, .62, broad) * .7);
       // By moonlight bare ground sinks back, so that parks, water and lit roads stand out.
-      soil *= mix(vec3(1.), vec3(.66, .7, .78), uNight);
+      soil *= mix(vec3(1.), vec3(.74, .78, .86), uNight);
       vec3 tone = mix(soil, grass, isPark);
       tone = mix(tone, uPave * (.62 + .66 * slabs.z), isPaved);
       tone = mix(tone, uRoad * (.6 + .8 * tar.z) * (1. - .26 * smoothstep(.95, .99, paint.r)), isRoad);
       float isLine = smoothstep(.14, .27, paint.b) * isRoad;
       tone = mix(tone, uLine * (.78 + .3 * tar.z), isLine * .86);
       // How it leans up close.
-      vec2 relief = mix(mix(leaning(earth), leaning(slabs), isYard) * .8, mix(leaning(blades) * 1.05, leaning(trees) * 1.5, isWild), isPark);
+      vec2 relief = mix(mix(mix(leaning(blades), leaning(earth) * .8, uSand) + furrow * farm, mix(leaning(slabs) * .7, mix(leaning(blades), leaning(trees) * 1.3, .5), isPlanted), inTown), mix(leaning(blades) * 1.05, leaning(trees) * 1.5, isWild), isPark);
       relief = mix(relief, leaning(tar) * .3, isRoad); relief = mix(relief, leaning(slabs) * .6, isPaved);
       relief = mix(relief, leaning(stone), steep * (1. - isRoad));
       diffuseColor.rgb = diffuse * tone * mix(vec3(1.), ${NIGHT_TONE}, uNight);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(.96, .62 + .3 * tar.z, isRoad);')
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(.96, .24, pool * farm * (1. - inTown) * (1. - isPark) * (1. - hedge)), .62 + .3 * tar.z, isRoad);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       normal = normalize(normal + mat3(viewMatrix) * vec3(relief.x, 0., relief.y) * .75);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -144,98 +202,7 @@ export const groundMaterial = ({ picture, side, close, patch }: Ground) => {
       float beads = .62 + .5 * smoothstep(.4, .8, noise3(vec3(at * 3.2, 7.)));
       totalEmissiveRadiance += uWindow * tone * uNight * (isRoad * (.62 + .85 * smoothstep(.75, .9, paint.r)) * beads + (isPaved + isYard * .5) * .4 + isLine * .5);`)}`;
   };
-  return material;
-};
-
-/** The real buildings come up out of the ground, the middle of town first. */
-export const comeUp = (shader: Pick<Shader, 'uniforms' | 'vertexShader'>) => {
-  Object.assign(shader.uniforms, { uRise: cityNow.rise, uHeart: cityNow.heart, uReach: cityNow.reach });
-  shader.vertexShader = `attribute vec4 kind;uniform float uRise;uniform vec2 uHeart;uniform float uReach;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-    float late = clamp(uRise * 2. - distance(position.xz, uHeart) / uReach, 0., 1.) - 1.;
-    transformed.y -= (1. - (1. + 2.4 * late * late * late + 1.4 * late * late)) * kind.x * ${TALLEST.toFixed(1)};`)}`;
-};
-/** Ordinary buildings: walls, windows and roofs of their own, going by a number each one has. On the small boards they simply stand there. */
-export const townMaterial = (comesUp: boolean) => {
-  const material = new MeshStandardMaterial({ roughness: 0.9, metalness: 0 });
-  material.customProgramCacheKey = () => `town ${comesUp}`;
-  material.onBeforeCompile = (shader) => {
-    if (comesUp) comeUp(shader);
-    else shader.vertexShader = `attribute vec4 kind;\n${shader.vertexShader}`;
-    Object.assign(shader.uniforms, { uNight: world.night, uWindow: world.window, uWalls: cityNow.walls, uRoofs: cityNow.roofs, uDetail: world.detail });
-    shader.vertexShader = `varying vec3 vPlace;varying vec3 vFacing;varying vec4 vKind;\n${shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-      vPlace = position;
-      vFacing = normal;
-      vKind = kind;`)}`;
-    shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;uniform vec3 uWalls[6];uniform vec3 uRoofs[4];varying vec3 vPlace;varying vec3 vFacing;varying vec4 vKind;\n${GRAIN}\n${DETAIL}\n${shader.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      float own = vKind.y; float tall = vKind.x * ${TALLEST.toFixed(1)};
-      vec3 facing = normalize(vFacing);
-      vec3 tone; float rough = .88; vec2 slope = vec2(0.); vec3 glow = vec3(0.); vec2 across = vec2(0.); float mirror = 1.;
-      if (facing.y > .25) {
-        if (facing.y > .985) {
-          // The map often has a whole block as one building: its top is many roofs side by side, some pitched, some flat.
-          float lie = (own - .5) * .24; mat2 turned = mat2(cos(lie), sin(lie), -sin(lie), cos(lie));
-          across = turned * vPlace.xz;
-          float big = 1. + smoothstep(.5, 1., tall) * 1.2;
-          vec2 g = across / (vec2(.092, .076) * big); g.x += hash21(vec2(floor(g.y), own)) * .7;
-          vec2 c = fract(g); float b = fadeOf(g); float chance = hash21(floor(g) + own * 31.);
-          vec3 tiled = uRoofs[int(fract(chance * 7.7) * 3.99)] * (.8 + .5 * fract(chance * 23.));
-          tiled = mix(tiled, vec3(.3, .16, .12), step(.88, fract(chance * 41.)) * .7);
-          vec3 level = mix(vec3(.37, .345, .325), vec3(.52, .48, .44), fract(chance * 13.));
-          float isTiled = step(chance, mix(.62, .0, smoothstep(.45, .8, tall)));
-          float halfway = step(.5, c.y) * 2. - 1.;
-          float gap = max(step(c.x, .07), step(c.y, .08));
-          float box = step(.3, c.x) * step(c.x, .55) * step(.35, c.y) * step(c.y, .68) * step(.5, fract(chance * 5.));
-          vec3 each = mix(level * (1. - .38 * box), tiled * (1. - .3 * step(abs(c.y - .5), .05)), isTiled) * (1. - .55 * gap);
-          tone = mix(each, mix(level, tiled, .55) * .86, b);
-          slope = vec2(0., halfway * isTiled * -.55) * (1. - b) * (1. - gap);
-          rough = .8;
-        } else {
-          tone = uRoofs[int(own * 3.99)] * (.82 + .36 * fract(own * 17.3));
-          across = vec2(dot(vPlace.xz, vec2(facing.z, -facing.x)), vPlace.y);
-          float b = fadeOf(across / .012);
-          tone *= mix(1. + .22 * sin(across.x / .012 * 6.2832), 1., b);
-          rough = .6;
-        }
-      } else {
-        // Towers of glass among the walls, more of them the taller they are.
-        float isGlass = step(.42, fract(own * 5.7)) * smoothstep(.7, 1.3, tall);
-        tone = mix(uWalls[int(own * 5.99)] * (.88 + .24 * fract(own * 7.3)), mix(vec3(.2, .3, .38), vec3(.36, .42, .46), fract(own * 3.1)), isGlass);
-        across = vec2(dot(vPlace.xz, vec2(-facing.z, facing.x)), vPlace.y);
-        vec2 grid = across / vec2(.055, .062); vec2 cell = fract(grid); float b = fadeOf(grid);
-        float wide = step(.25, cell.x) * step(cell.x, .78); float high = step(.26, cell.y) * step(cell.y, .78);
-        float look = fract(own * 13.7);
-        float pane = isGlass > .5 ? step(.08, cell.x) * step(.12, cell.y) : look < .5 ? wide * high : look < .76 ? high * step(.07, cell.x) : wide * step(.1, cell.y);
-        float chance = hash21(floor(grid) + floor(facing.xz * 3.));
-        float isInside = step(.05, (1. - vKind.w) * tall);
-        vec3 glass = mix(vec3(.1, .15, .2), vec3(.3, .4, .48), chance);
-        tone = mix(tone, glass, mix(pane, .36, b) * isInside * mix(.72, .5, isGlass));
-        slope = vec2(step(.2, cell.x) * step(cell.x, .27) - step(.76, cell.x) * step(cell.x, .83), step(.78, cell.y) * step(cell.y, .86) - step(.18, cell.y) * step(cell.y, .26)) * -.4 * (1. - b) * isInside;
-        rough = mix(.86, .2, mix(pane, .4, b) * isInside * mix(.7, 1., isGlass)); mirror = 1. + isGlass * .7;
-        glow = uWindow * mix(pane * step(.46, chance) * (.5 + .8 * chance), .26, b) * isInside * (.75 + .25 * vKind.z);
-        // A cornice at the top, and dusk towards the street.
-        tone *= 1. - .16 * step((1. - vKind.w) * tall, .016);
-        tone *= .72 + .28 * smoothstep(0., .34, vKind.w * tall);
-      }
-      // Plaster, render and roofing felt, weathered.
-      vec4 worn = detail(facing.y > .25 ? vPlace.xz * 1.6 : across * vec2(1.3, 1.1) + own, CONCRETE);
-      tone *= .72 + .54 * worn.z;
-      slope += leaning(worn) * .22;
-      diffuseColor.rgb = diffuse * tone * mix(vec3(1.), ${NIGHT_TONE}, uNight);`)
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      normal = lean(normal, -vViewPosition, across, slope);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += glow * uNight * 1.15;`)
-      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
-      reflectedLight.indirectSpecular *= mirror;`)}`;
-  };
-  return material;
-};
-export const townShadow = () => {
-  const material = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
-  material.onBeforeCompile = comeUp;
-  return material;
+  return bounced(material);
 };
 
 /** Rivers, lakes and the sea: waves, shallows, foam along the bank, and what stands there upside down in it. */
@@ -300,7 +267,7 @@ export const earthMaterial = () => {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       normal = normalize(normal + mat3(viewMatrix) * (abs(facing.x) > abs(facing.z) ? vec3(0., relief.y, relief.x) : vec3(relief.x, relief.y, 0.)) * .6);`)}`;
   };
-  return material;
+  return bounced(material);
 };
 /**
  * Bridges, ramps, tunnel mouths and railways. `way` says how far across and
@@ -360,7 +327,7 @@ export const deckMaterial = () => {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       totalEmissiveRadiance += glow * uNight;`)}`;
   };
-  return material;
+  return bounced(material);
 };
 
 /* ---------- Not there yet: ideas, and what a budget could grow to ---------- */

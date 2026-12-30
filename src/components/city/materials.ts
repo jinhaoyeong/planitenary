@@ -1,4 +1,5 @@
 import { Color, MeshStandardMaterial, Vector3, type Texture } from 'three';
+import { bounced } from './bounce';
 
 /**
  * What the model is made of. Nothing is loaded: noise, relief, shine and
@@ -162,9 +163,9 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       normal = lean(normal, -vViewPosition, vFlat, slope);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       bool isLamp = stuff > 7.5 && stuff < 8.5; bool isScreen = stuff > 13.5 && stuff < 14.5;
-      totalEmissiveRadiance += glow * (isLamp ? mix(.1, 1.7, uNight) : isScreen ? mix(.16, 1.05, uNight) : uNight * 1.25);
+      totalEmissiveRadiance += glow * (isLamp ? mix(.1, 1.7, uNight) : isScreen ? mix(.16, 1.05, uNight) : uNight * mix(1.25, .6, smoothstep(9., 26., length(vViewPosition))));
       // At night landmarks are lit from below.
-      totalEmissiveRadiance += tone * vec3(1., .72, .46) * uNight * (.16 + .74 * exp(-max(vOwn.y, 0.) * .62)) * (uOn < 0. ? .1 : .55 + .45 * uOn);`)
+      totalEmissiveRadiance += tone * vec3(1., .72, .46) * uNight * (.1 + .4 * exp(-max(vOwn.y, 0.) * .62)) * smoothstep(.02, .16, vOwn.y) * (uOn < 0. ? .1 : .5 + .5 * uOn);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       reflectedLight.indirectSpecular *= mirror;
       // Light through leaves, paper and marble: from behind, and round the edge of the shade.
@@ -174,5 +175,5 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       float edge = pow(1. - saturate(dot(normalize(vNormal), normalize(vViewPosition))), 4.);
       totalEmissiveRadiance += uPink * edge * max(uOn, 0.) * .22;`)}`;
   };
-  return material;
+  return bounced(material);
 };

@@ -6,7 +6,8 @@
  *   npm run bake-cities -- Tokyo   only these
  *
  * Map data © OpenStreetMap contributors, served by OpenFreeMap; heights from
- * the Terrain Tiles on AWS. What was fetched is kept in .bake (not in git).
+ * the Terrain Tiles on AWS; what there is to see from Wikidata. What was fetched
+ * is kept in .bake (not in git).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -14,6 +15,7 @@ import { EXTENT, packCityMap, placeOn } from '../src/lib/cityMap/format';
 import { GROUND_DETAIL, frameAround, groundAround } from '../src/lib/cityMap/frame';
 import { MAP_TILES, GROUND_TILES } from '../src/lib/cityMap/loadMap';
 import { readCityMap, type MapSources } from '../src/lib/cityMap/readMap';
+import { chooseSights, readSights, sightsAddress } from '../src/lib/cityMap/sights';
 import { cityFile, famousCityNames, groundFile, placesIn } from '../src/lib/cityPlaces';
 
 const KEPT = '.bake';
@@ -29,7 +31,7 @@ const fetchKept = async (url: string, name: string): Promise<Uint8Array | null> 
     const kept = readFileSync(file);
     return kept.length ? new Uint8Array(kept) : null;
   }
-  while (busy >= 6) await new Promise<void>((go) => waiting.push(go));
+  while (busy >= 5) await new Promise<void>((go) => waiting.push(go));
   busy += 1;
   try {
     for (let attempt = 0; ; attempt += 1) {
@@ -103,11 +105,15 @@ for (const name of wanted.length ? wanted : famousCityNames()) {
   }
   const isOurs = file === 'chongqing' || file === 'chengdu';
   const map = await readCityMap(frame, sources, { fine: isOurs ? 20000 : 4500, most: isOurs ? 12000 : 9000, single: isOurs, sightsAt: placesIn(name).flatMap(({ coords }) => (coords ? [coords] : [])) });
+  const answer = await fetchKept(sightsAddress(frame, 4), `sights-${file}-${frame.lat.toFixed(3)},${frame.lng.toFixed(3)},${frame.half}.json`);
+  if (!answer) throw new Error(`Nothing was said about the sights of ${name}.`);
+  // The two cities made by hand already have everything there is to see.
+  map.sights = chooseSights(readSights(JSON.parse(new TextDecoder().decode(answer))), frame, placesIn(name), isOurs ? 26 : 24);
   const bytes = packCityMap(map);
   writeFileSync(`public/cities/${file}.bin`, bytes);
   total += bytes.length;
   const heights = [...map.ground].sort((a, b) => a - b);
-  console.log(`${name}: ${(frame.half * 2 / 1000).toFixed(1)} km across, ${Math.round(bytes.length / 1024)} KB, ${map.buildings.length} buildings (${map.buildings.filter(({ isGuess }) => isGuess).length} filled in), ${map.roads.length} roads, ${map.rails.length} railways, ${map.cables.length} cable cars, ${map.boats.length} boat routes, land ${Math.round(heights[0])} to ${Math.round(heights[heights.length - 1])} m`);
+  console.log(`${name}: ${(frame.half * 2 / 1000).toFixed(1)} km across, ${Math.round(bytes.length / 1024)} KB, ${map.buildings.length} buildings (${map.buildings.filter(({ isGuess }) => isGuess).length} filled in), ${map.roads.length} roads, ${map.rails.length} railways, ${map.cables.length} cable cars, ${map.boats.length} boat routes, ${map.sights.filter(({ isListed }) => !isListed).length} more sights, land ${Math.round(heights[0])} to ${Math.round(heights[heights.length - 1])} m`);
   // Places beyond the city's square come with a small piece of the map of their own.
   const place = placeOn(frame);
   const edge = EXTENT * 0.012;

@@ -234,7 +234,7 @@ export const petronas: Builder = (k) => {
 };
 interface SpireOptions { levels: [w: number, d: number, y: number][]; glass?: string; crown?: Builder; mast?: number; stone?: string; ribs?: string; twist?: number; round?: boolean }
 /** A tall building that steps or tapers. */
-const skyscraper = ({ levels, glass = '#86a8bf', crown, mast = 0, stone, ribs = '#d8dee1', twist = 0, round = false }: SpireOptions): Builder => (k) => {
+export const skyscraper = ({ levels, glass = '#86a8bf', crown, mast = 0, stone, ribs = '#d8dee1', twist = 0, round = false }: SpireOptions): Builder => (k) => {
   plot(k, soft(2.4, 2.2, 0.4), '#b9c4a0', 0.04);
   const [w0, d0] = levels[0];
   k.use('stone', '#d8d3c9').block(0, 0.03, 0, w0 + 0.6, 0.09, d0 + 0.5).use('glass', '#7f97a5').block(0, 0.12, 0, w0 + 0.34, 0.2, d0 + 0.3).use('plain', '#efebe3').block(0, 0.32, 0, w0 + 0.4, 0.03, d0 + 0.36);

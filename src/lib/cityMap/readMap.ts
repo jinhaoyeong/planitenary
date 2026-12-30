@@ -137,7 +137,7 @@ const sightOf = (props: TileFeature['props']): MapSight['kind'] | null => {
   return ({ museum: 'museum', park: 'park', theatre: 'theatre', stadium: 'stadium', zoo: 'zoo' } as const)[String(group)] ?? null;
 };
 /** What each kind gives away in fame: people travel for a castle sooner than for a stadium. */
-const LESS: Record<MapSight['kind'], number> = { castle: -4, sight: -3, museum: 0, station: 14, zoo: 3, market: -5, stadium: 14, church: 2, mosque: 2, temple: 0, theatre: 8, park: 3, viewpoint: 0 };
+const LESS: Partial<Record<MapSight['kind'], number>> = { castle: -4, sight: -3, museum: 0, station: 14, zoo: 3, market: -5, stadium: 14, church: 2, mosque: 2, temple: 0, theatre: 8, park: 3, viewpoint: 0 };
 
 /** The same steps every time, so a city looks the same however often it is read. */
 const rolls = () => {
@@ -221,7 +221,7 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
           const name = String(props['name:en'] ?? props.name_en ?? props['name:latin'] ?? props.name ?? '').trim();
           const [x, y] = parts[0] ?? [];
           if (!kind || name.length < 3 || name.length > 44 || x < box.left || x >= box.right || y < box.top || y >= box.bottom) return;
-          named.push({ kind, name, x, y, fame: fameOf(props) - LESS[kind] });
+          named.push({ kind, name, x, y, fame: fameOf(props) - (LESS[kind] ?? 0) });
         });
       }
     }

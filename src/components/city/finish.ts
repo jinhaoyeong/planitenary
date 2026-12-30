@@ -24,7 +24,7 @@ export const createFinish = (renderer: WebGLRenderer) => {
   full.depthTexture = new DepthTexture(4, 4, FloatType);
   full.depthTexture.minFilter = NearestFilter;
   full.depthTexture.magFilter = NearestFilter;
-  const [shade, shadeSoft, small, smallSoft] = [target(), target(), target(), target()];
+  const [shade, shadeSoft, small, smallSoft, wide, wideSoft] = [target(), target(), target(), target(), target(), target()];
   const size = new Vector2(4, 4);
 
   const common = {
@@ -86,10 +86,10 @@ export const createFinish = (renderer: WebGLRenderer) => {
     depthWrite: false,
     uniforms: {
       ...common,
-      uFull: { value: full.texture }, uShade: { value: shadeSoft.texture }, uSoft: { value: smallSoft.texture },
+      uFull: { value: full.texture }, uShade: { value: shadeSoft.texture }, uSoft: { value: smallSoft.texture }, uWide: { value: wideSoft.texture },
       uQuality: { value: 2 }, uNight: { value: 0 }, uFocus: { value: 60 }, uHaze: { value: new Color('#f3e4ea') }, uDeep: { value: 40 },
     },
-    fragmentShader: `${PLACE} uniform sampler2D uFull;uniform sampler2D uShade;uniform sampler2D uSoft;uniform float uQuality;uniform float uNight;uniform float uFocus;uniform float uDeep;uniform vec3 uHaze;
+    fragmentShader: `${PLACE} uniform sampler2D uFull;uniform sampler2D uShade;uniform sampler2D uSoft;uniform sampler2D uWide;uniform float uQuality;uniform float uNight;uniform float uFocus;uniform float uDeep;uniform vec3 uHaze;
       vec3 film(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
       void main(){
         vec4 c=texture2D(uFull,vAt);float d=texture2D(uDepth,vAt).r;
@@ -100,19 +100,19 @@ export const createFinish = (renderer: WebGLRenderer) => {
           // Far behind what is looked at the picture goes soft.
           float off=smoothstep(uDeep*.9,uDeep*2.6,z-uFocus)*.62;c=mix(c,soft,off);
         }
-        if(uQuality>.5){vec3 light=max(soft.rgb-mix(.92,.42,uNight),0.);c.rgb+=light*mix(.22,.62,uNight);c.a=max(c.a,min(1.,dot(light,vec3(.4))*uNight));}
+        if(uQuality>.5){vec3 light=max(soft.rgb-mix(.92,.42,uNight),0.)+max(texture2D(uWide,vAt).rgb-mix(.86,.2,uNight),0.)*mix(.5,.35,uNight);c.rgb+=light*mix(.2,.55,uNight);c.a=max(c.a,min(1.,dot(light,vec3(.4))*uNight));}
         float a=max(c.a,1e-4);vec3 col=c.rgb/a;
         // Air between here and there, lit by the sun.
-        float air=(1.-exp(-max(z-uFocus*.92,0.)/(uDeep*2.1)))*mix(.5,.5,uNight)*step(d,.99999);
+        float air=(1.-exp(-max(z-uFocus*.92,0.)/(uDeep*2.1)))*mix(.3,.24,uNight)*step(d,.99999);
         col=mix(col,uHaze,air);
-        col=film(col*mix(.8,1.02,uNight));
+        col=film(col*mix(.7,1.02,uNight));
         // Shadows lean to plum, lights to cream; a touch more colour than life.
         float grey=dot(col,vec3(.2126,.7152,.0722));
         // At night the dark loses its colour and the lights keep theirs.
-        col=mix(vec3(grey),col,mix(1.14,mix(.9,1.12,smoothstep(.01,.16,grey)),uNight));
+        col=mix(vec3(grey),col,mix(1.24,mix(.94,1.14,smoothstep(.01,.16,grey)),uNight));
         col+=mix(mix(vec3(.018,-.004,.02),vec3(-.002,.004,.014),uNight),vec3(.014,.006,-.012),smoothstep(.1,.75,grey));
         col=pow(max(col,0.),vec3(1./2.2));
-        col=mix(col,col*col*(3.-2.*col),.3);
+        col=mix(col,col*col*(3.-2.*col),mix(.46,.3,uNight));
         col+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;
         gl_FragColor=vec4(col*c.a,c.a);
       }`,
@@ -137,6 +137,8 @@ export const createFinish = (renderer: WebGLRenderer) => {
       shadeSoft.setSize(hw, hh);
       small.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2));
       smallSoft.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2));
+      wide.setSize(Math.max(2, w >> 4), Math.max(2, h >> 4));
+      wideSoft.setSize(Math.max(2, w >> 4), Math.max(2, h >> 4));
     },
     /** Draws the scene and finishes the picture onto the page. `away` is how far off what is looked at lies, `reach` how wide corners are shaded. */
     draw(scene: Scene, camera: PerspectiveCamera, options: { quality: Quality; night: number; away: number; reach: number; haze: Color }) {
@@ -156,6 +158,12 @@ export const createFinish = (renderer: WebGLRenderer) => {
         shrink.uniforms.uFrom.value = small.texture;
         shrink.uniforms.uStep.value.set(6 / size.x, 6 / size.y);
         pass(shrink, smallSoft);
+        shrink.uniforms.uFrom.value = smallSoft.texture;
+        shrink.uniforms.uStep.value.set(12 / size.x, 12 / size.y);
+        pass(shrink, wide);
+        shrink.uniforms.uFrom.value = wide.texture;
+        shrink.uniforms.uStep.value.set(26 / size.x, 26 / size.y);
+        pass(shrink, wideSoft);
         renderer.shadowMap.needsUpdate = auto;
       }
       grade.uniforms.uQuality.value = options.quality;
@@ -166,7 +174,7 @@ export const createFinish = (renderer: WebGLRenderer) => {
       pass(grade, null);
     },
     dispose() {
-      [full, shade, shadeSoft, small, smallSoft].forEach((each) => each.dispose());
+      [full, shade, shadeSoft, small, smallSoft, wide, wideSoft].forEach((each) => each.dispose());
       [occlusion, smooth, shrink, grade].forEach((each) => each.dispose());
     },
   };

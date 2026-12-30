@@ -23,7 +23,7 @@ export const relief = (k: Kit, w: number, d: number, height: (x: number, z: numb
   const step = w / cells / 2;
   k.mesh(shape, (x, y, z) => toneAt(y, Math.hypot(height(x + step, z) - height(x - step, z), height(x, z + step) - height(x, z - step)) / (step * 2), x, z));
 };
-const rough = (x: number, z: number, scale: number) => (Math.sin(x * scale + 1.3 * Math.sin(z * scale * 0.9)) + Math.sin(z * scale * 1.13 + 1.7 * Math.sin(x * scale * 0.7 + 2)) + 0.5 * Math.sin((x + z) * scale * 2.1 + 1)) / 2.5;
+export const rough = (x: number, z: number, scale: number) => (Math.sin(x * scale + 1.3 * Math.sin(z * scale * 0.9)) + Math.sin(z * scale * 1.13 + 1.7 * Math.sin(x * scale * 0.7 + 2)) + 0.5 * Math.sin((x + z) * scale * 2.1 + 1)) / 2.5;
 /** Sharp ridges running down from the top. */
 const ridged = (x: number, z: number, count: number, turn = 0) => 1 - Math.abs(Math.sin(Math.atan2(z, x) * count * 0.5 + turn + Math.hypot(x, z) * 1.6 * Math.sin(turn + 1)));
 

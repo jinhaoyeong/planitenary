@@ -5,12 +5,12 @@ import { FRUIT, LOOKS, TONE, arch, bambooStalk, box, bush, cloudPine, dormer, ha
 /** Japan: castles, shrines, temples and the lights of Osaka. */
 
 /** A castle's stone base, which flares out towards the ground. */
-const stoneBase = (k: Kit, w: number, d: number, h: number, flare = 0.6, x = 0, z = 0, tone = '#a9a094') =>
+export const stoneBase = (k: Kit, w: number, d: number, h: number, flare = 0.6, x = 0, z = 0, tone = '#a9a094') =>
   k.use('stone', tone).stack(Array.from({ length: 7 }, (_, i): [P2[], number] => { const t = i / 6; const grow = flare * (1 - t) ** 1.9; return [rect(w + grow, d + grow), mix(-0.14, h, t)]; }), x, z);
 
 interface KeepOptions { floors: [w: number, d: number, h: number][]; stone: number; tile: string; ridge: string; wall: string; gold?: boolean; darkTop?: boolean }
 /** The keep of a Japanese castle: white storeys, a roof at each, gables breaking out of them. */
-const keep = (k: Kit, x: number, z: number, { floors, stone, tile, ridge, wall, gold = false, darkTop = false }: KeepOptions) => k.at(x, 0, z, 0, 1, (a) => {
+export const keep = (k: Kit, x: number, z: number, { floors, stone, tile, ridge, wall, gold = false, darkTop = false }: KeepOptions) => k.at(x, 0, z, 0, 1, (a) => {
   stoneBase(a, floors[0][0] + 0.06, floors[0][1] + 0.06, stone);
   const look = { tile, ridge, under: '#ece4d4', gable: wall, horns: gold ? '#efbd4c' : ridge };
   let y = stone;

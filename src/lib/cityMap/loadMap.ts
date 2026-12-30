@@ -5,6 +5,7 @@ import { countryName, plainText } from '../countries';
 import { metresBetween, packCityMap, unpackCityMap, type CityMap, type MapFrame, VERSION } from './format';
 import { GROUND_DETAIL, groundAround } from './frame';
 import type { MapDetail, MapSources } from './readMap';
+import { chooseSights, fillSights, readSights, sightsAddress } from './sights';
 
 /** OpenStreetMap as vector tiles, free to use and without a key. The address names each week's edition. */
 export const MAP_TILES = 'https://tiles.openfreemap.org/planet';
@@ -47,7 +48,9 @@ const sources: MapSources = {
 };
 
 /** Maps read on this device, for the next time and for when there is no signal. */
-const SHELF = 'city-maps-4';
+const SHELF = 'city-maps-5';
+/** Said on a kept map that came with what people write about its sights. */
+const HAS_SIGHTS = 'X-Sights';
 const shelfName = ({ lat, lng, half }: MapFrame) => `/cities/${lat.toFixed(4)},${lng.toFixed(4)},${half}.bin`;
 
 const loading = new Map<string, Promise<CityMap>>();
@@ -69,22 +72,42 @@ const loadKnownCity = (file: string) => once(file, async () => {
   return unpackCityMap(new Uint8Array(await response.arrayBuffer()));
 });
 
+/** What people write about in a place; nothing when that can't be asked now, and then the map's own names have to do. */
+const sightsAround = async (frame: MapFrame) => {
+  try {
+    const response = await fetch(sightsAddress(frame), { signal: AbortSignal.timeout(9000) });
+    if (!response.ok) return null;
+    return chooseSights(readSights(await response.json()), frame, [], 20);
+  } catch {
+    return null;
+  }
+};
+
 /** Any other place, read from the open map and then kept. */
 const loadPlace = (frame: MapFrame, detail: MapDetail = { fine: 1500, most: 8000, wantsSights: true }): Promise<CityMap> => {
   const name = shelfName(frame);
   return once(name, async () => {
     const shelf = 'caches' in window ? await caches.open(SHELF).catch(() => null) : null;
-    // What older versions kept has another road network.
-    if (shelf) for (const old of ['city-maps-2', 'city-maps-3']) void caches.delete(old).catch(() => {});
+    // What older versions kept has other roads, or knows less about its sights.
+    if (shelf) for (const old of ['city-maps-2', 'city-maps-3', 'city-maps-4']) void caches.delete(old).catch(() => {});
     const kept = await shelf?.match(name);
+    const found = detail.wantsSights && !kept?.headers.has(HAS_SIGHTS) ? sightsAround(frame) : Promise.resolve(null);
+    const keep = (map: CityMap, isWhole: boolean) => shelf?.put(name, new Response(new Blob([packCityMap(map) as BlobPart]), isWhole ? { headers: { [HAS_SIGHTS]: 'yes' } } : {})).catch(() => undefined);
+    const withSights = (map: CityMap, sights: Awaited<typeof found>): CityMap => (sights ? { ...map, sights: fillSights(sights, map.sights, frame) } : map);
     if (kept) {
       try {
-        return unpackCityMap(new Uint8Array(await kept.arrayBuffer()));
+        const map = unpackCityMap(new Uint8Array(await kept.arrayBuffer()));
+        const sights = await found;
+        if (!sights) return map;
+        const whole = withSights(map, sights);
+        await keep(whole, true);
+        return whole;
       } catch { /* Saved by an older version of the app: read it again. */ }
     }
     const { readCityMap } = await import('./readMap');
-    const map = await readCityMap(frame, sources, detail);
-    await shelf?.put(name, new Response(new Blob([packCityMap(map) as BlobPart]))).catch(() => undefined);
+    const [plainMap, sights] = await Promise.all([readCityMap(frame, sources, detail), found]);
+    const map = withSights(plainMap, sights);
+    await keep(map, Boolean(sights) || !detail.wantsSights);
     return map;
   });
 };

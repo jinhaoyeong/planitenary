@@ -44,8 +44,26 @@ export interface MapBuilding {
 }
 
 /** What a named place on the map is; its number is what gets saved, so new ones go last. */
-export const SIGHTS = ['sight', 'museum', 'castle', 'church', 'mosque', 'temple', 'park', 'market', 'station', 'theatre', 'stadium', 'zoo', 'viewpoint'] as const;
-export interface MapSight { kind: (typeof SIGHTS)[number]; name: string; x: number; y: number }
+export const SIGHTS = [
+  'sight', 'museum', 'castle', 'church', 'mosque', 'temple', 'park', 'market', 'station', 'theatre', 'stadium', 'zoo', 'viewpoint',
+  'aquarium', 'themePark', 'wheel', 'pagoda', 'fort', 'gate', 'arch', 'palace', 'synagogue', 'shrine', 'hindu', 'cathedral', 'opera', 'clockTower', 'tower', 'bridge', 'lighthouse', 'windmill', 'fountain',
+  'mausoleum', 'ruins', 'observatory', 'monument', 'botanic', 'garden', 'square', 'mall', 'townHall', 'library', 'waterfall', 'cave', 'beach', 'hill', 'lake', 'skyscraper', 'quarter', 'street', 'mansion', 'hotel',
+] as const;
+export type SightKind = (typeof SIGHTS)[number];
+export interface MapSight {
+  kind: SightKind;
+  name: string;
+  x: number;
+  y: number;
+  /** What it is, in a few words. */
+  about?: string;
+  /** Its article on Wikipedia, when that has another name. */
+  title?: string;
+  /** In how many languages people write about it; none for one that only the map names. */
+  fame?: number;
+  /** The app knows this place by itself, and only takes over what is said about it. */
+  isListed?: boolean;
+}
 
 /** An airport's ground: what planes land on, roll along and stand on. */
 export interface Airfield { runways: Line[]; taxiways: Line[]; aprons: Line[][] }
@@ -61,7 +79,7 @@ export interface CityMap extends MapFrame {
   /** Ferry routes and the middles of rivers. */
   boats: Line[];
   buildings: MapBuilding[];
-  /** Places to see that the map names, best first; only read for cities the app has no list for. */
+  /** Places to see, best first. */
   sights: MapSight[];
   airfield: Airfield;
 }
@@ -138,7 +156,7 @@ export const metresBetween = ([aLat, aLng]: [number, number], [bLat, bLng]: [num
  * Whole numbers, each as the step from the one before, in as few bytes as it
  * takes: a city is about as big as a photo.
  * ------------------------------------------------------------------ */
-export const VERSION = 2;
+export const VERSION = 3;
 
 class Writer {
   private bytes: number[] = [];
@@ -239,7 +257,8 @@ export const packCityMap = (map: CityMap): Uint8Array => {
   out.count(map.buildings.length);
   map.buildings.forEach(({ height, isGuess, rings }) => out.count(Math.round(height) * 2 + Number(isGuess)).lines(rings));
   out.count(map.sights.length);
-  map.sights.forEach(({ kind, name, x, y }) => out.count(SIGHTS.indexOf(kind)).text(name).count(Math.max(0, x)).count(Math.max(0, y)));
+  map.sights.forEach(({ kind, name, x, y, about = '', title = '', fame = 0, isListed }) =>
+    out.count(SIGHTS.indexOf(kind) * 2 + Number(Boolean(isListed))).text(name).count(Math.max(0, x)).count(Math.max(0, y)).text(about).text(title).count(fame));
   // Came later: left off when there is none, and skipped by older versions of the app.
   const { runways, taxiways, aprons } = map.airfield;
   if (runways.length || taxiways.length || aprons.length) {
@@ -266,7 +285,11 @@ export const unpackCityMap = (bytes: Uint8Array): CityMap => {
     const code = from.count();
     return { height: Math.floor(code / 2), isGuess: code % 2 === 1, rings: from.list(from.line) };
   });
-  const sights = from.list((): MapSight => ({ kind: SIGHTS[from.count()], name: from.text(), x: from.count(), y: from.count() }));
+  const sights = from.list((): MapSight => {
+    const code = from.count();
+    const [name, x, y, about, title, fame] = [from.text(), from.count(), from.count(), from.text(), from.text(), from.count()];
+    return { kind: SIGHTS[code >> 1], name, x, y, ...(about ? { about } : {}), ...(title ? { title } : {}), ...(fame ? { fame } : {}), ...(code & 1 ? { isListed: true } : {}) };
+  });
   const airfield: Airfield = from.hasMore() ? { runways: from.list(from.line), taxiways: from.list(from.line), aprons: shapes() } : { runways: [], taxiways: [], aprons: [] };
   return { lat, lng, half, ground, water, green, roads, rails, cables, boats, buildings, sights, airfield };
 };

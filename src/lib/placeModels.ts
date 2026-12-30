@@ -29,7 +29,15 @@ const WORLD_FAMOUS: [RegExp, ModelName][] = [
   [/great wall|长城|長城/i, 'greatWall'],
   [/mount fuji|mt\.? fuji|富士山/i, 'fuji'],
   [/santorini|\boia\b|mykonos/i, 'whiteVillage'],
-  [/ha\s?long|phi phi|phang nga|raja ampat|el nido|coron\b|guilin|yangshuo|li river|zhangjiajie|桂林|阳朔|张家界/i, 'karst'],
+  [/tianmen (mountain|shan)|天门山/i, 'heavenGate'],
+  [/zhangjiajie|wulingyuan|avatar mountain|张家界|武陵源/i, 'pillarMountains'],
+  [/\bguilin\b|yangshuo|\bli river\b|桂林|阳朔|漓江/i, 'raftRiver'],
+  [/shirakawa.?go|gokayama|白川郷/i, 'gasshoVillage'],
+  [/itsukushima|miyajima|厳島|宮島/i, 'itsukushima'],
+  [/\bhakka\b|\btulou\b|土楼/i, 'tulou'],
+  [/longmen (grottoes|caves)|yungang|mogao|龙门石窟|云冈|莫高窟/i, 'grottoes'],
+  [/\bshaolin\b|少林/i, 'shaolin'],
+  [/ha\s?long|phi phi|phang nga|raja ampat|el nido|coron\b/i, 'karst'],
   [/matterhorn|zermatt|jungfrau|mont blanc|everest|annapurna|torres del paine|fitz roy|kirkjufell/i, 'snowPeaks'],
   [/table mountain/i, 'cableMountain'],
   [/\b(dzong|lhakhang|goemba)\b/i, 'dzong'],
@@ -66,7 +74,8 @@ const BY_NAME: [RegExp, ModelName][] = [
   [/universal studios|\busj\b/i, 'globePark'],
   [/theme park|disney|amusement|legoland|luna park|tivoli|prater|everland|lotte world|游乐|樂園|乐园|遊園地/i, 'themePark'],
   [/ferris|big wheel|observation wheel|摩天轮/i, 'wheel'],
-  [/\b(zoo|safari|aquarium|oceanarium)\b|动物园|動物園|水族/i, 'zoo'],
+  [/\b(aquarium|oceanarium|sea ?life)\b|水族|海洋馆/i, 'aquarium'],
+  [/\b(zoo|safari)\b|动物园|動物園/i, 'zoo'],
   [/\b(night market|market|bazaar|souk|souq|mercado|mercato|marché|markt|pasar|chợ|cho)\b|市场|市場|夜市|시장/i, 'market'],
   [/\b(waterfalls?|falls|cascada|cascata|cachoeira|cataratas|air terjun|foss)\b|foss\b|瀑布|滝/i, 'waterfall'],
   [/\b(lighthouse|faro|phare|leuchtturm)\b|灯塔|灯台/i, 'lighthouse'],
@@ -104,13 +113,14 @@ const BY_NAME: [RegExp, ModelName][] = [
   [/\b(square|plaza|piazza|platz|praça|plaça|dataran|main square)\b|platz\b|广场|広場/i, 'square'],
   [/\b(harbou?r|pier|marina|jetty|wharf|port|quay|dock|seafront|waterfront|promenade)\b|码头|港$/i, 'jetty'],
   [/\b(lakes?|lagoon|laguna|lago|lac|loch|reservoir|ponds?)\b|湖$|湖畔/i, 'lake'],
+  [/\b(botanic(al)? gardens?|greenhouse|conservatory|jard[ií]n bot[aá]nico|jardin botanique|flower dome)\b|植物园|植物園/i, 'glassHouse'],
   [/\b(parks?|gardens?|jard[ií]n(es)?|jardins?|giardin\w*|taman|botanic\w*|forest|woods?|reserve|parque|parc|see)\b|公园|公園|공원/i, 'park'],
   [/\b(old town|old quarter|quarter|street|st|road|avenue|alley|lane|district|village|chinatown|neighbou?rhood|calle|rue|via|strasse|straße|jalan|altstadt|medina)\b|straße|strasse|老街|古镇|路$|街$|巷$|거리/i, 'street'],
   [/\b(mall|outlets?|department store|shopping|plaza|centre commercial)\b|商场|百货/i, 'mall'],
 ];
 /** The model a name gives away. */
 export const modelNamed = (name: string) => [...WORLD_FAMOUS, ...BY_NAME].find(([words]) => words.test(name))?.[1];
-const famousModel = (name: string) => WORLD_FAMOUS.find(([words]) => words.test(name))?.[1];
+export const famousModel = (name: string) => WORLD_FAMOUS.find(([words]) => words.test(name))?.[1];
 
 const BY_TYPE: Record<ActivityType, ModelName> = {
   food: 'restaurant', sight: 'spot', culture: 'museum', walk: 'street', nature: 'park', travel: 'station', flight: 'airport', cafe: 'cafe', shop: 'mall', nightlife: 'club', other: 'spot',
@@ -136,8 +146,8 @@ export const modelForStop = (name: string, type: ActivityType, look?: ModelName)
 };
 
 const KIND_OF_PLAN: Partial<Record<ActivityType, ModelName[]>> = {
-  culture: ['museum', 'church', 'temple', 'mosque', 'pagoda', 'castle', 'palace', 'theatre', 'ruins', 'buddha', 'petra', 'machuPicchu', 'tigersNest', 'registan', 'borobudur', 'potala', 'dzong', 'tieredTemple', 'stupa', 'rockChurch', 'basaltChurch', 'fairyCastle'],
-  nature: ['park', 'lake', 'beach', 'mountain', 'canyon', 'waterfall', 'volcano', 'cave', 'karst', 'dunes', 'campsite', 'hotSpring', 'zoo', 'crag', 'lionRock', 'uluru', 'snowPeaks', 'saltFlats', 'terraces'],
+  culture: ['museum', 'church', 'temple', 'mosque', 'pagoda', 'castle', 'palace', 'theatre', 'ruins', 'buddha', 'petra', 'machuPicchu', 'tigersNest', 'registan', 'borobudur', 'potala', 'dzong', 'tieredTemple', 'stupa', 'rockChurch', 'basaltChurch', 'fairyCastle', 'itsukushima', 'tulou', 'grottoes', 'shaolin'],
+  nature: ['park', 'lake', 'beach', 'mountain', 'canyon', 'waterfall', 'volcano', 'cave', 'karst', 'dunes', 'campsite', 'hotSpring', 'zoo', 'aquarium', 'glassHouse', 'pillarMountains', 'raftRiver', 'heavenGate', 'crag', 'lionRock', 'uluru', 'snowPeaks', 'saltFlats', 'terraces'],
   food: ['restaurant', 'hotpot'], cafe: ['cafe'], nightlife: ['club'], shop: ['mall', 'market'], walk: ['street', 'square'],
 };
 /** The kind of plan a place makes, for one saved without saying: a museum is culture, a lake is nature. */

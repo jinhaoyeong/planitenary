@@ -33,21 +33,26 @@ import {
 } from 'three';
 import { buildingAt, metresBetween, type CityMap } from '../../lib/cityMap/format';
 import { NowhereError, loadCityMap, loadGround, mapIdOf } from '../../lib/cityMap/loadMap';
-import { groundFile, handMadeCity, placesIn, placesOnMap, type CityPlace } from '../../lib/cityPlaces';
+import { groundFile, handMadeCity, placesIn, placesOnMap, withFacts, type CityPlace } from '../../lib/cityPlaces';
 import type { ModelCity, ModelScene, ModelStop } from '../../lib/cityScenes';
 import { modelForStop } from '../../lib/placeModels';
+import { makeBirds } from './birds';
+import { bounce, createBounce } from './bounce';
 import { createFinish, type Quality } from './finish';
 import { Kit, soft, type P2, type P3 } from './kit';
-import { BANK, FLOOR, buildTown, deckShape, edgeShape, landShape, layBoats, layLand, layRails, paintGround, pictureOf, squareCanvas, treeSpots, type House, type Land, type Spot, type Town, type Way } from './land';
+import { BANK, FLOOR, deckShape, edgeShape, landShape, layBoats, layLand, layRails, paintGround, pictureOf, squareCanvas, streetTrees, treeSpots, type Land, type Spot, type Way } from './land';
+import { buildTown, coverOf, type House, type Town } from './town';
+import { townMaterial, townShadow } from './townPaint';
+import { TOWNS } from './townLooks';
 import { paintedMaterial, world } from './materials';
 import { HOME } from './models';
 import { keepsLeft, regionOf, type Region } from './models/regions';
 import { footingOf, isOnSite, offSite, reachOfSite, settle, sitesAlong, spotsOn, type Footing, type Site, type Wish } from './placing';
-import { HOUSE_KINDS, budgetGround, budgetTower, plotHouse, towerRoof, townGround, woodsOf } from './models/small';
+import { HOUSE_KINDS, budgetGround, budgetTower, plotHouse, towerRoof, townGround, woodsOf, yardTreesOf } from './models/small';
 import { hashOf, randomFrom } from './random';
 import { dryOf, leaveShape, shapeOf, takeShape, type ModelShape } from './shapes';
 import { makeSkies } from './sky';
-import { cityNow, deckMaterial, earthMaterial, ghostMaterials, groundMaterial, makeDrift, pitchedIn, ringMaterial, townMaterial, townShadow, waterMaterial, wearRegion, type Slice } from './surfaces';
+import { cityNow, deckMaterial, earthMaterial, ghostMaterials, groundMaterial, makeDrift, ringMaterial, waterMaterial, wearRegion, type Slice } from './surfaces';
 import { greenOf, makeDressing, type Dressed } from './dressing';
 import { Streets, buildRoads } from './streets';
 import { makeTextures } from './textures';
@@ -103,6 +108,8 @@ interface BuiltCity {
   picture: Texture;
   landmarks: { mark: Mark; place: CityPlace }[];
   town: Town;
+  /** Where in it people live, for its ground. */
+  cover: Texture;
   /** What lies on the land and is laid anew when that is levelled for something. */
   laid: Record<'ground' | 'banks' | 'decks' | 'tracks' | 'ropes', Mesh<BufferGeometry, Material>>;
   /** What the land was last levelled for. */
@@ -194,7 +201,12 @@ const createEngine = (): CityEngine => {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
-  const refreshShadows = () => { renderer.shadowMap.needsUpdate = true; };
+  /** Whether what bounces off the city has changed, and how many frames ago it was last drawn. */
+  const rebound = { isDue: true, since: 0 };
+  const refreshShadows = () => {
+    renderer.shadowMap.needsUpdate = true;
+    rebound.isDue = true;
+  };
   // After sleep, or when another page crashed the graphics, all that was drawn once is gone: it is built anew.
   canvas.addEventListener('webglcontextlost', () => {
     losses += 1;
@@ -203,9 +215,12 @@ const createEngine = (): CityEngine => {
     onLost?.();
   });
   const finish = createFinish(renderer);
+  const bouncing = createBounce(renderer);
   /** Everything first; less of the finish, then fewer dots, on a device that cannot keep up. */
   const STEPS: [quality: Quality, ratio: number][] = [[2, 2], [1, 2], [1, 1.5], [0, 1.5], [0, 1.1]];
-  let step = Math.min(STEPS.length - 1, (window.matchMedia('(pointer: coarse)').matches ? 1 : 0) + losses);
+  /** A phone or a tablet, which gets fewer houses and plants. */
+  const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+  let step = Math.min(STEPS.length - 1, (isCoarse ? 1 : 0) + losses);
   const ratioNow = () => Math.min(window.devicePixelRatio || 1, STEPS[step][1]);
 
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -246,7 +261,7 @@ const createEngine = (): CityEngine => {
   const colours = (day: string, dark: string): [Color, Color] => [new Color(day), new Color(dark)];
   const SHEET = colours('#c98fa6', '#8a6fa6');
   const PINK = colours('#dc2468', '#ff5c92');
-  const HAZE = colours('#f6e3e9', '#39406a');
+  const HAZE = colours('#efe2ea', '#39406a');
   const SUN = colours('#fff0d8', '#cfdcf0');
 
   const table = new Mesh(new CircleGeometry(90, 48).rotateX(-Math.PI / 2), new ShadowMaterial({ opacity: 0.16 }));
@@ -295,8 +310,11 @@ const createEngine = (): CityEngine => {
   drift.points.layers.set(NOT_MIRRORED);
   drift.points.visible = !calm.matches;
   scene.add(drift.points);
+  const birds = makeBirds();
+  birds.mesh.layers.set(NOT_MIRRORED);
+  scene.add(birds.mesh);
 
-  const dressing = makeDressing(scenery, window.matchMedia('(pointer: coarse)').matches);
+  const dressing = makeDressing(scenery, isCoarse);
   dressing.group.traverse((part) => part.layers.set(NOT_MIRRORED));
   scene.add(dressing.group);
 
@@ -356,7 +374,7 @@ const createEngine = (): CityEngine => {
   /* ---------- Cities ---------- */
 
   /** Landmarks are drawn this much of their full size on a city's board, so they stand at their own corner without covering the next. */
-  const sizeOn = ({ metres, map }: Land) => (metres > 700 ? 0.95 : map.sights.length || metres > 380 ? 0.7 : 0.54);
+  const sizeOn = ({ metres }: Land) => (metres > 700 ? 0.82 : metres > 380 ? 0.56 : 0.48);
   const SMALLEST = 0.3;
   /** How far a landmark of the usual size reaches from its middle, at full size. */
   const FULL = 1.72;
@@ -482,11 +500,12 @@ const createEngine = (): CityEngine => {
     if (shape) leaveShape(shape);
   };
 
-  const treeShapes = new Map<Region, { shape: BufferGeometry; share: number }[]>();
+  const treeShapes = new Map<string, { shape: BufferGeometry; share: number }[]>();
   /** Plants trees that grow in that part of the world, a mixture of a few kinds. */
-  const plant = (group: Group, region: Region, spots: { x: number; y: number; z: number; size: number }[], random: () => number) => {
-    let kinds = treeShapes.get(region);
-    if (!kinds) treeShapes.set(region, kinds = woodsOf(region).map(([build, share]) => ({ shape: shapeOf(build), share })));
+  const plant = (group: Group, region: Region, spots: { x: number; y: number; z: number; size: number }[], random: () => number, isYard = false) => {
+    const key = `${region}${isYard ? ' yard' : ''}`;
+    let kinds = treeShapes.get(key);
+    if (!kinds) treeShapes.set(key, kinds = (isYard ? yardTreesOf : woodsOf)(region).map(([build, share]) => ({ shape: shapeOf(build), share })));
     const woods = kinds.map(({ shape }) => {
       const wood = new InstancedMesh(shape, scenery, Math.max(1, spots.length));
       wood.count = 0;
@@ -577,14 +596,17 @@ const createEngine = (): CityEngine => {
       const canvas = squareCanvas(1024);
       paintGround(land, streets, canvas);
       const picture = pictureOf(canvas);
-      const paint = groundMaterial({ picture: { value: picture }, side: { value: radius }, close: { value: null }, patch: { value: new Vector4(0.5, 0.5, 1, 0) } });
+      const lived = { value: null as Texture | null };
+      const paint = groundMaterial({ picture: { value: picture }, side: { value: radius }, close: { value: null }, patch: { value: new Vector4(0.5, 0.5, 1, 0) } }, lived);
       trash.push(picture, paint);
       put(landShape(land), paint);
       put(landShape(land, true), water).layers.set(NOT_MIRRORED);
       put(edgeShape(land), earth);
       put(buildRoads(land, streets, isNear([mark], 0.02)), deck, true);
-      const town = buildTown(land, streets, pitchedIn(built.region));
+      const town = buildTown(land, streets, built.region, isCoarse ? 260 : 420, randomFrom(hashOf(`${name} town`)));
       town.clear(isInTheWayOf([mark]));
+      lived.value = coverOf(land, town);
+      trash.push(lived.value);
       put(town.shape, standing, true);
       const random = randomFrom(hashOf(name));
       const spots = treeSpots(land, streets, 170, random).filter(([x, z]) => offSite(mark.site, x, z) > 0.1);
@@ -672,7 +694,8 @@ const createEngine = (): CityEngine => {
 
     /* The landmarks, each at its own corner of the real city. */
     const known = handMadeCity(name);
-    const places = (map.sights.length ? placesOnMap(map) : placesIn(name)).filter((place) => place.coords);
+    const listed = withFacts(placesIn(name), map).filter((place) => place.coords);
+    const places = [...listed, ...placesOnMap(map, region, country, listed.map((place) => (known ? HOME[known][place.id]?.[0] : undefined) ?? place.shape))];
     const plans: { place: CityPlace; own?: (typeof HOME)['chengdu'][string]; isReal: boolean; spot: Spot; shape: ModelShape; radius: number; isFar: boolean }[] = [];
     for (const place of places) {
       const own = known ? HOME[known][place.id] : undefined;
@@ -750,19 +773,22 @@ const createEngine = (): CityEngine => {
     // In the order of the list again: the best known come first.
     landmarks.sort((a, b) => places.indexOf(a.place) - places.indexOf(b.place));
 
-    const town = buildTown(land, streets, pitchedIn(region));
-    const houses = new Mesh(town.shape, brick);
-    houses.customDepthMaterial = brickShadow;
-    houses.castShadow = true;
-    houses.receiveShadow = true;
-    houses.frustumCulled = false;
-    houses.name = 'town';
-    group.add(houses);
+    const town = buildTown(land, streets, region, isCoarse ? 9000 : 19000, randomFrom(hashOf(`${id} town`)));
+    for (const piece of town.pieces) {
+      const houses = new Mesh(piece, brick);
+      houses.customDepthMaterial = brickShadow;
+      houses.castShadow = true;
+      houses.receiveShadow = true;
+      houses.name = 'town';
+      group.add(houses);
+    }
     await breathe();
 
-    const treeSize = land.metres > 700 ? 0.11 : 0.072;
-    const spots = treeSpots(land, streets, 1000, random).map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: treeSize * (0.75 + random() * 0.7) }));
-    const { woods, trees } = plant(group, region, spots, random);
+    /** `size` is about a third of how high it stands. */
+    const asTrees = (spots: Spot[], size: number) => spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: size * (0.72 + random() * 0.6) }));
+    const large = plant(group, region, asTrees(treeSpots(land, streets, isCoarse ? 1100 : 2400, random), land.metres > 700 ? 0.066 : 0.056), random);
+    const little = plant(group, region, asTrees(streetTrees(land, streets, town.around, isCoarse ? 1500 : 5200, random), 0.034), random, true);
+    const [woods, trees] = [[...large.woods, ...little.woods], [...large.trees, ...little.trees]];
 
     const heart = middleOf(landmarks.filter(({ mark }) => !mark.far && !mark.shared).map(({ mark }) => mark.at));
     const away = landmarks.filter(({ mark }) => !mark.far).map(({ mark }) => Math.hypot(mark.at[0] - heart[0], mark.at[1] - heart[1])).sort((a, b) => a - b);
@@ -772,7 +798,7 @@ const createEngine = (): CityEngine => {
     const view: View = { x: Math.max(-limit, Math.min(limit, heart[0])), z: Math.max(-limit, Math.min(limitSouth, heart[1])), reach, turn: facing, tilt: 0.7 };
 
     const built: BuiltCity = {
-      id, land, streets, group, picture, landmarks, town, trees, woods, region, country, view, laid, laidFor: '', traffic: null, dressed: null, waterAt: waterNear(land, view),
+      id, land, streets, group, picture, landmarks, town, cover: coverOf(land, town), trees, woods, region, country, view, laid, laidFor: '', traffic: null, dressed: null, waterAt: waterNear(land, view),
       reach: Math.hypot(land.side + Math.abs(view.x), land.side + Math.abs(view.z)) * 1.01,
       extras: new Map(), islands, markOf: new Map(), rough: new Set(), stopsKey: '',
       risen: calm.matches ? 1 : 0,
@@ -931,7 +957,7 @@ const createEngine = (): CityEngine => {
     const under = ropes.map(({ way }) => sitesAlong(way.filter((_, i) => i % 3 === 0 || i === way.length - 1).map(([x, , z]) => [x, z]), 0.3).map((site, i) => ({ site, y: way[Math.min(way.length - 1, i * 3)][1] })));
     town.clear((house) => isTaken(house) || under.some((pieces) => pieces.some(({ site, y }) => house.top > y - 0.4 && Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0))));
     const isCovered = isNear(here, 0.05);
-    built.dressed = { land, streets, green: built.dressed?.green ?? greenOf(land), isTaken: isCovered };
+    built.dressed = { land, streets, green: built.dressed?.green ?? greenOf(land), town: built.town, look: TOWNS[built.region], isTaken: isCovered };
     if (built === onShow) sharpen();
     for (const tree of built.trees) tree.gone = isCovered(tree.x, tree.z);
   };
@@ -1094,6 +1120,7 @@ const createEngine = (): CityEngine => {
   /** Hands the shaders the city that is on show. */
   const wearCity = (built: BuiltCity) => {
     cityNow.ground.picture.value = built.picture;
+    cityNow.cover.value = built.cover;
     cityNow.ground.side.value = built.land.side;
     closeUp.of = null;
     cityNow.ground.patch.value.w = 0;
@@ -1129,6 +1156,7 @@ const createEngine = (): CityEngine => {
           stale.group.traverse((part) => { if (part instanceof InstancedMesh) part.dispose(); else if (part instanceof Mesh && part.material !== scenery) (part.geometry as BufferGeometry).dispose(); });
           stale.laid.ropes.geometry.dispose();
           stale.picture.dispose();
+          stale.cover.dispose();
           cities.delete(oldest);
         }
         cities.set(id, fresh);
@@ -1779,10 +1807,10 @@ const createEngine = (): CityEngine => {
     sun.color.copy(SUN[0]).lerp(SUN[1], dark);
     // The budget and the checklist stand on small boards with few lights of their own: more moon for them.
     const moon = onShow ? 0 : dark;
-    sun.intensity = 3.1 - 1.5 * dark + 0.5 * moon;
+    sun.intensity = 3.3 - 1.7 * dark + 0.5 * moon;
     // The sky changes at dusk, when it matters least.
     scene.environment = dark < 0.5 ? skies.day : skies.dark;
-    scene.environmentIntensity = dark < 0.5 ? 0.62 - dark * 0.8 : 0.42 + (dark - 0.5) * 0.7 + moon * 0.3;
+    scene.environmentIntensity = dark < 0.5 ? 0.44 - dark * 0.44 : 0.42 + (dark - 0.5) * 0.7 + moon * 0.3;
     dressing.light(dark);
     (table.material as ShadowMaterial).opacity = 0.15 + 0.25 * dark;
     const all = onShow ? [...onShow.landmarks.map(({ mark }) => mark), ...onShow.extras.values()] : current?.kind === 'budget' ? towers.map(({ mark }) => mark) : plots.map(({ mark }) => mark);
@@ -1900,6 +1928,7 @@ const createEngine = (): CityEngine => {
     if (Math.abs(dark - night.value) > 0.002) {
       night.value += (dark - night.value) * (1 - Math.exp(-elapsed * 4));
       moving = true;
+      rebound.isDue = true;
     } else night.value = dark;
     const fade = 1 - Math.exp(-elapsed * 7);
     for (const mark of paint()) {
@@ -1952,13 +1981,27 @@ const createEngine = (): CityEngine => {
     camera.updateMatrixWorld();
     world.sun.value.copy(SUN_WAY).transformDirection(camera.matrixWorldInverse);
     if (!calm.matches) world.time.value = (time / 1000) % 3600;
+    bounce.uClouds.value.set(world.time.value * 0.011 + 3, onShow && STEPS[step][0] > 0 ? 0.42 * (1 - night.value) : 0);
     drift.uniforms.uMiddle.value.set(now.x, now.y, now.z);
     drift.uniforms.uSpan.value = Math.max(9, Math.min(44, now.away * 0.62));
     drift.uniforms.uDot.value = root.clientHeight * ratioNow() * 0.0095;
+    birds.mesh.visible = Boolean(onShow) && !calm.matches && night.value < 0.95;
+    birds.uniforms.uTime.value = world.time.value;
+    birds.uniforms.uMiddle.value.set(now.x, now.y, now.z);
+    birds.uniforms.uSpan.value = Math.max(8, Math.min(34, now.away * 0.55));
+    birds.uniforms.uShown.value = 1 - night.value;
     walker.scale.setScalar(dotSize(now.away));
     reflect();
     finish.draw(scene, camera, { quality: STEPS[step][0], night: night.value, away: now.away, reach: Math.max(0.22, Math.min(0.9, now.away * 0.011)), haze });
     placeLabels();
+    rebound.since += 1;
+    if (!onShow || STEPS[step][0] < 1) bouncing.off();
+    else if (rebound.isDue && (rebound.since > 12 || settledFor > 2)) {
+      // Once more after the last change, so that the light goes round a second corner.
+      rebound.isDue = settledFor < 6;
+      rebound.since = 0;
+      bouncing.draw(scene, lit.x, lit.z, lit.size * 1.25);
+    }
   };
   const wake = () => {
     settledFor = 0;

@@ -42,7 +42,7 @@ export const highRises = (region: Region = 'north'): Builder => (k) => {
   people(k, 12, 0, 1.05, 1.3, 0.35, 0.055);
 };
 
-const boat = (k: Kit, x: number, z: number, turn: number, tone: string, y = 0.1) => k.at(x, y, z, turn, 1, (b) => {
+export const boat = (k: Kit, x: number, z: number, turn: number, tone: string, y = 0.1) => k.at(x, y, z, turn, 1, (b) => {
   const hull = (grow: number): P2[] => [[-0.2 * grow, 0], [-0.13 * grow, -0.07 * grow], [0.1 * grow, -0.07 * grow], [0.22 * grow, 0], [0.1 * grow, 0.07 * grow], [-0.13 * grow, 0.07 * grow]];
   b.use('wood', tone).stack([[hull(0.8), -0.02], [hull(1), 0.055]]).use('wood', '#e6cfa6').block(-0.03, 0.055, 0, 0.04, 0.008, 0.12).block(0.07, 0.055, 0, 0.04, 0.008, 0.1);
   b.use('wood', '#c49a68').beam(vec(-0.05, 0.075, -0.2), vec(0, 0.055, 0.2), 0.008);
