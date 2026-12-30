@@ -1,4 +1,4 @@
-import { EXTENT, GROUND, ROAD_WIDE, placeOn, squareOf, type CityMap, type Line, type MapBuilding, type MapFrame, type MapSight, type RoadKind } from './format';
+import { EXTENT, GROUND, ROAD_WIDE, placeOn, squareOf, type CityMap, type Line, type MapBuilding, type MapFrame, type MapSight, type MapStop, type RoadKind } from './format';
 import { CITY } from './frame';
 import { roadNetwork, type RawRoad } from './roads';
 import { Raster, areaOf, joinUp, lengthOf, simplify } from './shapes';
@@ -139,6 +139,23 @@ const sightOf = (props: TileFeature['props']): MapSight['kind'] | null => {
 /** What each kind gives away in fame: people travel for a castle sooner than for a stadium. */
 const LESS: Partial<Record<MapSight['kind'], number>> = { castle: -4, sight: -3, museum: 0, station: 14, zoo: 3, market: -5, stadium: 14, church: 2, mosque: 2, temple: 0, theatre: 8, park: 3, viewpoint: 0 };
 
+/** Whether people get on and off there. */
+const stopOf = ({ class: group, subclass }: TileFeature['props']): MapStop['kind'] | null =>
+  group === 'railway' ? 'station' : group === 'entrance' && String(subclass).endsWith('entrance') ? 'entrance' : group === 'bus' && subclass === 'bus_stop' ? 'bus' : null;
+/** How many metres lie between two of a kind at the least, and how many there may be. */
+const APART: Record<MapStop['kind'], [metres: number, most: number]> = { station: [140, 150], entrance: [150, 130], bus: [260, 170] };
+/** One for each place: the map has every platform and both sides of the street. The nearest to the middle come first. */
+const fewStops = (stops: MapStop[], metre: number): MapStop[] => {
+  const away = ({ x, y }: MapStop) => Math.hypot(x - EXTENT / 2, y - EXTENT / 2);
+  const kept: MapStop[] = [];
+  for (const stop of stops.sort((a, b) => away(a) - away(b) || a.x - b.x || a.y - b.y)) {
+    const [metres, most] = APART[stop.kind];
+    const same = kept.filter(({ kind }) => kind === stop.kind);
+    if (same.length < most && same.every(({ x, y }) => Math.hypot(x - stop.x, y - stop.y) > metres * metre)) kept.push(stop);
+  }
+  return kept;
+};
+
 /** The same steps every time, so a city looks the same however often it is read. */
 const rolls = () => {
   let state = 20260907;
@@ -185,6 +202,7 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
   const aprons: Line[][] = [];
   const found: { height: number; rings: Line[]; area: number }[] = [];
   const named: (MapSight & { fame: number })[] = [];
+  const stops: MapStop[] = [];
 
   const open = (bytes: Uint8Array, z: number, x: number, y: number, wants: { all: boolean; buildings: boolean; tallest?: boolean }) => {
     const layers = readTile(bytes);
@@ -215,6 +233,11 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
     if (z > 13) {
       // The metro's lines above ground, and the names of places, are only on the closest map.
       each('transportation', ({ type, props }, parts) => { if (type === 2 && props.class === 'transit' && props.brunnel !== 'tunnel' && !props.service) rails.push(...lines(parts)); });
+      each('poi', ({ props }, parts) => {
+        const kind = stopOf(props);
+        const [x, y] = parts[0] ?? [];
+        if (kind && x >= box.left && x < box.right && y >= box.top && y < box.bottom) stops.push({ kind, x: Math.round(x), y: Math.round(y) });
+      });
       if (wantsSights) {
         each('poi', ({ props }, parts) => {
           const kind = sightOf(props);
@@ -402,6 +425,7 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
     buildings: [...buildings, ...filled],
     sights,
     airfield: { runways: tidy(runways, 6, 500), taxiways: tidy(taxiways, 8, 150), aprons },
+    stops: fewStops(stops, metre),
   };
 };
 

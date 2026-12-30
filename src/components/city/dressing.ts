@@ -4,7 +4,7 @@ import { Raster } from '../../lib/cityMap/shapes';
 import { HOME_PARTS, PART_ROOM, furnish, pole, type HomePart, type PutPart } from './homeDetails';
 import type { Builder, Kit } from './kit';
 import type { Land } from './land';
-import { world } from './materials';
+import { DUSK, GRAIN, world } from './materials';
 import { bush, rockAt } from './models/parts';
 import { shapeOf } from './shapes';
 import { Streets } from './streets';
@@ -93,9 +93,9 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
   const lamps = make(shapeOf(lamp), Math.round(1100 * share), !isLight);
   /** The light a lamp throws on the road. */
   const pools = make(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), lamps.instanceMatrix.count, false, new ShaderMaterial({
-    uniforms: { uNight: world.night, uWindow: world.window },
-    vertexShader: 'varying vec2 vAt;void main(){vAt=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);gl_Position.z-=.0006*gl_Position.w;}',
-    fragmentShader: 'uniform float uNight;uniform vec3 uWindow;varying vec2 vAt;void main(){float far=length(vAt)*2.;float light=pow(max(0.,1.-far),1.7);gl_FragColor=vec4(uWindow*vec3(1.,.8,.6)*light*uNight*.2,0.);}',
+    uniforms: { uDusk: world.dusk, uWindow: world.window },
+    vertexShader: 'varying vec2 vAt;varying vec2 vSpot;void main(){vAt=uv-.5;vSpot=(instanceMatrix*vec4(0.,0.,0.,1.)).xz;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);gl_Position.z-=.0006*gl_Position.w;}',
+    fragmentShader: `uniform vec3 uWindow;varying vec2 vAt;varying vec2 vSpot;${GRAIN}${DUSK}void main(){float far=length(vAt)*2.;float light=pow(max(0.,1.-far),1.7);gl_FragColor=vec4(uWindow*vec3(1.,.8,.6)*light*lampAt(streetAt(vSpot))*.2,0.);}`,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,

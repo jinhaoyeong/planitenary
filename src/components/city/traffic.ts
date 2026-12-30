@@ -1,55 +1,86 @@
-import { Color, InstancedMesh, Matrix4, Mesh, type BufferGeometry, type Group, type Material } from 'three';
+import { AdditiveBlending, Color, InstancedMesh, Matrix4, Mesh, PlaneGeometry, ShaderMaterial, type BufferGeometry, type Group, type Material } from 'three';
+import { startBoats, type BoatKind } from './boats';
 import { startDrivers } from './drivers';
+import { busStopsOf, entrancesOf, makeKerb } from './kerb';
 import type { Kit } from './kit';
-import type { Land, Way } from './land';
-import { bus, cabin, car, carriage, ferry } from './models/small';
+import type { Land, Spot, Way } from './land';
+import { lanesOf, type Lane } from './lanes';
+import { lampsOf, signallingMaterial, walkingMaterial, world } from './materials';
+import { barge, bus, cab, cabin, car, carriage, ferry, launch } from './models/small';
 import { plane as airliner } from './models/streets';
 import { randomFrom } from './random';
 import { shapeOf } from './shapes';
 import type { Streets } from './streets';
+import { startTrains, type Railway } from './trains';
+import type { Wake } from './wakes';
+import { startWalkers } from './walkers';
 
 /** What moves in every city: cars on its roads, trains on its railways, boats on its water, cable cars, now and then a plane. */
 export interface Traffic {
   move: (seconds: number) => void;
+  /** The boats, for what they do to the water. */
+  wakes: Wake[];
+  /** What is so small that it is only there up close: people, traffic lights, shelters. Laid out round a spot, or nowhere. */
+  small: InstancedMesh[];
+  lay: (x: number, z: number, reach: number, isStill?: boolean) => void;
+  /** Where shelters and the ways down to the metro stand. */
+  spots: Spot[];
+  /** For checks: the cars and the people. */
+  about: () => { now: number; people: ReturnType<ReturnType<typeof startWalkers>['about']>; cars: ReturnType<ReturnType<typeof startDrivers>['about']>; trains: ReturnType<typeof startTrains>['trains'] };
   /** Takes it all off the roads, to lay them anew. */
   stop: () => void;
 }
 
-/** A way to follow, as evenly spaced steps: x, y, z after each other. */
-interface Lane { steps: number[]; length: number }
-
-const STEP = 0.2;
-
-/** Evenly spaced steps along a line of corners. */
-const evenly = (corners: Way): Lane | null => {
-  const steps: number[] = [];
-  let left = 0;
-  let length = 0;
-  for (let i = 1; i < corners.length; i += 1) {
-    const [a, b] = [corners[i - 1], corners[i]];
-    const distance = Math.hypot(b[0] - a[0], b[2] - a[2]);
-    let at = left;
-    for (; at < distance; at += STEP) {
-      const t = at / distance;
-      steps.push(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
-    }
-    left = at - distance;
-    length += distance;
-  }
-  return steps.length >= 24 ? { steps, length } : null;
-};
-const lanesOf = (ways: Way[]) => ways.flatMap((way) => evenly(way) ?? []);
-
-let made: Record<'car' | 'bus' | 'carriage' | 'ferry' | 'cabin' | 'plane', BufferGeometry> | undefined;
+const SHAPES = { car, bus, carriage, cab, ferry, barge, launch, cabin, plane: (k: Kit) => airliner(k, '#dc4a7c') };
+let made: Record<keyof typeof SHAPES, BufferGeometry> | undefined;
 /** The same few shapes drive through every city. */
-const vehicles = () => (made ??= { car: shapeOf(car), bus: shapeOf(bus), carriage: shapeOf(carriage), ferry: shapeOf(ferry), cabin: shapeOf(cabin), plane: shapeOf((k: Kit) => airliner(k, '#dc4a7c')) });
+const vehicles = () => (made ??= Object.fromEntries(Object.entries(SHAPES).map(([name, build]) => [name, shapeOf(build)])) as Record<keyof typeof SHAPES, BufferGeometry>);
 const PAINTS = ['#ffffff', '#ffffff', '#d9dcdf', '#b9c0c6', '#3a3d45', '#c8433b', '#3f6f9a', '#e2a94f', '#e58aa6'];
 
-const MOST_CARS = 230;
+const MOST_CARS = 300;
 
-interface Mover { lane: Lane; from: number; speed: number; way: 1 | -1; off: number; size: number; behind: number }
+/** Lamps and legs that move; shared by all cities. */
+let moving: { blinking: Material; walking: Material; shade: Material; beam: Material; flat: BufferGeometry; ahead: BufferGeometry; round: BufferGeometry } | undefined;
+const FLAT = 'varying vec2 vAt;void main(){vAt=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);gl_Position.z-=.0004*gl_Position.w;}';
+const movingPaint = () => (moving ??= {
+  blinking: signallingMaterial(),
+  walking: walkingMaterial(),
+  // What is right under a car or at one's feet, where the light does not get to.
+  shade: new ShaderMaterial({
+    uniforms: { uNight: world.night },
+    vertexShader: FLAT,
+    fragmentShader: 'uniform float uNight;varying vec2 vAt;void main(){vec2 far=smoothstep(vec2(.5),vec2(.24),abs(vAt));gl_FragColor=vec4(vec3(.05,.03,.07),far.x*far.y*mix(.5,.42,uNight));}',
+    transparent: true,
+    depthWrite: false,
+  }),
+  // What its front lamps throw on the road at night.
+  beam: new ShaderMaterial({
+    uniforms: { uNight: world.night },
+    vertexShader: FLAT,
+    fragmentShader: 'uniform float uNight;varying vec2 vAt;void main(){float far=vAt.x+.5;float wide=.13+.3*far;float light=smoothstep(wide,wide*.25,abs(vAt.y))*pow(1.-far,1.5)*smoothstep(0.,.08,far);gl_FragColor=vec4(vec3(1.,.86,.62)*light*uNight*.55,0.);}',
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    premultipliedAlpha: true,
+  }),
+  flat: new PlaneGeometry(1.24, 0.62).rotateX(-Math.PI / 2).translate(0, 0.02, 0),
+  ahead: new PlaneGeometry(2.1, 1.2).rotateX(-Math.PI / 2).translate(1.5, 0.05, 0),
+  round: new PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
+});
+/** Goes wherever another goes. */
+const under = (mesh: InstancedMesh, shape: BufferGeometry, material: Material, order: number) => {
+  const own = new InstancedMesh(shape, material, 1);
+  own.instanceMatrix = mesh.instanceMatrix;
+  own.count = mesh.count;
+  own.frustumCulled = false;
+  own.renderOrder = order;
+  return own;
+};
 
-export const startTraffic = ({ group, land, streets, isLeft, around, rails, boats, cables, material, seed, height }: {
+/** A cabin on its rope. */
+interface Cabin { lane: Lane; from: number; way: 1 | -1 }
+
+export const startTraffic = ({ group, land, streets, isLeft, around, railways, boats, cables, stops, entrances, isTaken, isLight, material, seed, height }: {
   group: Group;
   land: Land;
   streets: Streets;
@@ -57,9 +88,16 @@ export const startTraffic = ({ group, land, streets, isLeft, around, rails, boat
   isLeft: boolean;
   /** Where most of the cars are. */
   around: { x: number; z: number; reach: number };
-  rails: Way[];
+  railways: Railway[];
   boats: Way[];
   cables: Way[];
+  /** Where the real map has bus stops, and the ways down to the metro. */
+  stops: Spot[];
+  entrances: Spot[];
+  /** Where a landmark stands. */
+  isTaken: (x: number, z: number) => boolean;
+  /** Fewer people, for a phone. */
+  isLight: boolean;
   /** What everything here is painted with. */
   material: Material;
   seed: number;
@@ -68,45 +106,41 @@ export const startTraffic = ({ group, land, streets, isLeft, around, rails, boat
 }): Traffic => {
   const random = randomFrom(seed + 17);
 
-  const trains = lanesOf(rails).flatMap((lane, i): Mover[] => {
-    const carriages = Math.min(6, Math.max(3, Math.round(lane.length / 3)));
-    const from = random();
-    return Array.from({ length: carriages }, (_, carriage) => ({ lane, from, speed: 0.62, way: i % 2 ? 1 : -1, off: 0, size: 0.3, behind: carriage * 0.3 }));
-  });
-  const fleet = lanesOf(boats).flatMap((lane): Mover[] =>
-    Array.from({ length: Math.min(5, Math.max(1, Math.round(lane.length / 7))) }, (_, i) => {
-      const size = 0.42 + random() * 0.34;
-      return { lane, from: random(), speed: 0.12 + random() * 0.1, way: i % 2 ? 1 : -1, off: 0.1, size, behind: 0 };
-    }));
-  const cabins = lanesOf(cables).flatMap((lane): Mover[] => {
-    const count = Math.max(2, Math.round(lane.length / 1.4));
-    return Array.from({ length: count }, (_, i) => ({ lane, from: i / count, speed: 0.13, way: i % 2 ? 1 : -1, off: 0.05, size: 0.9, behind: 0 }));
-  });
-
   const shapes = vehicles();
-  const meshFor = (movers: Mover[], shape: BufferGeometry, paints: string[] = ['#ffffff']) => {
-    const mesh = new InstancedMesh(shape, material, Math.max(1, movers.length));
-    movers.forEach((_, i) => mesh.setColorAt(i, new Color(paints[Math.floor(random() * paints.length)])));
-    mesh.count = movers.length;
-    mesh.frustumCulled = false;
-    group.add(mesh);
-    return { mesh, movers };
-  };
-  const all = [
-    meshFor(trains, shapes.carriage),
-    meshFor(fleet, shapes.ferry),
-    meshFor(cabins, shapes.cabin),
+  const trains = startTrains({ group, railways, shapes, material, random });
+  const kinds: BoatKind[] = [
+    { shape: shapes.ferry, size: [0.5, 0.76], pace: [0.13, 0.21], share: 0.5, paints: ['#ffffff'] },
+    { shape: shapes.barge, size: [0.6, 0.82], pace: [0.08, 0.12], share: 0.26, paints: ['#4d7f96', '#a94f45', '#5b8a72', '#48566b'] },
+    { shape: shapes.launch, size: [0.3, 0.4], pace: [0.1, 0.17], share: 0.24, paints: ['#f7f1e6', '#e58aa6', '#7fb3b0', '#f0c36a'] },
   ];
+  const fleet = startBoats({ group, lanes: lanesOf(boats), kinds, material, random });
+  const cabins = lanesOf(cables).flatMap((lane): Cabin[] => {
+    const count = Math.max(2, Math.round(lane.length / 1.4));
+    return Array.from({ length: count }, (_, i) => ({ lane, from: i / count, way: i % 2 ? 1 : -1 }));
+  });
 
-  const parked = (shape: BufferGeometry, most: number, paints: string[]) => {
-    const mesh = new InstancedMesh(shape, material, most);
+  const { blinking, walking, shade, beam, flat, ahead, round } = movingPaint();
+  const parked = (shape: BufferGeometry, most: number, paints: string[], paint = material) => {
+    const mesh = new InstancedMesh(shape, paint, most);
     for (let i = 0; i < most; i += 1) mesh.setColorAt(i, new Color(paints[Math.floor(random() * paints.length)]));
     mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
     group.add(mesh);
     return mesh;
   };
-  const [cars, buses] = [parked(shapes.car, MOST_CARS, PAINTS), parked(shapes.bus, 60, ['#ffffff', '#c8433b', '#e2a94f', '#4a8672'])];
-  const drivers = startDrivers({ land, streets, meshes: [cars, buses], isLeft, random, around });
+  const gondolas = parked(shapes.cabin, Math.max(1, cabins.length), ['#ffffff']);
+  gondolas.count = cabins.length;
+  const [cars, buses] = [parked(lampsOf(shapes.car), MOST_CARS, PAINTS, blinking), parked(lampsOf(shapes.bus), 60, ['#ffffff', '#c8433b', '#e2a94f', '#4a8672'], blinking)];
+  const clock = { now: 0 };
+  const calls = busStopsOf(land, streets, stops, isTaken);
+  const ways = entrancesOf(land, streets, entrances, (x, z) => isTaken(x, z) || calls.some((call) => Math.hypot(call.x - x, call.z - z) < 0.22));
+  const drivers = startDrivers({ land, streets, meshes: [cars, buses], isLeft, random, around, stops: calls, clock });
+  const shades = [cars, buses].map((mesh) => under(mesh, flat, shade, 1));
+  const beams = [cars, buses].map((mesh) => under(mesh, ahead, beam, 2));
+  group.add(...shades, ...beams);
+  const kerb = makeKerb({ group, land, streets, material, blinking, stops: calls, entrances: ways, isTaken });
+  const walkers = startWalkers({ group, land, streets, stops: calls, drivers, isTaken, material: walking, shade: { shape: round, material: shade }, most: isLight ? 54 : 120, random, clock });
+  const small = [...kerb.meshes, ...walkers.meshes];
 
   const plane = new Mesh(shapes.plane, material);
   plane.visible = false;
@@ -115,49 +149,55 @@ export const startTraffic = ({ group, land, streets, isLeft, around, rails, boat
   const wait = random() * 20;
 
   const matrix = new Matrix4();
-  /** Trains lean with their line; boats and cabins stay level. */
-  const place = (mesh: InstancedMesh, movers: Mover[], seconds: number, isLevel: boolean) => {
-    movers.forEach(({ lane, from, speed, way, off, size, behind }, i) => {
-      const { steps, length } = lane;
-      const last = steps.length / 3 - 1;
-      let along = (from + (way * (seconds * speed - behind)) / length) % 1;
+  /** Cabins hang level from their rope. */
+  const hang = (seconds: number) => {
+    cabins.forEach(({ lane, from, way }, i) => {
+      const { steps, length, gap } = lane;
+      let along = (from + (way * seconds * 0.13) / length) % 1;
       if (along < 0) along += 1;
-      const step = along * last;
-      const low = Math.min(last - 1, Math.floor(step));
-      const t = step - low;
-      const at = low * 3;
-      const [ax, ay, az, bx, by, bz] = [steps[at], steps[at + 1], steps[at + 2], steps[at + 3], steps[at + 4], steps[at + 5]];
+      const last = steps.length / 3 - 1;
+      const low = Math.min(last - 1, Math.floor((along * length) / gap));
+      const t = (along * length) / gap - low;
+      const [ax, ay, az, bx, by, bz] = steps.slice(low * 3, low * 3 + 6);
       const distance = Math.hypot(bx - ax, bz - az) || 1;
-      const cos = ((bx - ax) / distance) * way;
-      const sin = ((bz - az) / distance) * way;
-      // They come and go at the ends of the road rather than popping up.
-      const share = Math.min(1, Math.min(along, 1 - along) * length * 2.4);
-      const own = size * share;
-      // Each keeps to its own side.
-      const rise = isLevel ? 0 : ((by - ay) / distance) * way;
-      const ahead = own / Math.hypot(1, rise);
-      matrix.set(
-        cos * ahead, -cos * rise * ahead, -sin * own, ax + (bx - ax) * t - sin * off,
-        rise * ahead, ahead, 0, ay + (by - ay) * t,
-        sin * ahead, -sin * rise * ahead, cos * own, az + (bz - az) * t + cos * off,
-        0, 0, 0, 1,
-      );
-      mesh.setMatrixAt(i, matrix);
+      const [cos, sin] = [((bx - ax) / distance) * way, ((bz - az) / distance) * way];
+      const own = 0.9 * Math.min(1, Math.min(along, 1 - along) * length * 2.4);
+      matrix.set(cos * own, 0, -sin * own, ax + (bx - ax) * t - sin * 0.05, 0, own, 0, ay + (by - ay) * t, sin * own, 0, cos * own, az + (bz - az) * t + cos * 0.05, 0, 0, 0, 1);
+      gondolas.setMatrixAt(i, matrix);
     });
-    mesh.instanceMatrix.needsUpdate = true;
+    gondolas.instanceMatrix.needsUpdate = true;
   };
+  let last = -1;
 
   return {
+    wakes: fleet.wakes,
+    small,
+    spots: [...calls, ...ways].map(({ x, z }): Spot => [x, z]),
+    about: () => ({ now: clock.now, people: walkers.about(), cars: drivers.about(), trains: trains.trains }),
+    lay(x, z, reach, isStill) {
+      kerb.lay(x, z, reach);
+      if (reach > 0 && !isStill) drivers.gather(x, z, Math.min(reach, 9));
+      // People are only dots from further off.
+      walkers.lay(x, z, reach > 12 ? 0 : Math.min(reach, 5.2));
+    },
     stop() {
-      for (const mesh of [cars, buses, ...all.map((entry) => entry.mesh)]) {
+      for (const mesh of [cars, buses, gondolas, ...shades, ...beams, ...small, ...trains.meshes, ...fleet.meshes]) {
         group.remove(mesh);
         mesh.dispose();
       }
       group.remove(plane);
     },
     move(seconds) {
-      drivers.move(seconds);
-      all.forEach(({ mesh, movers }, i) => { if (movers.length) place(mesh, movers, seconds, i > 0); });
+      const passed = last < 0 ? 0 : Math.max(0, Math.min(0.12, seconds - last));
+      last = seconds;
+      clock.now += passed;
+      drivers.move(passed);
+      kerb.show(clock.now);
+      walkers.move(passed);
+      beams.forEach((mesh) => { mesh.visible = world.night.value > 0.05; });
+      trains.move(passed);
+      fleet.move(seconds, passed);
+      if (cabins.length) hang(seconds);
       const flight = ((seconds + wait) % 38) / 17;
       plane.visible = flight < 1;
       if (plane.visible) {

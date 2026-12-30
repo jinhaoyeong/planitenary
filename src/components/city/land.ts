@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, NoColorSpace } from 'three';
 import { EXTENT, GROUND, placeOn, realPlace, type CityMap, type Line } from '../../lib/cityMap/format';
 import { Raster } from '../../lib/cityMap/shapes';
-import { CONCRETE, Slabs, Streets, TRACK, type Street } from './streets';
+import { CONCRETE, Slabs, Streets, TWO_LANES, TRACK, type Street } from './streets';
 
 /**
  * A piece of the real map as something to look at. One step in the model is
@@ -430,10 +430,13 @@ const paintStreets = (pen: CanvasRenderingContext2D, streets: Streets, patch: Pa
   for (const { street, from, to } of ground) {
     const { kind, half, gap } = street;
     if (kind > 3) continue;
-    const start = Math.max(from * gap, streets.stopAt(street, false));
-    const end = Math.min(to * gap, (street.x.length - 1) * gap - streets.stopAt(street, true));
+    // As far as the line where cars wait, before a crossing.
+    const [first, last] = [false, true].map((isEnd) => streets.stopAt(street, isEnd) + (streets.armOf(street, isEnd).zebra === null ? 0 : 0.018));
+    const start = Math.max(from * gap, first);
+    const end = Math.min(to * gap, (street.x.length - 1) * gap - last);
     if (end - start < 0.12) continue;
     for (const { off, dash, bold } of LANES[kind]) {
+      if (kind < 1 && Math.abs(off) === 0.5 && half < TWO_LANES) continue;
       pen.lineWidth = thin * bold * scale;
       pen.setLineDash(dash.map((part) => part * scale));
       pen.beginPath();
@@ -442,18 +445,16 @@ const paintStreets = (pen: CanvasRenderingContext2D, streets: Streets, patch: Pa
     }
   }
   // Zebra crossings, where larger roads meet.
-  pen.setLineDash([0.0095 * scale, 0.0095 * scale]);
-  pen.lineWidth = 0.028 * scale;
+  pen.setLineDash([0.0115 * scale, 0.0115 * scale]);
+  pen.lineWidth = 0.031 * scale;
   pen.beginPath();
   for (const { arms } of corners) {
-    if (arms.filter(({ street }) => street.kind < 4).length < 3) continue;
     for (const { street, isEnd } of arms) {
-      const { x, z, gap, half, kind, deck } = street;
-      const back = streets.stopAt(street, isEnd) - 0.02;
+      const { x, z, gap, half } = street;
+      const back = streets.armOf(street, isEnd).zebra;
+      if (back === null) continue;
       const step = Math.round(back / gap);
-      if (kind > 3 || !kind || step + 1 >= x.length) continue;
       const i = isEnd ? x.length - 1 - step : step;
-      if (deck[i]) continue;
       const [nx, nz] = Streets.across(street, i);
       const wayIn = isEnd ? 1 : -1;
       const more = step * gap - back;
@@ -465,6 +466,24 @@ const paintStreets = (pen: CanvasRenderingContext2D, streets: Streets, patch: Pa
   }
   pen.stroke();
   pen.setLineDash([]);
+  // Where cars wait: at the lights, across the half they come on.
+  pen.lineWidth = Math.max(0.009, 1.2 / scale) * scale;
+  pen.beginPath();
+  for (const { arms } of streets.signals) {
+    for (const { street, isEnd, line } of arms) {
+      const { x, z, gap, half, deck } = street;
+      const at = isEnd ? x.length - 1 - (line - 0.008) / gap : (line - 0.008) / gap;
+      const i = Math.max(0, Math.min(x.length - 2, Math.floor(at)));
+      if (deck[i] || !isIn(x[i], z[i])) continue;
+      const t = at - i;
+      const [nx, nz] = Streets.across(street, i);
+      const own = (isEnd ? 1 : -1) * (streets.isLeft ? -1 : 1) * half;
+      const [cx, cz] = [x[i] + (x[i + 1] - x[i]) * t, z[i] + (z[i + 1] - z[i]) * t];
+      pen.moveTo((cx + nx * own * 0.08 - left) * scale, (cz + nz * own * 0.08 - top) * scale);
+      pen.lineTo((cx + nx * own * 0.92 - left) * scale, (cz + nz * own * 0.92 - top) * scale);
+    }
+  }
+  pen.stroke();
 };
 /** The lines on each kind of road: how far from the middle, as a share of its half; the dashes; and how bold. */
 const LANES: Record<number, { off: number; dash: number[]; bold: number }[]> = {

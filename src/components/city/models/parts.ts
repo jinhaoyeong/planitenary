@@ -72,7 +72,7 @@ export const rockAt = (k: Kit, x: number, z: number, r = 0.2, y = 0, tone: strin
 export const plot = (k: Kit, outline: P2[], tone: string = TONE.path, h = 0.05, stuff: 'ground' | 'stone' | 'leaves' = 'ground') => k.use(stuff, tone).stack([[outline, -0.12], [outline, h]]);
 /** A piece of hill: `height` gives how tall it is at each spot, below nothing at its edges. */
 export const hill = (k: Kit, x: number, z: number, w: number, d: number, height: (x: number, z: number) => number, tone: string = TONE.grass, stuff: 'leaves' | 'ground' | 'stone' = 'leaves', cells = 20) =>
-  k.use(stuff, tone).sheet(cells, cells, (s, t) => { const [px, pz] = [(s - 0.5) * w, (0.5 - t) * d]; return [x + px, height(px, pz), z + pz]; });
+  k.use(stuff === 'leaves' ? 'turf' : stuff, tone).sheet(cells, cells, (s, t) => { const [px, pz] = [(s - 0.5) * w, (0.5 - t) * d]; return [x + px, height(px, pz), z + pz]; });
 /** 1 in the middle and 0 at the edge, for a hill of this size. */
 export const slopeOff = (x: number, z: number, w: number, d: number) => { const r = Math.min(1, Math.hypot(x / (w / 2), z / (d / 2))); return (1 - r * r) ** 2 * (1 + 2 * r * r); };
 /** A small roof that breaks out of a larger one, its gable to the front. */
@@ -283,9 +283,11 @@ export const stall = (k: Kit, x: number, z: number, tone: string, goods: string[
 export const FRUIT = ['#e2583e', '#f0a63a', '#8fb04a', '#d3476f', '#f2d25c', '#7a4a86'];
 /** A flag on a pole. */
 export const flag = (k: Kit, x: number, y: number, z: number, h: number, tone: string) => {
-  k.use('metal', '#cfd3d6').round(x, y, z, 0.007, 0.01, h, 6).use('plain', tone);
-  const wave = (s: number, t: number): P3 => [x + s * h * 0.36, y + h * (0.72 + t * 0.25), z + Math.sin(s * 5) * h * 0.03 * s];
-  k.sheet(6, 1, wave).sheet(6, 1, wave, undefined, true);
+  k.use('metal', '#cfd3d6').round(x, y, z, 0.007, 0.01, h, 6).use('cloth', tone);
+  // Flat here: the wind makes its waves (SWAY in materials.ts), which needs to know the way to the pole.
+  const long = h * 0.36 * k.size;
+  const cloth = (s: number, t: number): P3 => [x + s * h * 0.36, y + h * (0.72 + t * 0.25), z];
+  k.sheet(8, 1, cloth, (s) => [s * long, long]).sheet(8, 1, cloth, (s) => [s * long, -long], true);
 };
 /** A sign that lights up, its face to z. */
 export const sign = (k: Kit, x: number, y: number, z: number, w: number, h: number, tone: string, turn = 0) => k.at(x, y, z, turn, 1, (s) => {

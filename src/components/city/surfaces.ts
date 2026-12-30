@@ -3,10 +3,12 @@ import {
   BufferAttribute, BufferGeometry, Color, DoubleSide, Matrix4, MeshStandardMaterial, Points, ShaderMaterial, Vector2, Vector3, Vector4,
   type Texture,
 } from 'three';
-import { GRAIN, world } from './materials';
+import { DUSK, GRAIN, world } from './materials';
 import type { Region } from './models/regions';
+import { TWO_LANES } from './streets';
 import { DETAIL } from './textures';
 import { TOWNS } from './townLooks';
+import { WIND, WIND_WAY } from './wind';
 
 /** What the land, the water and the ordinary buildings are made of. The landmarks' own materials are in materials.ts. */
 
@@ -43,6 +45,10 @@ export const cityNow = {
   crops: { value: Array.from({ length: 5 }, () => new Color('#8fa75a')) },
   mirrorSpot: { value: new Matrix4() },
   mirrored: { value: 0 },
+  /** What the boats do to the water, as the camera sees it: which way it leans and where it foams. */
+  wake: { value: null as Texture | null },
+  /** One dot of the picture; and 1 while there are boats. */
+  wakeDot: { value: new Vector3(1, 1, 0) },
 };
 
 /** Paints ordinary buildings the way they are in that part of the world. */
@@ -100,11 +106,11 @@ const LAND = { uRoad: { value: new Color('#7d7a80') }, uPave: { value: new Color
 export const groundMaterial = ({ picture, side, close, patch }: Ground, cover: { value: Texture | null } = cityNow.cover) => {
   const material = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { ...LAND, uSoil: cityNow.soil, uSand: cityNow.sand, uGrass: cityNow.grass, uDetail: world.detail, uPicture: picture, uSide: side, uClose: close, uPatch: patch, uNight: world.night, uWindow: world.window, uCover: cover, uFields: cityNow.fields, uCrops: cityNow.crops });
+    Object.assign(shader.uniforms, { ...LAND, uSoil: cityNow.soil, uSand: cityNow.sand, uGrass: cityNow.grass, uDetail: world.detail, uPicture: picture, uSide: side, uClose: close, uPatch: patch, uNight: world.night, uDusk: world.dusk, uWindow: world.window, uCover: cover, uFields: cityNow.fields, uCrops: cityNow.crops });
     withPlace(shader, '\n    vMap = position.xz / uSide * .5 + .5;');
     shader.vertexShader = `uniform float uSide;varying vec2 vMap;\n${shader.vertexShader}`;
     shader.fragmentShader = `uniform float uSide;uniform sampler2D uPicture;uniform sampler2D uClose;uniform vec4 uPatch;uniform vec3 uSoil;uniform float uSand;uniform vec3 uGrass[3];uniform vec3 uPave;uniform vec3 uRoad;uniform vec3 uLine;uniform vec3 uCliff;uniform vec3 uWindow;uniform sampler2D uCover;uniform vec2 uFields;uniform vec3 uCrops[5];uniform float uNight;
-      varying vec2 vMap;varying vec3 vWorld;varying vec3 vFacing;\n${GRAIN}\n${DETAIL}\n${shader.fragmentShader
+      varying vec2 vMap;varying vec3 vWorld;varying vec3 vFacing;\n${GRAIN}\n${DUSK}\n${DETAIL}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 near = (vMap - uPatch.xy) / uPatch.z + .5;
       vec2 fromEdge = abs(near - .5);
@@ -200,7 +206,7 @@ export const groundMaterial = ({ picture, side, close, patch }: Ground, cover: {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       // At night street lamps light the roads, the larger ones more, and a little of what lies along them.
       float beads = .62 + .5 * smoothstep(.4, .8, noise3(vec3(at * 3.2, 7.)));
-      totalEmissiveRadiance += uWindow * tone * uNight * (isRoad * (.62 + .85 * smoothstep(.75, .9, paint.r)) * beads + (isPaved + isYard * .5) * .4 + isLine * .5);`)}`;
+      totalEmissiveRadiance += uWindow * tone * lampAt(streetAt(at)) * (isRoad * (.62 + .85 * smoothstep(.75, .9, paint.r)) * beads + (isPaved + isYard * .5) * .4 + isLine * .5);`)}`;
   };
   return bounced(material);
 };
@@ -211,21 +217,25 @@ export const waterMaterial = () => {
   const [shallow, deep] = [{ value: new Color('#69a19a') }, { value: new Color('#2a5f70') }];
   const { ground } = cityNow;
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uShallow: shallow, uDeep: deep, uTime: world.time, uNight: world.night, uDetail: world.detail, uPicture: ground.picture, uSide: ground.side, uMirror: cityNow.mirror, uMirrorSpot: cityNow.mirrorSpot, uMirrored: cityNow.mirrored });
+    Object.assign(shader.uniforms, { uShallow: shallow, uDeep: deep, uTime: world.time, uNight: world.night, uDetail: world.detail, uPicture: ground.picture, uSide: ground.side, uMirror: cityNow.mirror, uMirrorSpot: cityNow.mirrorSpot, uMirrored: cityNow.mirrored, uWake: cityNow.wake, uWakeDot: cityNow.wakeDot });
     withPlace(shader, '\n    vMirror = uMirrorSpot * vec4(vWorld, 1.);');
     shader.vertexShader = `uniform mat4 uMirrorSpot;varying vec4 vMirror;\n${shader.vertexShader}`;
-    shader.fragmentShader = `uniform vec3 uShallow;uniform vec3 uDeep;uniform float uTime;uniform float uNight;uniform float uSide;uniform sampler2D uPicture;uniform sampler2D uMirror;uniform float uMirrored;varying vec4 vMirror;varying vec3 vWorld;varying vec3 vFacing;\n${GRAIN}\n${DETAIL}\n${shader.fragmentShader
+    shader.fragmentShader = `uniform vec3 uShallow;uniform vec3 uDeep;uniform float uTime;uniform float uNight;uniform float uSide;uniform sampler2D uPicture;uniform sampler2D uMirror;uniform float uMirrored;uniform sampler2D uWake;uniform vec3 uWakeDot;varying vec4 vMirror;varying vec3 vWorld;varying vec3 vFacing;\n${GRAIN}\n${DETAIL}\n${WIND}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
+      // Waves of two sizes run with the wind; what boats do comes on top.
       vec2 at = vWorld.xz; float beat = uTime * .02;
-      vec4 one = detail(at * .55 + vec2(beat, beat * .4), RIPPLE); vec4 two = detail(at.yx * 1.37 + vec2(-beat * 1.3, beat), RIPPLE); vec4 swell = detail(at * .13 - beat * .3, RIPPLE);
-      vec2 ripple = leaning(one) * .5 + leaning(two).yx * .4 + leaning(swell) * .35;
+      vec4 one = detail(at * .55 - WIND * beat, RIPPLE); vec4 two = detail(at.yx * 1.37 - (WIND * beat * 1.6).yx + vec2(beat * .3, 0.), RIPPLE); vec4 swell = detail(at * .13 - WIND * beat * .4, RIPPLE);
+      vec3 wake = texture2D(uWake, gl_FragCoord.xy * uWakeDot.xy).xyz * uWakeDot.z;
+      vec2 ripple = (leaning(one) * .36 + leaning(two).yx * .26 + leaning(swell) * .2) * (.7 + .6 * gustAt(at)) + wake.xy * (.9 + 2.6 * detail(at * 1.1 - WIND * beat, RIPPLE).z);
       // The picture of the land, blurred, says how far off the bank is.
       vec2 spotOn = at / uSide * .5 + .5; float isBoard = step(max(abs(spotOn.x - .5), abs(spotOn.y - .5)), .5);
       float open = mix(1., smoothstep(.5, .99, textureLod(uPicture, spotOn, 4.5).b), isBoard);
       float bank = mix(1., smoothstep(.5, .95, textureLod(uPicture, spotOn, 2.6).b), isBoard);
       vec3 tone = mix(uShallow * 1.12, uDeep, clamp(open * .85 + (swell.z - .5) * .4, 0., 1.)) * (.84 + .3 * one.z);
-      float foam = (1. - bank) * smoothstep(.42, .7, one.z * .6 + two.z * .5 + .12 * sin(uTime * .8 + at.x * 5. + at.y * 4.));
-      foam = max(foam * .7, smoothstep(.86, 1., one.z * .62 + two.z * .5) * .32 * (1. - fadeOf(at * 9.)));
+      float foam = (1. - bank) * smoothstep(.42, .7, one.z * .6 + two.z * .5 + .12 * sin(uTime * .8 + at.x * 5. + at.y * 4.)) * .7;
+      foam = max(foam, smoothstep(.88, 1.04, one.z * .62 + two.z * .5) * .13 * gustAt(at) * (1. - fadeOf(at * 9.)));
+      float churned = smoothstep(.2, .95, wake.z * (.3 + 1.25 * detail(at * 2.3 - WIND * beat * .5, RIPPLE).z)) * .84;
+      foam = max(foam, churned);
       tone = mix(tone, vec3(.86, .92, .92), foam);
       diffuseColor.rgb = diffuse * tone * mix(vec3(1.), vec3(.3, .42, .5), uNight);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = .1 + .6 * foam;')
@@ -233,13 +243,20 @@ export const waterMaterial = () => {
       normal = normalize(mat3(viewMatrix) * normalize(vec3(ripple.x * .34, 1., ripple.y * .34)));`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       float graze = 1. - saturate(dot(normal, normalize(vViewPosition)));
-      // What it mirrors is drawn out up and down, the way still water does it.
-      vec2 spot = vMirror.xy / vMirror.w + ripple * vec2(.007, .022) * mix(1., .7, uNight);
+      // What it mirrors is drawn out up and down, the way still water does it, and thrown about by the waves as one looks at them.
+      vec2 lean2 = vec2(dot(ripple, vec2(viewMatrix[0].x, viewMatrix[2].x)), dot(ripple, normalize(vec2(viewMatrix[0].z, viewMatrix[2].z) + 1e-5)));
+      float near = clamp(11. / length(vViewPosition), .32, 1.5);
+      vec2 spot = vMirror.xy / vMirror.w + lean2 * vec2(.014, .034) * near;
+      float drawn = .0045 * near * (1. + 2.2 * min(1., length(wake.xy)));
       vec4 other = vec4(0.);
-      for (int i = 0; i < 5; i++) other += texture2D(uMirror, clamp(spot + vec2(0., float(i) - 2.) * .0055, 0., 1.)) * .2;
-      reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular * 2.4, other.rgb * (mix(.24, .55, uNight) + .7 * pow(graze, 2.)), other.a * uMirrored);
+      for (int i = 0; i < 5; i++) other += texture2D(uMirror, clamp(spot + vec2(0., float(i) - 2.) * drawn, 0., 1.)) * .2;
+      // The flatter one looks at it, the more of it is mirror and the less is water.
+      float held = other.a * uMirrored * (1. - foam) * clamp(mix(.4, .5, uNight) + .75 * graze * graze, 0., .85);
+      reflectedLight.directDiffuse *= 1. - held * .8; reflectedLight.indirectDiffuse *= 1. - held * .8;
+      reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular * 2.4, other.rgb * mix(.95, 1.05, uNight), held);
       // At night the water keeps the blue of the sky, and the moon and the city glitter on its waves.
       float glint = smoothstep(.62, .92, one.z * .55 + two.z * .55);
+      reflectedLight.indirectDiffuse += uNight * churned * vec3(.13, .16, .2);
       reflectedLight.indirectDiffuse += uNight * (vec3(.01, .032, .052) * (.8 + .7 * graze) + (vec3(.1, .14, .19) + vec3(.34, .18, .05) * (1. - open)) * glint * .36);`)}`;
   };
   return material;
@@ -277,10 +294,10 @@ export const earthMaterial = () => {
 export const deckMaterial = () => {
   const material = new MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: DoubleSide });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uNight: world.night, uWindow: world.window, uDetail: world.detail, uRoad: LAND.uRoad, uLine: LAND.uLine, uGrass: cityNow.grass });
+    Object.assign(shader.uniforms, { uNight: world.night, uDusk: world.dusk, uWindow: world.window, uDetail: world.detail, uRoad: LAND.uRoad, uLine: LAND.uLine, uGrass: cityNow.grass });
     withPlace(shader, '\n    vWay = way;');
     shader.vertexShader = `attribute vec4 way;varying vec4 vWay;\n${shader.vertexShader}`;
-    shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;uniform vec3 uRoad;uniform vec3 uLine;uniform vec3 uGrass[3];varying vec3 vWorld;varying vec3 vFacing;varying vec4 vWay;\n${GRAIN}\n${DETAIL}
+    shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;uniform vec3 uRoad;uniform vec3 uLine;uniform vec3 uGrass[3];varying vec3 vWorld;varying vec3 vFacing;varying vec4 vWay;\n${GRAIN}\n${DUSK}\n${DETAIL}
       // A painted line, as wide as it is or as much of it as a dot can show.
       float line(float off, float wide){float dot1 = fwidth(off) + 1e-5; return (1. - smoothstep(wide * .5, wide * .5 + dot1, abs(off))) * min(1., wide / dot1 * 1.4);}
       float dash(float along, float on, float gap){float whole = on + gap; float blur = clamp(fwidth(along) / whole * 1.6 - .3, 0., 1.); return mix(step(fract(along / whole), on / whole), on / whole, blur);}
@@ -293,7 +310,7 @@ export const deckMaterial = () => {
         float mark = 0.;
         if (vWay.w >= 0.) {
           float kind = floor(vWay.w); float wide = fract(vWay.w); float x = vWay.x; float y = vWay.y; float thin = .0075;
-          if (kind < .5) mark = max(line(x, thin * 1.5), max(line(abs(x) - .5 * wide, thin) * dash(y, .07, .07), line(abs(x) - .88 * wide, thin * .8)));
+          if (kind < .5) mark = max(line(x, thin * 1.5), max(line(abs(x) - .5 * wide, thin) * dash(y, .07, .07) * step(${TWO_LANES}, wide), line(abs(x) - .88 * wide, thin * .8)));
           else if (kind < 1.5) mark = max(line(abs(x) - .05 * wide - .002, thin * .8), line(abs(x) - .9 * wide, thin * .7));
           else if (kind < 2.5) mark = line(x, thin) * dash(y, .075, .055);
           else if (kind < 3.5) mark = line(x, thin * .8) * dash(y, .05, .055);
@@ -325,7 +342,7 @@ export const deckMaterial = () => {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       normal = normalize(normal + mat3(viewMatrix) * (facing.y > .7 ? vec3(relief.x, 0., relief.y) : vec3(relief.x, relief.y, 0.)) * .7);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += glow * uNight;`)}`;
+      totalEmissiveRadiance += glow * lampAt(streetAt(vWorld.xz));`)}`;
   };
   return bounced(material);
 };
@@ -401,9 +418,10 @@ export const makeDrift = (count: number) => {
       void main(){
         float t = uTime * mix(1., .35, uNight);
         vec3 p = position;
-        p.x += t * .012 * (1. + seed) + .02 * sin(t * .7 + seed * 40.);
+        p.xz += vec2(${WIND_WAY.join(',')}) * t * .017 * (.7 + .6 * seed);
+        p.x += .02 * sin(t * .7 + seed * 40.);
         p.y -= t * mix(.02 + .014 * seed, .004, uNight);
-        p.z += t * .008 * (1. - seed) + .02 * cos(t * .6 + seed * 31.);
+        p.z += .02 * cos(t * .6 + seed * 31.);
         p = fract(p) - .5;
         vec3 edge = smoothstep(.5, .36, abs(p));
         vShare = edge.x * edge.y * edge.z * mix(1., .5 + .5 * sin(uTime * (1. + seed) + seed * 50.), uNight);
@@ -411,7 +429,8 @@ export const makeDrift = (count: number) => {
         vec3 at = uMiddle + p * uSpan * vec3(1., .42, 1.) + vec3(0., uSpan * .2, 0.);
         vec4 seen = modelViewMatrix * vec4(at, 1.);
         gl_Position = projectionMatrix * seen;
-        gl_PointSize = uDot * (.8 + 1.1 * seed) * uSpan / -seen.z * mix(1., .75, uNight);}`,
+        // One that flies right past the camera is no larger than the others.
+        gl_PointSize = uDot * (.8 + 1.1 * seed) * min(uSpan / -seen.z, 1.) * mix(1., .75, uNight);}`,
     fragmentShader: `uniform vec3 uTone;uniform float uNight;varying float vShare;varying float vSeed;varying float vTurn;
       void main(){
         vec2 at = gl_PointCoord - .5;

@@ -21,6 +21,8 @@ const CLIMB = 0.26;
 const STEEP = 0.5;
 /** How thick a deck is, and how high its walls stand. */
 const THICK = 0.045;
+/** A motorway of this half has two lanes each way; on a narrower one, as on the maps of wide regions, two cars side by side would drive through each other. */
+export const TWO_LANES = 0.087;
 /** The least there is between two levels, from road to road: the thickness of the upper one and a car. */
 const APART = 0.08;
 const WALL = 0.026;
@@ -59,6 +61,24 @@ export interface Junction {
   /** At the edge of the board. */
   isRim: boolean;
 }
+
+/** Where a street comes to a junction, and how one gets over there. */
+export interface Arm {
+  junction: Junction;
+  street: Street;
+  isEnd: boolean;
+  /** From the end of the street back to where cars wait. */
+  line: number;
+  /** ... and to the middle of its zebra crossing, if it has one. */
+  zebra: number | null;
+  signal: Signal | null;
+  /** Which of the two turns of the signal is its own. */
+  turn: 0 | 1;
+  /** How many people are on the crossing now. */
+  people: number;
+}
+/** Traffic lights: two roads take turns. */
+export interface Signal { junction: Junction; arms: Arm[]; offset: number }
 
 const cross = (ax: number, az: number, bx: number, bz: number, cx: number, cz: number, dx: number, dz: number): [t: number, u: number] | null => {
   const across = (bx - ax) * (dz - cz) - (bz - az) * (dx - cx);
@@ -150,6 +170,11 @@ export class Streets {
   readonly junctions: Junction[] = [];
   /** Where one goes over another. */
   private crossings: Crossing[] = [];
+  /** Whether cars keep left there. */
+  isLeft = false;
+  readonly signals: Signal[] = [];
+  /** For each street, how it comes to the junctions at its start and at its end. */
+  private readonly ends = new Map<Street, [Arm, Arm]>();
   /** Two on the same level that cross without a junction on the map: they meet. */
   private meetings: Crossing[] = [];
   private readonly land: Land;
@@ -169,6 +194,7 @@ export class Streets {
       }
     });
     this.lift();
+    this.rule();
   }
 
   /** The way across a street at a step, to its right. */
@@ -260,7 +286,7 @@ export class Streets {
   /* ---------- What passes over what ---------- */
 
   /** Each step near a spot. */
-  private around(x: number, z: number, reach: number, take: (street: Street, i: number) => void) {
+  around(x: number, z: number, reach: number, take: (street: Street, i: number) => void) {
     for (let column = Math.floor((x - reach) / CELL); column <= Math.floor((x + reach) / CELL); column += 1) {
       for (let row = Math.floor((z - reach) / CELL); row <= Math.floor((z + reach) / CELL); row += 1) {
         const cell = this.near.get(column * 8192 + row);
@@ -651,7 +677,7 @@ export class Streets {
   }
 
   /** Where a road comes out of a hill: the spot, the way it faces, and how wide it is. */
-  mouths(): { at: Spot; y: number; out: Spot; half: number }[] {
+  mouths(): { street: Street; at: Spot; y: number; out: Spot; half: number }[] {
     return this.all.flatMap((street) => {
       const { x, z, y, level, half } = street;
       const found: ReturnType<Streets['mouths']> = [];
@@ -660,7 +686,7 @@ export class Streets {
         const [inside, outside] = level[i] < 0 ? [i, i - 1] : [i - 1, i];
         const [dx, dz] = [x[outside] - x[inside], z[outside] - z[inside]];
         const length = Math.hypot(dx, dz) || 1;
-        found.push({ at: [x[outside], z[outside]], y: y[outside], out: [dx / length, dz / length], half });
+        found.push({ street, at: [x[outside], z[outside]], y: y[outside], out: [dx / length, dz / length], half });
       }
       return found;
     });
@@ -690,6 +716,46 @@ export class Streets {
     }
     const [ax, az, bx, bz] = [street.x[from], street.z[from], street.x[to], street.z[to]];
     return lengthOver() < 0.4 ? null : { at: [(ax + bx) / 2, (az + bz) / 2], length: lengthOver(), turn: -Math.atan2(bz - az, bx - ax) };
+  }
+
+  armOf(street: Street, isEnd: boolean): Arm { return this.ends.get(street)![isEnd ? 1 : 0]; }
+
+  /** Lays down, once and for all who go by it, where cars wait, where people cross and where there are lights. */
+  private rule() {
+    const corners = new Map<Junction, Arm[]>();
+    for (const street of this.all) {
+      const long = (street.x.length - 1) * street.gap;
+      const ends = [false, true].map((isEnd): Arm => {
+        const junction = this.junctions[isEnd ? street.b : street.a];
+        const { arms, half } = junction;
+        const isOnGround = arms.length > 2 && !arms.some((arm) => arm.street.deck[arm.isEnd ? arm.street.deck.length - 1 : 0]);
+        const stop = this.stopAt(street, isEnd);
+        const back = Math.round((stop - 0.02) / street.gap);
+        const isZebra = isOnGround && street.kind > 0 && street.kind < 4 && arms.filter((arm) => arm.street.kind < 4).length > 2
+          && back + 1 < street.x.length && !street.deck[isEnd ? street.x.length - 1 - back : back] && long > stop * 1.4;
+        const arm: Arm = { junction, street, isEnd, line: Math.min(long * 0.45, Math.max(stop, half + 0.035) + 0.026), zebra: isZebra ? stop - 0.02 : null, signal: null, turn: 0, people: 0 };
+        if (isOnGround && street.kind < 4) corners.set(junction, [...(corners.get(junction) ?? []), arm]);
+        return arm;
+      });
+      this.ends.set(street, ends as [Arm, Arm]);
+    }
+    // Lights stand where larger roads meet, and never two close together.
+    const busy = [...corners].filter(([{ isRim }, arms]) => !isRim && arms.length > 2 && arms.filter(({ street }) => street.kind < 3).length > 1 && arms.every(({ street }) => (street.x.length - 1) * street.gap > 0.34));
+    const weigh = (arms: Arm[]) => arms.reduce((sum, { street }) => sum + street.half, 0);
+    for (const [junction, arms] of busy.sort((a, b) => weigh(b[1]) - weigh(a[1]))) {
+      if (this.signals.some(({ junction: other }) => Math.hypot(other.x - junction.x, other.z - junction.z) < 0.62)) continue;
+      const wayOf = ({ street: { x, z }, isEnd }: Arm) => {
+        const [from, to] = isEnd ? [x.length - 1, Math.max(0, x.length - 5)] : [0, Math.min(x.length - 1, 4)];
+        return Math.atan2(z[to] - z[from], x[to] - x[from]);
+      };
+      const main = wayOf(arms.reduce((best, arm) => (arm.street.kind < best.street.kind ? arm : best)));
+      const off = arms.map((arm) => Math.abs(Math.sin(wayOf(arm) - main)));
+      if (Math.max(...off) < 0.35) continue;
+      // Along the river of traffic they turn green one after the other.
+      const signal: Signal = { junction, arms, offset: (junction.x + junction.z) * 2.6 };
+      arms.forEach((arm, i) => Object.assign(arm, { signal, turn: off[i] > Math.max(0.35, Math.max(...off) * 0.7) ? 1 : 0 }));
+      this.signals.push(signal);
+    }
   }
 
   /** How far from a junction the lines of a street stop; not at all where only a small street joins. */
@@ -817,7 +883,7 @@ export const buildRoads = (land: Land, streets: Streets, isInTheWay: (x: number,
       }
     }
   }
-  for (const { at: [mx, mz], y, out: [ox, oz], half } of streets.mouths()) {
+  for (const { street, at: [mx, mz], y, out: [ox, oz], half } of streets.mouths()) {
     if (isInTheWay(mx, mz)) continue;
     const [wide, high] = [half + 0.035, 0.135];
     // Across, up, and into the hill.
@@ -834,9 +900,18 @@ export const buildRoads = (land: Land, streets: Streets, isInTheWay: (x: number,
       slabs.add([at(wide * s, -0.08, 0), at(wide * s, -0.08, 0.07), at(wide * s, high, 0.07), at(wide * s, high, 0)], back.map((value) => value * s), flat, CONCRETE);
     }
     // Behind it the road goes on under a mound of turf, which is all inside the hill where there is one.
+    // It ends before the next road that runs over it.
+    let long = 0.12;
+    const isFree = (into: number) => [-wide - 0.05, 0, wide + 0.05].every((s) => {
+      const [x, , z] = at(s, 0, into);
+      return streets.offRoad(x, z, street, 0.12) > 0.03;
+    });
+    while (long < 0.68 && isFree(long + 0.06)) long += 0.04;
+    const isShort = long < 0.24;
     const rows = Array.from({ length: 9 }, (_, n) => {
-      const into = 0.03 + n * 0.085;
-      const share = n / 8;
+      const into = 0.03 + (n / 8) * long;
+      // As high as the opening is deep, then down to the ground; or, without room for that, a wall at its back.
+      const share = isShort ? 0 : Math.max(0, into - 0.12) / (long - 0.09);
       const [x, , z] = at(0, 0, into);
       const ground = land.heightAt(x, z);
       const top = ground - 0.02 + Math.max(0, y + high - 0.008 - ground + 0.02) * (1 - share * share * (3 - 2 * share));
@@ -853,6 +928,11 @@ export const buildRoads = (land: Land, streets: Streets, isInTheWay: (x: number,
         const normal = side ? [oz * side * 0.6 - ox * 0.12, 0.78, -ox * side * 0.6 - oz * 0.12] : [-ox * 0.2, 0.97, -oz * 0.2];
         slabs.add([near[i], near[i + 1], far[i + 1], far[i]], normal, flat, TURF);
       }
+    }
+    if (isShort) {
+      const end = rows[8];
+      const down = ([x, , z]: number[]) => [x, land.heightAt(x, z) - 0.04, z];
+      for (const i of [0, 1, 2]) slabs.add([end[i], end[i + 1], down(end[i + 1]), down(end[i])], [-ox, 0, -oz], flat, CONCRETE);
     }
     // Its first row closes against the wall.
     slabs.add([rows[0][0], rows[0][1], rows[0][2], rows[0][3]], front, flat, CONCRETE);

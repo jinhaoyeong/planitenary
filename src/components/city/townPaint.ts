@@ -1,7 +1,7 @@
 import { bounced } from './bounce';
 import { STOREY } from './townLooks';
 import { MeshDepthMaterial, MeshStandardMaterial, RGBADepthPacking } from 'three';
-import { GRAIN, world } from './materials';
+import { DUSK, GRAIN, world } from './materials';
 import { NIGHT_TONE, cityNow, type Shader } from './surfaces';
 import { DETAIL } from './textures';
 import { TALLEST } from './town';
@@ -22,6 +22,8 @@ const FRONTS = `
 float softOf(vec2 g){return clamp((fwidth(g.x) + fwidth(g.y)) * 1.5 - .32, 0., 1.);}
 struct Front { vec3 tone; vec3 glow; vec2 slope; float shine; };
 float within(float at, float from, float to){return step(from, at) * step(at, to);}
+// Each pane at its own moment, in some houses earlier than in others; from afar all of them together.
+float litAt(float pane, float own, float b){return mix(lampAt(fract(pane * 7.13) * .65 + own * .35), uDusk, b);}
 // The colours of signs and awnings, eight of them.
 vec3 signTone(float pick){float k = floor(pick * 7.99);
   return k < 1. ? vec3(.62, .06, .05) : k < 2. ? vec3(.03, .16, .36) : k < 3. ? vec3(.8, .42, .05) : k < 4. ? vec3(.04, .3, .2) : k < 5. ? vec3(.82, .8, .74) : k < 6. ? vec3(.55, .05, .2) : k < 7. ? vec3(.03, .3, .36) : vec3(.86, .6, .1);}
@@ -46,7 +48,7 @@ Front homes(vec3 wall, vec3 trim, vec2 at, float own, float salt, vec4 habits){
   vec3 far = mix(wall, vec3(.2, .22, .25), .26);
   Front f; f.tone = mix(tone, far, b); f.shine = pane * (1. - isDoor) * (1. - b);
   f.slope = vec2(within(c.x, .23, .29) - within(c.x, .71, .77), within(c.y, .8, .87) - within(c.y, low - .07, low)) * -.5 * (1. - b);
-  f.glow = uWindow * mix(pane * (1. - isDoor) * step(.5, chance) * (.55 + .8 * chance), .15, b);
+  f.glow = uWindow * mix(pane * (1. - isDoor) * step(.5, chance) * (.55 + .8 * chance), .15, b) * litAt(chance, own, b);
   return f;
 }
 // Balconies in rows: a parapet, the dark behind it, washing on the line, a unit for the cooling.
@@ -66,7 +68,7 @@ Front flats(vec3 wall, vec3 trim, vec2 at, float own, float salt){
   Front f; f.tone = mix(tone, mix(wall * .86, vec3(.2, .22, .25), .3), b); f.shine = max(inside, window) * (1. - line) * (1. - b);
   f.slope = vec2(0., (within(c.y, .93, 1.) - within(c.y, .34, .4)) * (1. - isPlain) * .8) * (1. - b);
   // Warm light in one flat, cold in the next.
-  f.glow = mix(uWindow, vec3(.75, .84, .95), step(.7, hash21(cell + 21.)) * .7) * mix(max(inside, window) * step(.46, chance) * (.5 + .8 * chance), .22, b);
+  f.glow = mix(uWindow, vec3(.75, .84, .95), step(.7, hash21(cell + 21.)) * .7) * mix(max(inside, window) * step(.46, chance) * (.5 + .8 * chance), .22, b) * litAt(chance, own, b);
   return f;
 }
 // A shop front with its sign over it.
@@ -81,7 +83,7 @@ Front shops(vec3 wall, vec2 at, float own, float salt, vec4 habits){
   vec3 tone = mix(wall * .8, mix(vec3(.12, .13, .14), goods * .62, .62) * (.7 + .3 * bars), glass);
   tone = mix(tone, sign, board); tone = mix(tone, mix(vec3(.95), vec3(.1), step(.55, sign.r) * step(.55, sign.g)), ink * .9);
   Front f; f.tone = mix(tone, mix(wall * .7, sign, .4), b); f.shine = glass * .6 * (1. - b); f.slope = vec2(0., within(at.y, .031, .034) * -.8) * (1. - b);
-  f.glow = mix((uWindow * 1.2 * goods * 1.7) * glass + (sign * 1.6 + ink * .8) * board * habits.z, uWindow * .5 + sign * habits.z * .5, b) * 1.25;
+  f.glow = mix((uWindow * 1.2 * goods * 1.7) * glass + (sign * 1.6 + ink * .8) * board * habits.z, uWindow * .5 + sign * habits.z * .5, b) * 1.25 * litAt(mine, own * .3, b);
   return f;
 }
 Front offices(vec3 wall, vec2 at, float own, float salt, float isGlass){
@@ -90,13 +92,13 @@ Front offices(vec3 wall, vec2 at, float own, float salt, float isGlass){
   vec3 glass = mix(vec3(.08, .13, .18), vec3(.3, .4, .48), chance);
   Front f; f.tone = mix(wall, glass, mix(pane, .4, b) * mix(.82, .55, isGlass)); f.shine = mix(pane, .4, b) * mix(.8, 1.4, isGlass);
   f.slope = (vec2(chance, hash21(cell + 9.)) - .5) * .06 * isGlass * (1. - b) + vec2(within(c.x, .2, .26) - within(c.x, .76, .83), within(c.y, .8, .87) - within(c.y, .18, .26)) * -.4 * (1. - b) * (1. - isGlass);
-  f.glow = mix(uWindow, vec3(.8, .88, .95), .35) * mix(pane * step(.46, chance) * (.5 + .8 * chance), .26, b);
+  f.glow = mix(uWindow, vec3(.8, .88, .95), .35) * mix(pane * step(.46, chance) * (.5 + .8 * chance), .26, b) * litAt(chance, own, b);
   return f;
 }
 Front halls(vec3 wall, vec2 at, float own){
   float rib = sin(at.x / .0065 * 6.2832); float b = softOf(at / .0065); float bay = at.x / .13; float c = fract(bay); float isDoor = step(.45, hash21(vec2(floor(bay), own * 9.))) * within(c, .22, .78) * step(at.y, .034);
   float slats = .8 + .2 * step(.3, fract(at.y / .0034)); float light = within(c, .1, .9) * within(at.y, .044, .052);
-  Front f; f.tone = mix(wall * (1. + .1 * rib * (1. - b)), vec3(.4, .46, .5) * slats, isDoor); f.tone = mix(f.tone, vec3(.16, .22, .27), light); f.shine = light; f.slope = vec2(-cos(at.x / .0065 * 6.2832) * .4 * (1. - b), 0.); f.glow = uWindow * light * .7; return f;
+  Front f; f.tone = mix(wall * (1. + .1 * rib * (1. - b)), vec3(.4, .46, .5) * slats, isDoor); f.tone = mix(f.tone, vec3(.16, .22, .27), light); f.shine = light; f.slope = vec2(-cos(at.x / .0065 * 6.2832) * .4 * (1. - b), 0.); f.glow = uWindow * light * .7 * lampAt(own); return f;
 }
 `;
 
@@ -109,12 +111,12 @@ export const townMaterial = (comesUp: boolean) => {
   material.onBeforeCompile = (shader) => {
     if (comesUp) comeUp(shader);
     else shader.vertexShader = `attribute vec4 kind;\n${shader.vertexShader}`;
-    Object.assign(shader.uniforms, { uNight: world.night, uWindow: world.window, uWalls: cityNow.walls, uRoofs: cityNow.roofs, uHabits: cityNow.habits, uDetail: world.detail });
+    Object.assign(shader.uniforms, { uNight: world.night, uDusk: world.dusk, uWindow: world.window, uWalls: cityNow.walls, uRoofs: cityNow.roofs, uHabits: cityNow.habits, uDetail: world.detail });
     shader.vertexShader = `varying vec3 vPlace;varying vec3 vFacing;varying vec4 vKind;\n${shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
       vPlace = position;
       vFacing = normal;
       vKind = kind;`)}`;
-    shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;uniform vec3 uWalls[8];uniform vec3 uRoofs[6];uniform vec4 uHabits;varying vec3 vPlace;varying vec3 vFacing;varying vec4 vKind;\n${GRAIN}\n${DETAIL}\n${FRONTS}\n${shader.fragmentShader
+    shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;uniform vec3 uWalls[8];uniform vec3 uRoofs[6];uniform vec4 uHabits;varying vec3 vPlace;varying vec3 vFacing;varying vec4 vKind;\n${GRAIN}\n${DUSK}\n${DETAIL}\n${FRONTS}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       float own = vKind.y; float tall = vKind.x * ${TALLEST.toFixed(1)}; float use = floor(vKind.z * 255. + .5);
       vec3 facing = normalize(vFacing);
@@ -192,7 +194,7 @@ export const townMaterial = (comesUp: boolean) => {
       normal = lean(normal, -vViewPosition, across, slope);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       // From far away the panes run together; without this whole walls would shine.
-      totalEmissiveRadiance += glow * uNight * mix(1.15, .56, smoothstep(7., 24., length(vViewPosition)));`)
+      totalEmissiveRadiance += glow * mix(1.15, .56, smoothstep(7., 24., length(vViewPosition)));`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       reflectedLight.indirectSpecular *= mirror;`)}`;
   };

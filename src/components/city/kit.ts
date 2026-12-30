@@ -9,7 +9,7 @@ import { BufferAttribute, BufferGeometry, Euler, IcosahedronGeometry, Matrix3, M
 /** What a face is made of. The numbers are what the shader goes by. */
 export const STUFF = {
   plain: 0, windows: 1, tile: 2, glass: 3, stone: 4, wood: 5, metal: 6, leaves: 7,
-  lamp: 8, water: 9, brick: 10, lattice: 11, skin: 12, ground: 13, screen: 14, thatch: 15, rock: 16, room: 17,
+  lamp: 8, water: 9, brick: 10, lattice: 11, skin: 12, ground: 13, screen: 14, thatch: 15, rock: 16, room: 17, cloth: 18, turf: 19,
 } as const;
 export type Stuff = keyof typeof STUFF;
 
@@ -88,6 +88,11 @@ export class Kit {
   private matrix = new Matrix4();
   private turned = new Matrix3();
   private readonly spot = new Vector3();
+
+  /** How large one step is here, inside what is drawn smaller or larger. */
+  get size() {
+    return Math.cbrt(Math.abs(this.matrix.determinant()));
+  }
 
   /** What everything after this is made of. */
   use(stuff: Stuff, tone?: string) {

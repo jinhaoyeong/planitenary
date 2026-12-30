@@ -1,5 +1,6 @@
-import { Color, MeshStandardMaterial, Vector3, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial, Vector3, type Texture } from 'three';
 import { bounced } from './bounce';
+import { WIND } from './wind';
 
 /**
  * What the model is made of. Nothing is loaded: noise, relief, shine and
@@ -10,6 +11,8 @@ import { bounced } from './bounce';
 /** What all materials share: the hour, the sun and the light in the windows. */
 export const world = {
   night: { value: 0 },
+  /** How far the lights have come on, which takes longer than the dark: see DUSK. */
+  dusk: { value: 0 },
   time: { value: 0 },
   /** On the budget and checklist boards windows keep their light from further off. */
   board: { value: 0 },
@@ -42,26 +45,76 @@ vec3 lean(vec3 n,vec3 p,vec2 uv,vec2 slope){
   return normalize(n-(t*slope.x+s*slope.y)*k);}
 `;
 
+/**
+ * Nobody lights a whole city with one switch. `lampAt` is how bright the light
+ * is whose turn comes at `turn`, from 0 to 1; `streetAt` is the turn of street
+ * lamps, which come on street by street. Goes after GRAIN.
+ */
+export const DUSK = `
+uniform float uDusk;
+float lampAt(float turn){return smoothstep(turn*.86,turn*.86+.14,uDusk);}
+float streetAt(vec2 at){return clamp((noise3(vec3(at*.8,4.))-.22)*1.75,0.,1.);}
+`;
+
+/**
+ * Leaves lean with the gusts and flags fly with the wind. `stands` puts a
+ * point into the city. A flag knows in `uv` how far a point is from its pole
+ * and how long it is, less than nothing for its back.
+ */
+const SWAY = `
+      #ifdef USE_INSTANCING
+        mat4 stands = modelMatrix * instanceMatrix;
+      #else
+        mat4 stands = modelMatrix;
+      #endif
+      vSpot = (stands * vec4(position, 1.)).xz;
+      if (paint.a > 17.5 && paint.a < 18.5) {
+        vec3 pole = position - vec3(normal.z, 0., -normal.x) * sign(uv.y) * uv.x;
+        vec3 off = normalize(vec3(WIND.x, 0., WIND.y) * mat3(stands)); vec3 beside = vec3(-off.z, 0., off.x);
+        float gust = gustAt(vSpot); float size = abs(uv.y); float share = uv.x / size;
+        float turned = .22 * sin(uTime * .8 + dot(vSpot, vec2(2.1, 3.3)));
+        off = off * cos(turned) + beside * sin(turned); beside = vec3(-off.z, 0., off.x);
+        float ripple = share * 5.5 - uTime * 7.;
+        transformed = pole + off * uv.x * (.82 + .18 * gust) + beside * sin(ripple) * size * .11 * share;
+        transformed.y -= uv.x * (1. - gust) * .5;
+        vNormal = normalize((viewMatrix * vec4(mat3(stands) * (beside - off * cos(ripple) * .55 * share), 0.)).xyz) * sign(uv.y);
+      } else if (paint.a > 6.5 && paint.a < 7.5) {
+        float big = dot(stands[1].xyz, stands[1].xyz);
+        #ifdef USE_INSTANCING
+          float high = min(max(position.y, 0.) * sqrt(big), .2);
+        #else
+          float high = min(max(position.y, 0.) * sqrt(big), .04);
+        #endif
+        float gust = gustAt(vSpot);
+        vec2 push = WIND * (.01 + .1 * gust + .025 * sin(uTime * 2.6 + dot(vSpot, vec2(3.1, 4.7))));
+        push += vec2(sin(uTime * 6.3 + dot(position, vec3(31., 17., 23.))), cos(uTime * 5.1 + dot(position, vec3(19., 29., 13.)))) * .022 * (.3 + gust);
+        transformed += (vec3(push.x, 0., push.y) * high * mat3(stands)) / big;
+      }`;
+
 /** Landmarks: every face knows what it is made of and its colour. `on` is 1 for what is in the plan, 0 for what is not, and -1 for scenery. Above `top` it is folded flat. */
 export const paintedMaterial = (on: { value: number }, top: { value: number } = { value: 999 }) => {
   const material = new MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uOn: on, uNight: world.night, uBoard: world.board, uTime: world.time, uWindow: world.window, uSun: world.sun, uPink: world.pink, uTop: top });
-    shader.vertexShader = `attribute vec4 paint;uniform float uTop;varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    Object.assign(shader.uniforms, { uOn: on, uNight: world.night, uDusk: world.dusk, uBoard: world.board, uTime: world.time, uWindow: world.window, uSun: world.sun, uPink: world.pink, uTop: top });
+    shader.vertexShader = `attribute vec4 paint;uniform float uTop;uniform float uTime;varying vec2 vSpot;varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${WIND}\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vTone = pow(paint.rgb / 255., vec3(2.2));
       vStuff = paint.a;
       vOwn = position;
-      vFlat = uv;
+      vFlat = uv;${SWAY}
       transformed.y = min(transformed.y, uTop);`)}`;
     shader.fragmentShader = `uniform float uOn;uniform float uNight;uniform float uBoard;uniform float uTime;uniform vec3 uWindow;uniform vec3 uSun;uniform vec3 uPink;
-      varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${GRAIN}\n${shader.fragmentShader
+      varying vec2 vSpot;varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${GRAIN}\n${DUSK}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       float stuff = floor(vStuff + .5);
+      // Overgrown ground looks like leaves, but no wind moves it.
+      if (stuff > 18.5) stuff = 7.;
       vec3 tone = vTone;
       float rough = .82; float shine = 0.; vec2 slope = vec2(0.); vec3 glow = vec3(0.); float through = 0.; float mirror = 1.;
+      // When its light comes on: windows one by one, lamps street by street.
+      float turn = streetAt(vSpot);
       float mottle = grain(vOwn * 9.);
       tone *= .9 + .2 * mottle;
-      if (stuff < .5) {
+      if (stuff < .5 || stuff > 17.5) { // paint, and cloth
         rough = .86;
       } else if (stuff < 1.5) { // a wall with windows set into it
         vec2 g = vec2(vFlat.x / .125, vFlat.y / .165); vec2 c = fract(g); float b = fadeOf(g);
@@ -73,7 +126,7 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
         tone = mix(mix(tone, tone * 1.12, sill * (1. - b)), inside, mix(pane, .3, b) * .9);
         rough = mix(.85, .16, pane * (1. - b)); mirror = 1. + pane * (1. - b) * 1.4;
         slope = vec2((step(.2, c.x) * step(c.x, .24) - step(.78, c.x) * step(c.x, .82)), (step(.8, c.y) * step(c.y, .85) - step(.17, c.y) * step(c.y, .2))) * -.5 * (1. - b);
-        glow = uWindow * mix(pane * step(.42, chance) * (.6 + .6 * chance), .16, b);
+        glow = uWindow * mix(pane * step(.42, chance) * (.6 + .6 * chance), .16, b); turn = mix(hash21(floor(g) + 31.), .5, b);
       } else if (stuff < 2.5) { // roof tiles: ribs down the slope, courses across it
         vec2 g = vec2(vFlat.x / .062, vFlat.y / .1); vec2 c = fract(g); float b = fadeOf(g);
         float rib = sin(c.x * 6.2832);
@@ -88,7 +141,7 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
         slope = (vec2(hash21(floor(g) + 3.), hash21(floor(g) + 9.)) - .5) * .07 * (1. - b);
         tone = mix(tone * (.8 + .4 * mix(chance, .5, b)), vec3(.62, .66, .7), mix(bar, .14, b) * .55);
         rough = mix(.07, .4, bar * (1. - b)); shine = .35; mirror = 1.9;
-        glow = uWindow * mix((1. - bar) * step(.5, chance) * (.3 + .7 * hash21(floor(g) + 5.)), .3, b) * .8;
+        glow = uWindow * mix((1. - bar) * step(.5, chance) * (.3 + .7 * hash21(floor(g) + 5.)), .3, b) * .8; turn = mix(hash21(floor(g) + 31.), .5, b);
       } else if (stuff < 4.5) { // cut stone
         vec2 g = vec2(vFlat.x / .2, vFlat.y / .1); g.x += step(.5, fract(g.y * .5)) * .5; vec2 c = fract(g); float b = fadeOf(g);
         float joint = max(step(.95, c.x), step(.9, c.y));
@@ -167,9 +220,9 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       normal = lean(normal, -vViewPosition, vFlat, slope);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       bool isLamp = stuff > 7.5 && stuff < 8.5; bool isScreen = stuff > 13.5 && stuff < 14.5;
-      totalEmissiveRadiance += glow * (isLamp ? mix(.1, 1.7, uNight) : isScreen ? mix(.16, 1.05, uNight) : uNight * mix(1.25, .6, smoothstep(9., 26., length(vViewPosition)) * (1. - uBoard)));
+      totalEmissiveRadiance += glow * (isLamp ? mix(.1, 1.7, lampAt(turn)) : isScreen ? mix(.16, 1.05, lampAt(turn)) : lampAt(turn) * mix(1.25, .6, smoothstep(9., 26., length(vViewPosition)) * (1. - uBoard)));
       // At night landmarks are lit from below.
-      totalEmissiveRadiance += tone * vec3(1., .72, .46) * uNight * (.1 + .4 * exp(-max(vOwn.y, 0.) * .62)) * smoothstep(.02, .16, vOwn.y) * (uOn < 0. ? .1 : .5 + .5 * uOn);`)
+      totalEmissiveRadiance += tone * vec3(1., .72, .46) * lampAt(.35) * (.1 + .4 * exp(-max(vOwn.y, 0.) * .62)) * smoothstep(.02, .16, vOwn.y) * (uOn < 0. ? .1 : .5 + .5 * uOn);`)
       .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
       reflectedLight.indirectSpecular *= mirror;
       // Light through leaves, paper and marble: from behind, and round the edge of the shade.
@@ -208,5 +261,47 @@ export const walkingMaterial = () => {
         transformed.y += abs(cos(stride)) * .014;
       #endif`)}`;
   };
+  material.customProgramCacheKey = () => 'walking';
   return material;
+};
+
+/**
+ * The same paint with lamps that go on and off: brake lamps, blinkers and
+ * traffic lights. `lampsOf` tells a shape's lamps apart by their colour and
+ * side; `lit` says for each copy which of the three are on.
+ */
+export const signallingMaterial = () => {
+  const material = paintedMaterial({ value: -1 });
+  const paint = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    paint.call(material, shader, renderer);
+    shader.vertexShader = `attribute float bulb;attribute vec3 lit;varying float vLit;\n${shader.vertexShader.replace('vOwn = position;', 'vOwn = position; vLit = bulb < .5 ? -1. : bulb < 1.5 ? max(lit.x, .32) : bulb < 2.5 ? lit.y : bulb < 3.5 ? lit.z : lit.x;')}`;
+    shader.fragmentShader = `varying float vLit;\n${shader.fragmentShader
+      .replace('diffuseColor.rgb = diffuse * tone;', 'if (vLit > -.5) tone *= mix(.13, 1., vLit);\n      diffuseColor.rgb = diffuse * tone;')
+      .replace('(isLamp ? mix(.1, 1.7, lampAt(turn))', '(isLamp ? (vLit < -.5 ? mix(.1, 1.7, lampAt(turn)) : vLit * mix(1.2, 2.2, uNight))')}`;
+  };
+  material.customProgramCacheKey = () => 'signalling';
+  return material;
+};
+/** Shares everything with the shape but knows its lamps: red, then the amber ones to its left and right; or red, amber and green. */
+export const lampsOf = (shape: BufferGeometry): BufferGeometry => {
+  const own = new BufferGeometry();
+  for (const [name, attribute] of Object.entries(shape.attributes)) own.setAttribute(name, attribute);
+  own.setIndex(shape.index);
+  const { paint, position } = shape.attributes;
+  const bulb = new Float32Array(position.count);
+  let hasGreen = false;
+  for (let i = 0; i < bulb.length; i += 1) {
+    if (Math.round(paint.getW(i)) !== 8) continue;
+    const [r, g, b] = [paint.getX(i), paint.getY(i), paint.getZ(i)];
+    if (g > r * 1.3) {
+      bulb[i] = 3;
+      hasGreen = true;
+    } else if (r > g * 2.8) bulb[i] = 1;
+    else if (b < r * 0.4) bulb[i] = position.getZ(i) > 0 ? 3 : 2;
+  }
+  // A traffic light has one amber lamp in the middle; and its red one goes out, which those of a car never do.
+  if (hasGreen) for (let i = 0; i < bulb.length; i += 1) bulb[i] = bulb[i] === 1 ? 4 : bulb[i] === 3 && paint.getY(i) <= paint.getX(i) * 1.3 ? 2 : bulb[i];
+  own.setAttribute('bulb', new BufferAttribute(bulb, 1));
+  return own;
 };

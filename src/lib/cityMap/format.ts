@@ -68,6 +68,10 @@ export interface MapSight {
 /** An airport's ground: what planes land on, roll along and stand on. */
 export interface Airfield { runways: Line[]; taxiways: Line[]; aprons: Line[][] }
 
+/** Where people get on and off: stations, the ways down to the metro, and bus stops. */
+export const STOPS = ['station', 'entrance', 'bus'] as const;
+export interface MapStop { kind: (typeof STOPS)[number]; x: number; y: number }
+
 export interface CityMap extends MapFrame {
   /** Metres above the sea, row by row from the north-west. */
   ground: number[];
@@ -82,6 +86,7 @@ export interface CityMap extends MapFrame {
   /** Places to see, best first. */
   sights: MapSight[];
   airfield: Airfield;
+  stops: MapStop[];
 }
 
 /* ---------- Where things are ---------- */
@@ -261,9 +266,14 @@ export const packCityMap = (map: CityMap): Uint8Array => {
     out.count(SIGHTS.indexOf(kind) * 2 + Number(Boolean(isListed))).text(name).count(Math.max(0, x)).count(Math.max(0, y)).text(about).text(title).count(fame));
   // Came later: left off when there is none, and skipped by older versions of the app.
   const { runways, taxiways, aprons } = map.airfield;
-  if (runways.length || taxiways.length || aprons.length) {
+  if (runways.length || taxiways.length || aprons.length || map.stops.length) {
     out.lines(runways).lines(taxiways).count(aprons.length);
     aprons.forEach((rings) => out.lines(rings));
+  }
+  // These came later still.
+  if (map.stops.length) {
+    out.count(map.stops.length);
+    map.stops.forEach(({ kind, x, y }) => out.count(STOPS.indexOf(kind)).count(x).count(y));
   }
   return out.done();
 };
@@ -291,5 +301,6 @@ export const unpackCityMap = (bytes: Uint8Array): CityMap => {
     return { kind: SIGHTS[code >> 1], name, x, y, ...(about ? { about } : {}), ...(title ? { title } : {}), ...(fame ? { fame } : {}), ...(code & 1 ? { isListed: true } : {}) };
   });
   const airfield: Airfield = from.hasMore() ? { runways: from.list(from.line), taxiways: from.list(from.line), aprons: shapes() } : { runways: [], taxiways: [], aprons: [] };
-  return { lat, lng, half, ground, water, green, roads, rails, cables, boats, buildings, sights, airfield };
+  const stops = from.hasMore() ? from.list((): MapStop => { const [kind, x, y] = [from.count(), from.count(), from.count()]; return { kind: STOPS[kind], x, y }; }) : [];
+  return { lat, lng, half, ground, water, green, roads, rails, cables, boats, buildings, sights, airfield, stops };
 };

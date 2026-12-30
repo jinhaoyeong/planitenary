@@ -50,7 +50,7 @@ export const bounced = <M extends MeshStandardMaterial>(material: M): M => {
         reflectedLight.indirectDiffuse += diffuseColor.rgb * bounceFrom.rgb * (bounceSide * .5 + bounceOver * .24) * bounceHow;
       }
       if (uClouds.y > 0.) {
-        vec2 cloudAt = vBounceAt.xz * .085 + vec2(uClouds.x, uClouds.x * .4);
+        vec2 cloudAt = vBounceAt.xz * .085 - vec2(uClouds.x, uClouds.x * .44);
         float cloud = noise3(vec3(cloudAt, uClouds.x * .6)) * .68 + noise3(vec3(cloudAt * 2.7, 7.)) * .32;
         float shaded = 1. - smoothstep(.5, .68, cloud) * uClouds.y;
         reflectedLight.directDiffuse *= shaded; reflectedLight.directSpecular *= shaded;

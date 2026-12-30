@@ -23,6 +23,7 @@ import {
   Scene,
   ShaderMaterial,
   ShadowMaterial,
+  Vector2,
   SphereGeometry,
   Vector3,
   Vector4,
@@ -31,7 +32,7 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { buildingAt, metresBetween, type CityMap } from '../../lib/cityMap/format';
+import { buildingAt, metresBetween, type CityMap, type MapStop } from '../../lib/cityMap/format';
 import { NowhereError, loadCityMap, loadGround, mapIdOf } from '../../lib/cityMap/loadMap';
 import { groundFile, handMadeCity, placesIn, placesOnMap, withFacts, type CityPlace } from '../../lib/cityPlaces';
 import type { ModelCity, ModelScene, ModelStop } from '../../lib/cityScenes';
@@ -60,6 +61,9 @@ import { greenOf, makeDressing, type Dressed } from './dressing';
 import { Streets, buildRoads } from './streets';
 import { makeTextures } from './textures';
 import { startTraffic, type Traffic } from './traffic';
+import { railwaysOf, stationShape, stationSpots, type Railway } from './trains';
+import { placeAlong } from './lanes';
+import { makeWakes } from './wakes';
 
 /** One building that can be picked out in pink. */
 interface Mark {
@@ -114,7 +118,7 @@ interface BuiltCity {
   /** Where in it people live, for its ground. */
   cover: Texture;
   /** What lies on the land and is laid anew when that is levelled for something. */
-  laid: Record<'ground' | 'banks' | 'decks' | 'tracks' | 'ropes', Mesh<BufferGeometry, Material>>;
+  laid: Record<'ground' | 'banks' | 'decks' | 'tracks' | 'stations' | 'ropes', Mesh<BufferGeometry, Material>>;
   /** What the land was last levelled for. */
   laidFor: string;
   trees: { x: number; y: number; z: number; size: number; gone: boolean; wood: InstancedMesh; slot: number }[];
@@ -681,6 +685,7 @@ const createEngine = (): CityEngine => {
     group.visible = false;
     const canvas = squareCanvas(Math.min(2048, renderer.capabilities.maxTextureSize));
     const streets = new Streets(land);
+    streets.isLeft = keepsLeft(country, [land.map.lat, land.map.lng]);
     paintGround(land, streets, canvas);
     const picture = pictureOf(canvas);
     const part = (material: Material) => {
@@ -688,8 +693,8 @@ const createEngine = (): CityEngine => {
       mesh.receiveShadow = true;
       return mesh;
     };
-    const laid = { ground: part(soil), banks: part(earth), decks: part(deck), tracks: part(deck), ropes: part(scenery) };
-    for (const mesh of [laid.decks, laid.tracks, laid.ropes]) mesh.castShadow = true;
+    const laid = { ground: part(soil), banks: part(earth), decks: part(deck), tracks: part(deck), stations: part(scenery), ropes: part(scenery) };
+    for (const mesh of [laid.decks, laid.tracks, laid.stations, laid.ropes]) mesh.castShadow = true;
     const lake = new Mesh(landShape(land, true), water);
     lake.receiveShadow = true;
     lake.layers.set(NOT_MIRRORED);
@@ -928,6 +933,9 @@ const createEngine = (): CityEngine => {
       return Math.max(y, y + (platform.height - y) * t * t * (3 - 2 * t));
     }));
     relay(laid.tracks, deckShape(land, streets, rails.map((way) => ({ points: way, width: 0.07 })), 0.03));
+    // The monorail's own stop is inside that block; every other line stops where the map has a station.
+    const railways = railwaysOf(land, rails, [...stopsAt(land, 'station'), ...(liziba ? [liziba.site.at] : [])]);
+    relay(laid.stations, stationShape(land, railways.map((railway) => ({ ...railway, stops: railway.stops.filter((stop) => !liziba || awayAlong(railway, stop, liziba.site.at) > 1) }))));
     const ropes = land.map.cables.map((line) => layRope(built, land.onBoard(line)));
     const kit = new Kit().use('metal', '#6a7076');
     for (const { way, halls, towers } of ropes) {
@@ -946,29 +954,44 @@ const createEngine = (): CityEngine => {
     town.settle();
     for (const tree of built.trees) tree.y = land.heightAt(tree.x, tree.z);
     built.traffic?.stop();
+    const isCovered = isNear(here, 0.05);
     built.traffic = startTraffic({
       group,
       land,
       streets,
-      isLeft: keepsLeft(built.country, [land.map.lat, land.map.lng]),
+      isLeft: streets.isLeft,
       around: built.view,
-      rails,
+      railways,
       boats: layBoats(land, isNear(here, 0.14)),
       cables: ropes.map(({ way }) => way),
+      stops: stopsAt(land, 'bus'),
+      entrances: stopsAt(land, 'entrance'),
+      isTaken: isCovered,
+      isLight: isCoarse,
       material: scenery,
       seed: hashOf(built.id),
       height: Math.max(6.5, ...here.map(({ mesh, height }) => mesh.position.y + height + 1)),
     });
+    built.traffic.small.forEach((mesh) => mesh.layers.set(NOT_MIRRORED));
+    // For those who want less movement everything stands where it is, instead of not being there.
+    built.traffic.move(0);
+    const { spots } = built.traffic;
     // Nothing else stands on their spots, nor in a cabin's way.
     const isTaken = isInTheWayOf(here);
     const under = ropes.map(({ way }) => sitesAlong(way.filter((_, i) => i % 3 === 0 || i === way.length - 1).map(([x, , z]) => [x, z]), 0.3).map((site, i) => ({ site, y: way[Math.min(way.length - 1, i * 3)][1] })));
-    town.clear((house) => isTaken(house) || under.some((pieces) => pieces.some(({ site, y }) => house.top > y - 0.4 && Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0))));
-    const isCovered = isNear(here, 0.05);
+    const platforms = stationSpots(railways);
+    town.clear((house) => isTaken(house) || platforms.some(([x, z]) => Math.hypot(x - house.x, z - house.z) < house.reach + 0.15) || spots.some(([x, z]) => Math.hypot(x - house.x, z - house.z) < house.reach + 0.075) || under.some((pieces) => pieces.some(({ site, y }) => house.top > y - 0.4 && Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0))));
     built.dressed = { land, streets, green: built.dressed?.green ?? greenOf(land), town: built.town, look: TOWNS[built.region], isTaken: isCovered };
     if (built === onShow) sharpen();
-    for (const tree of built.trees) tree.gone = isCovered(tree.x, tree.z);
+    for (const tree of built.trees) tree.gone = isCovered(tree.x, tree.z) || spots.some(([x, z]) => Math.hypot(x - tree.x, z - tree.z) < 0.1);
   };
 
+  /** Where the map has stations, or stops, on the board. */
+  const stopsAt = (land: Land, wanted: MapStop['kind']): Spot[] => land.map.stops.flatMap(({ kind, x, y }) => (kind === wanted ? land.onBoard([x, y]) : []));
+  const awayAlong = ({ lane }: Railway, at: number, [x, z]: Spot) => {
+    const [px, , pz] = placeAlong(lane, at, [0, 0, 0]);
+    return Math.hypot(px - x, pz - z);
+  };
   /** The usual height of the water in view, for what it reflects. */
   const waterNear = (land: Land, { x, z, reach }: View): number | null => {
     const heights: number[] = [];
@@ -1492,9 +1515,13 @@ const createEngine = (): CityEngine => {
   const sharpen = () => {
     const { patch, close } = cityNow.ground;
     const { side } = onShow?.land ?? { side: 0 };
-    const half = Math.max(5, goal.away * HALF_VIEW * Math.max(1.1, camera.aspect || 1) * 1.25);
+    const own = goal.away * HALF_VIEW * Math.max(1.1, camera.aspect || 1) * 1.25;
+    const around = Math.max(5, own);
+    const half = Math.max(3.7, own);
     // Tufts and lamps are too small to see from far above.
-    dressing.lay(onShow && half < 17 ? onShow.dressed : null, goal.x, goal.z, half * 1.15);
+    dressing.lay(onShow && around < 17 ? onShow.dressed : null, goal.x, goal.z, around * 1.15);
+    onShow?.traffic?.lay(goal.x, goal.z, around < 17 ? around * 1.15 : 0, calm.matches);
+    if (calm.matches) onShow?.traffic?.move(0);
     if (!onShow || half > side * 0.72) {
       patch.value.w = 0;
       closeUp.of = null;
@@ -1903,6 +1930,8 @@ const createEngine = (): CityEngine => {
 
   const mirror = new WebGLRenderTarget(4, 4, { type: HalfFloatType });
   cityNow.mirror.value = mirror.texture;
+  const wakes = makeWakes(renderer);
+  cityNow.wake.value = wakes.texture;
   const under = new PerspectiveCamera();
   const surface = new Plane();
   const [edge, corner, ahead] = [new Vector4(), new Vector4(), new Vector3()];
@@ -1968,6 +1997,9 @@ const createEngine = (): CityEngine => {
     renderer.setSize(width, height, false);
     finish.resize(width, height, ratioNow());
     mirror.setSize(Math.round((width * ratioNow()) / 2), Math.round((height * ratioNow()) / 2));
+    const { x, y } = renderer.getDrawingBufferSize(new Vector2());
+    wakes.resize(x, y);
+    cityNow.wakeDot.value.set(1 / x, 1 / y, 0);
     camera.aspect = width / height;
     // Setting the offset also works out the picture anew.
     camera.setViewOffset(width, height, 0, coveredNow / 2, width, height);
@@ -2009,6 +2041,13 @@ const createEngine = (): CityEngine => {
       moving = true;
       rebound.isDue = true;
     } else night.value = dark;
+    // The lights come on once it is getting dark, one after another; in the morning they are off sooner.
+    const { dusk } = world;
+    if (dusk.value !== dark && (!isNight || night.value > 0.45)) {
+      dusk.value = calm.matches ? dark : isNight ? Math.min(1, dusk.value + elapsed / 3.6) : Math.max(0, dusk.value - elapsed / 1.1);
+      moving = true;
+      rebound.isDue = true;
+    }
     const fade = 1 - Math.exp(-elapsed * 7);
     for (const mark of paint()) {
       const to = tints.get(mark) ?? (picked.has(mark) ? 1 : 0);
@@ -2095,6 +2134,7 @@ const createEngine = (): CityEngine => {
     birds.uniforms.uShown.value = 1 - night.value;
     walker.scale.setScalar(dotSize(now.away));
     reflect();
+    cityNow.wakeDot.value.z = onShow?.traffic && !calm.matches && wakes.draw(onShow.traffic.wakes, camera) ? 1 : 0;
     finish.draw(scene, camera, { quality: STEPS[step][0], night: night.value, away: now.away, reach: Math.max(0.22, Math.min(0.9, now.away * 0.011)), haze });
     placeLabels();
     rebound.since += 1;
@@ -2389,7 +2429,7 @@ const createEngine = (): CityEngine => {
       wake();
     },
     setNight(next) {
-      if (!host || isFirstView) night.value = next ? 1 : 0;
+      if (!host || isFirstView) night.value = world.dusk.value = next ? 1 : 0;
       isNight = next;
       wake();
     },
