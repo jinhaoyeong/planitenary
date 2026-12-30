@@ -46,7 +46,7 @@ Front homes(vec3 wall, vec3 trim, vec2 at, vec2 size, float own, float salt, vec
   float mid = cell.x * .5; float hw = min(.25 + .13 * fract(own * 8.3), cell.x * .34);
   vec4 r = vec4(mid - hw, .3 * cell.y, mid + hw, .8 * cell.y);
   // From afar the panes have run together, and there is nothing more to work out.
-  if (b > .995) return Front(mix(wall, vec3(.3, .33, .37), .16), uWindow * .3 * uDusk, vec2(0.), 0.);
+  if (b > .995) return Front(mix(wall, vec3(.3, .33, .37), .16), uWindow * glimmer(at, own * 40. + salt) * uDusk, vec2(0.), 0.);
   // Timber fronts below, plaster above.
   float timber = habits.y * isGround * step(.45, fract(own * 3.3)); vec3 under = wall;
   if (timber > 0.) { f.tone = vec3(.2, .115, .07) * (1.12 - .4 * lines(p.x, .13, .03, DOT.x)); under = f.tone; r.xz = vec2(mid - cell.x * .4, mid + cell.x * .4); r.y = .22 * cell.y; }
@@ -66,7 +66,7 @@ Front homes(vec3 wall, vec3 trim, vec2 at, vec2 size, float own, float salt, vec
   }
   // A string course between the storeys of the better houses.
   f.tone = mix(f.tone, mix(wall, vec3(.82, .78, .72), .5), step(.72, fract(own * 12.1)) * step(.5, id.y) * box(p, vec4(-1., -.02, cell.x + 1., .055)) * (1. - timber));
-  f.tone = mix(f.tone, mix(wall, vec3(.3, .33, .37), .16), b); f.glow = mix(f.glow, uWindow * .3 * litAt(chance, own, b), b); f.shine *= 1. - b;
+  f.tone = mix(f.tone, mix(wall, vec3(.3, .33, .37), .16), b); if (b > 0.) f.glow = mix(f.glow, uWindow * glimmer(at, own * 40. + salt) * litAt(chance, own, b), b); f.shine *= 1. - b;
   return f;
 }
 // Flats, of three kinds: deep balconies with a parapet, rows of windows with a ledge for the cooling, or tall windows with a rail in front.
@@ -76,7 +76,7 @@ Front flats(vec3 wall, vec3 trim, vec2 at, vec2 size, float own, float salt){
   vec2 cell = vec2(size.x / n, size.y / floors); vec2 id = min(floor(at / cell), vec2(n, floors) - 1.); vec2 p = at - id * cell; float b = farOf(cell);
   float chance = hash21(id + own * 57. + salt); float isGround = step(id.y, .5) * LOW; float isDoor = isGround * step(1.5, n) * step(abs(id.x - floor(n * fract(own * 7.7))), .5);
   float kind = fract(own * 11.3); float mid = cell.x * .5;
-  if (b > .995) return Front(mix(wall * .97, vec3(.3, .33, .37), .2), mix(uWindow, vec3(.75, .84, .95), .2) * .33 * uDusk, vec2(0.), 0.);
+  if (b > .995) return Front(mix(wall * .97, vec3(.3, .33, .37), .2), mix(uWindow, vec3(.75, .84, .95), .2) * glimmer(at, own * 40. + salt) * uDusk, vec2(0.), 0.);
   // Two windows side by side are often one home.
   float home = hash21(vec2(floor(id.x * .5), id.y) + own * 23. + salt); float lit = step(.55, home) * step(.18, chance) * (.4 + .8 * fract(home * 19.)) * litAt(chance, own, b); vec3 lamp = lampTone(fract(home * 37.));
   vec3 frame = mix(vec3(.8, .8, .78), vec3(.22, .24, .26), step(.5, fract(own * 6.7))); vec3 light = mix(wall, vec3(.84, .82, .78), .5);
@@ -116,7 +116,7 @@ Front flats(vec3 wall, vec3 trim, vec2 at, vec2 size, float own, float salt){
     float third = (r.z - r.x) / 3.; f.tone = mix(f.tone, trim * .72, box(p, vec4(r.x + third, r.y, r.x + third * 2., r.w)) * step(.5, fract(own * 21.)));
     f.tone = mix(f.tone, vec3(.22, .23, .25), max(box(p, vec4(r.x, .36, r.z, .4)), box(p, vec4(r.x, .0, r.z, .38)) * lines(p.x, .085, .02, DOT.x)));
   }
-  f.tone = mix(f.tone, mix(wall * .97, vec3(.3, .33, .37), .2), b); f.glow = mix(f.glow, mix(uWindow, vec3(.75, .84, .95), .2) * .33 * litAt(chance, own, b), b); f.shine *= 1. - b;
+  f.tone = mix(f.tone, mix(wall * .97, vec3(.3, .33, .37), .2), b); if (b > 0.) f.glow = mix(f.glow, mix(uWindow, vec3(.75, .84, .95), .2) * glimmer(at, own * 40. + salt) * litAt(chance, own, b), b); f.shine *= 1. - b;
   return f;
 }
 // A shop front under its sign, with goods in the window.
@@ -170,7 +170,7 @@ Front offices(vec3 wall, vec2 at, vec2 size, float own, float salt, float isGlas
     float post = lines(p.x, cell.x, .05, DOT.x); f.tone = mix(f.tone, mix(vec3(.5, .54, .57), vec3(.16, .18, .2), step(.5, fract(own * 9.3))), post); f.glow *= 1. - post; f.shine = mix(f.shine, .3, post);
     f.tone = mix(f.tone, tint * .8, (1. - hole) * (1. - post)); f.slope = (vec2(chance, hash21(id + 9.)) - .5) * .05 * (1. - b); f.shine = max(f.shine, .9 * (1. - post));
   }
-  f.tone = mix(f.tone, mix(wall, tint * 1.3, .4), b); f.glow = mix(f.glow, lamp * .26 * litAt(chance, own, b), b); f.shine = mix(f.shine, mix(.35, 1., isGlass), b);
+  f.tone = mix(f.tone, mix(wall, tint * 1.3, .4), b); if (b > 0.) f.glow = mix(f.glow, mix(lamp, vec3(.8, .86, .92), .3) * glimmer(at, own * 40. + salt) * litAt(chance, own, b), b); f.shine = mix(f.shine, mix(.35, 1., isGlass), b);
   return f;
 }
 Front halls(vec3 wall, vec2 at, vec2 size, float own){

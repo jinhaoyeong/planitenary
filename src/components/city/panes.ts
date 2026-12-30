@@ -17,6 +17,13 @@ float lines(float at, float apart, float thick, float dot1){float off = abs(frac
 float farOf(vec2 cell){return smoothstep(.4, 1., max(DOT.x / cell.x, DOT.y / cell.y));}
 // Each pane at its own moment, in some houses earlier than in others; from afar all of them together.
 float litAt(float pane, float own, float b){return mix(lampAt(fract(pane * 7.13) * .65 + own * .35), uDusk, b);}
+// From afar one pane is smaller than a dot. Then groups of them shine and others stay dark, as a city does at night; the further off, the larger the groups.
+float glimmer(vec2 at, float mine){
+  if (uDusk <= 0.) return 0.;
+  float size = max(0., log2(max(DOT.x, DOT.y) * 1.7)); float group = exp2(floor(size));
+  float one = hash21(floor(at / group) + mine); float two = hash21(floor(at / group * .5) + mine + 7.);
+  return .05 + mix(step(.7, one) * (.5 + .6 * fract(one * 31.)), step(.7, two) * (.5 + .6 * fract(two * 31.)), smoothstep(.35, .75, fract(size)));
+}
 // Lamps of different strength and warmth, and here and there the blue of a screen.
 vec3 lampTone(float pick){return pick < .62 ? uWindow : pick < .8 ? uWindow * vec3(1., 1.12, 1.35) : pick < .93 ? vec3(.86, .9, .92) : vec3(.42, .56, .95);}
 // The colours of signs and awnings, eight of them.

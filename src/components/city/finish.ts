@@ -142,6 +142,18 @@ export const createFinish = (renderer: WebGLRenderer) => {
 
   return {
     target: full,
+    /** Has the graphics code for the scene and for the finish made, without drawing anything yet. */
+    prepare(scene: Scene, camera: PerspectiveCamera) {
+      const before = renderer.getRenderTarget();
+      renderer.setRenderTarget(full);
+      renderer.compile(scene, camera);
+      for (const [material, to] of [[occlusion, shade], [smooth, shadeSoft], [shrink, small], [grade, null]] as const) {
+        flat.material = material;
+        renderer.setRenderTarget(to);
+        renderer.compile(stage, eye);
+      }
+      renderer.setRenderTarget(before);
+    },
     resize(width: number, height: number, ratio: number) {
       const [w, h] = [Math.max(4, Math.round(width * ratio)), Math.max(4, Math.round(height * ratio))];
       size.set(w, h);

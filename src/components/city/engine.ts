@@ -8,6 +8,7 @@ import {
   Group,
   HalfFloatType,
   InstancedMesh,
+  Light,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -42,6 +43,7 @@ import { bounce, createBounce } from './bounce';
 import { createFinish, type Quality } from './finish';
 import { Kit, soft, type P2, type P3 } from './kit';
 import { FLOOR, FOOT, TRACK_WIDE, SHED, trackShape, edgeShape, landShape, layBoats, layLand, layRails, paintGround, pictureOf, squareCanvas, streetTrees, treeSpots, type Land, type Spot, type Way } from './land';
+import { atOnce, paced, type Steps } from './steps';
 import { buildTown, coverOf, type House, type Town } from './town';
 import { isInside } from './homeDetails';
 import { townMaterial, townShadow } from './townPaint';
@@ -403,6 +405,64 @@ const createEngine = (): CityEngine => {
   /** Lets the page draw between the heavy steps of building a city. */
   const breathe = () => new Promise<void>((go) => { setTimeout(go, 0); });
 
+  /** Lets the page draw between heavy steps, however long the last one took. */
+  const nextFrame = () => new Promise<void>((go) => { setTimeout(go, 16); });
+  /**
+   * Has the graphics code made for all that is in the scene, beside the page:
+   * a phone needs seconds for it, and drawing right away would hold everything up.
+   */
+  const compile = async () => {
+    finish.prepare(scene, camera);
+    const latest = performance.now() + 12000;
+    do await nextFrame();
+    while (performance.now() < latest && renderer.info.programs?.some((program) => !(program as unknown as { isReady: () => boolean }).isReady()));
+  };
+  /** Only for the first drawing of one thing by itself. */
+  const FIRST = 30;
+  /** Some devices finish the code only when a thing is first drawn, so one of each kind in a new city is drawn out of sight, a little at a time. */
+  const warmUp = async (group: Group) => {
+    await compile();
+    const kinds = new Map<string, Mesh>();
+    group.traverse((part) => {
+      if (!(part instanceof Mesh) || Array.isArray(part.material) || (part instanceof InstancedMesh && !part.count)) return;
+      const { type, side, transparent, customProgramCacheKey } = part.material as Material;
+      const key = [type, side, transparent, customProgramCacheKey.call(part.material), part instanceof InstancedMesh && (part.instanceColor ? 2 : 1), part.castShadow, Boolean(part.customDepthMaterial)].join();
+      if (!kinds.has(key)) kinds.set(key, part);
+    });
+    const lights = scene.children.filter((part) => part instanceof Light);
+    for (const part of kinds.values()) {
+      const [layers, isCulled, seen] = [part.layers.mask, part.frustumCulled, camera.layers.mask];
+      part.layers.enable(FIRST);
+      part.frustumCulled = false;
+      lights.forEach((light) => light.layers.enable(FIRST));
+      camera.layers.set(FIRST);
+      group.visible = true;
+      renderer.shadowMap.needsUpdate = part.castShadow;
+      for (const target of STEPS[step][0] > 0 ? [finish.target, bouncing.seen] : [finish.target]) {
+        renderer.setRenderTarget(target);
+        renderer.render(scene, camera);
+      }
+      renderer.setRenderTarget(null);
+      group.visible = false;
+      camera.layers.mask = seen;
+      part.layers.mask = layers;
+      part.frustumCulled = isCulled;
+      refreshShadows();
+      await nextFrame();
+    }
+    lights.forEach((light) => light.layers.disable(FIRST));
+    if (STEPS[step][0] > 0) bouncing.draw(scene, 0, 0, 10);
+  };
+  /** Nothing is drawn while the code for it is being made. */
+  let isHeld = 0;
+  const hold = () => {
+    isHeld += 1;
+    void compile().finally(() => {
+      isHeld -= 1;
+      wake();
+    });
+  };
+
   /** How far the town has come up at a spot; the shader works it out the same way. */
   const shareAt = ({ view, reach, risen }: BuiltCity, x: number, z: number) => (risen >= 1 ? 1 : springy(risen * 2 - Math.hypot(x - view.x, z - view.z) / reach));
 
@@ -624,7 +684,7 @@ const createEngine = (): CityEngine => {
       put(landShape(land, true), water).layers.set(NOT_MIRRORED);
       put(edgeShape(land, streets), earth);
       put(buildRoads(land, streets, isNear([mark], 0.02)), deck, true);
-      const town = buildTown(land, streets, built.look, isCoarse ? 260 : 420, randomFrom(hashOf(`${name} town`)));
+      const town = atOnce(buildTown(land, streets, built.look, isCoarse ? 260 : 420, randomFrom(hashOf(`${name} town`))));
       town.clear(isInTheWayOf([mark]));
       lived.value = coverOf(land, town);
       trash.push(lived.value);
@@ -688,6 +748,7 @@ const createEngine = (): CityEngine => {
 
   const buildCity = async (map: CityMap, id: string, { name, country }: ModelCity): Promise<BuiltCity> => {
     const land = layLand(map);
+    await breathe();
     const region = regionOf(country, [map.lat, map.lng]);
     const look = lookOf(region, name);
     const random = randomFrom(hashOf(id));
@@ -697,6 +758,7 @@ const createEngine = (): CityEngine => {
     const canvas = squareCanvas(Math.min(2048, renderer.capabilities.maxTextureSize));
     const streets = new Streets(land);
     streets.isLeft = keepsLeft(country, [land.map.lat, land.map.lng]);
+    await breathe();
     const picture = pictureOf(canvas);
     const part = (material: Material) => {
       const mesh = new Mesh<BufferGeometry, Material>(new BufferGeometry(), material);
@@ -795,7 +857,7 @@ const createEngine = (): CityEngine => {
     // In the order of the list again: the best known come first.
     landmarks.sort((a, b) => places.indexOf(a.place) - places.indexOf(b.place));
 
-    const town = buildTown(land, streets, look, isCoarse ? 9000 : 19000, randomFrom(hashOf(`${id} town`)));
+    const town = await paced(buildTown(land, streets, look, isCoarse ? 9000 : 19000, randomFrom(hashOf(`${id} town`))));
     for (const piece of town.pieces) {
       const houses = new Mesh(piece, brick);
       houses.customDepthMaterial = brickShadow;
@@ -826,8 +888,6 @@ const createEngine = (): CityEngine => {
       risen: calm.matches ? 1 : 0,
       motion: wheels.length ? (seconds) => wheels.forEach((wheel) => { wheel.rotation.z = seconds * 0.16; }) : null,
     };
-    await breathe();
-    layCity(built);
     scene.add(group);
     return built;
   };
@@ -915,7 +975,7 @@ const createEngine = (): CityEngine => {
   };
 
   /** Levels the land under everything that stands on it, and lays the roads, banks, railways and ropes over the land as it is then. */
-  const layCity = (built: BuiltCity) => {
+  const layCity = function* (built: BuiltCity): Steps {
     const { land, streets, laid, town, group } = built;
     const here = [...built.landmarks.map(({ mark }) => mark), ...built.extras.values()].filter(({ far, instead }) => !far && !instead);
     const laidFor = JSON.stringify(here.map(({ site, footing, isIdea }) => [site, footing, isIdea]));
@@ -930,11 +990,16 @@ const createEngine = (): CityEngine => {
       mesh.geometry.dispose();
       mesh.geometry = shape;
     };
+    yield;
     relay(laid.ground, landShape(land));
+    yield;
     const inTheWay = isNear(here, 0.02);
     streets.settle(inTheWay);
+    yield;
     relay(laid.banks, edgeShape(land, streets));
+    yield;
     relay(laid.decks, buildRoads(land, streets, inTheWay));
+    yield;
     // The monorail climbs to its station in the block of flats, and goes right through.
     const liziba = built.landmarks.find(({ place, mark }) => place.id === 'liziba' && !mark.far)?.mark;
     const platform = liziba && { height: liziba.mesh.position.y + 1.56 * liziba.size, from: 2.3 * liziba.size };
@@ -943,6 +1008,7 @@ const createEngine = (): CityEngine => {
       return Math.max(y, y + (platform.height - y) * t * t * (3 - 2 * t));
     }));
     relay(laid.tracks, trackShape(land, streets, rails));
+    yield;
     const sheds = rails.flatMap((rail) => rail.sheds);
     const dug = rails.flatMap(({ cuts }) => cuts);
     streets.cuts.push(...dug);
@@ -978,7 +1044,9 @@ const createEngine = (): CityEngine => {
       }
     }
     relay(laid.ropes, kit.build());
+    yield;
     town.settle();
+    yield;
     for (const tree of built.trees) tree.y = land.heightAt(tree.x, tree.z);
     built.traffic?.stop();
     const isCovered = isNear(here, 0.05);
@@ -999,6 +1067,7 @@ const createEngine = (): CityEngine => {
       seed: hashOf(built.id),
       height: Math.max(6.5, ...here.map(({ mesh, height }) => mesh.position.y + height + 1)),
     });
+    yield;
     built.traffic.small.forEach((mesh) => mesh.layers.set(NOT_MIRRORED));
     // For those who want less movement everything stands where it is, instead of not being there.
     built.traffic.move(0);
@@ -1007,6 +1076,7 @@ const createEngine = (): CityEngine => {
     const isTaken = isInTheWayOf(here);
     const under = ropes.map(({ way }) => sitesAlong(way.filter((_, i) => i % 3 === 0 || i === way.length - 1).map(([x, , z]) => [x, z]), 0.3).map((site, i) => ({ site, y: way[Math.min(way.length - 1, i * 3)][1] })));
     const platforms = stationSpots(railways);
+    yield;
     town.clear((house) => isTaken(house) || lined.some((site) => Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0.004)) || platforms.some(([x, z]) => Math.hypot(x - house.x, z - house.z) < house.reach + 0.15) || spots.some(([x, z]) => Math.hypot(x - house.x, z - house.z) < house.reach + 0.075) || under.some((pieces) => pieces.some(({ site, y }) => house.top > y - 0.4 && Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0))));
     built.dressed = { land, streets, green: built.dressed?.green ?? greenOf(land), town: built.town, look: built.look, isTaken: (x, z) => isCovered(x, z) || isLined(x, z, 0.012) };
     if (built === onShow) sharpen();
@@ -1043,7 +1113,7 @@ const createEngine = (): CityEngine => {
   };
 
   /** Matches the trip's stops to landmarks, and puts up a building at the spot of every other one. */
-  const syncStops = (built: BuiltCity, stops: ModelStop[]) => {
+  const syncStops = function* (built: BuiltCity, stops: ModelStop[]): Steps {
     const stopsKey = JSON.stringify(stops);
     if (stopsKey === built.stopsKey) return;
     const { land } = built;
@@ -1073,6 +1143,7 @@ const createEngine = (): CityEngine => {
     const taken = built.landmarks.map(({ mark }) => mark);
     const fresh: Mark[] = [];
     for (const [id, { stop, keys }] of wanted) {
+      yield;
       const name = stop.name.trim();
       // An idea for a place that stands here already takes its spot.
       const real = stop.isIdea ? built.landmarks.find(({ place }) => !place.shared && place.matches(name))?.mark : undefined;
@@ -1138,7 +1209,8 @@ const createEngine = (): CityEngine => {
       }
     }
 
-    layCity(built);
+    yield* layCity(built);
+    yield;
     fresh.forEach(ripple);
     for (const mark of new Set(built.markOf.values())) if (!mark.ring && !mark.isIdea && !mark.shape?.spans) ringRound(built, mark);
     raiseTown(built);
@@ -1196,7 +1268,7 @@ const createEngine = (): CityEngine => {
       // Newest last, so the one left longest goes first.
       cities.delete(id);
       cities.set(id, built);
-      syncStops(built, city.stops);
+      atOnce(syncStops(built, city.stops));
       return built;
     }
     if (asked.has(id)) return null;
@@ -1205,6 +1277,9 @@ const createEngine = (): CityEngine => {
     loadCityMap(city)
       .then(async (map) => {
         const fresh = await buildCity(map, id, city);
+        await breathe();
+        await paced(syncStops(fresh, city.stops));
+        await warmUp(fresh.group);
         if (cities.size >= CITIES_KEPT) {
           const [oldest, stale] = [...cities][0];
           scene.remove(stale.group);
@@ -1795,9 +1870,44 @@ const createEngine = (): CityEngine => {
     aimAt(chosen.length === 1 && only.from !== null ? viewFrom(only.from) : clearestView(built, chosen, 0.62, viewFrom));
   };
 
+  /** The city on show while it is laid out anew for other stops, and what is to be shown once it is. */
+  let relaying: { steps: Steps; next: ModelScene } | null = null;
+  /** Lays the city out a piece at a time. Meanwhile the last picture stays, and the page still answers. */
+  const relay = (built: BuiltCity, next: ModelScene, stops: ModelStop[]) => {
+    const steps = syncStops(built, stops);
+    const job = { steps, next };
+    relaying = job;
+    isHeld += 1;
+    paced(steps)
+      .catch((error) => { console.error('The stops could not be put on the map:', error); })
+      .finally(() => {
+        isHeld -= 1;
+        if (relaying === job) {
+          relaying = null;
+          show(job.next);
+        }
+        wake();
+      });
+  };
   const show = (next: ModelScene) => {
     const nextKey = JSON.stringify(next);
-    if (nextKey === currentKey) return;
+    if (nextKey === currentKey && !relaying) return;
+    if (relaying) {
+      if (next.kind === 'city' && relaying.next.kind === 'city' && mapIdOf(next.city) === mapIdOf(relaying.next.city)) {
+        relaying.next = next;
+        return;
+      }
+      // Another page is waiting: then the rest is done at once.
+      const { steps } = relaying;
+      relaying = null;
+      atOnce(steps);
+    } else if (next.kind === 'city' && current?.kind === 'city' && host) {
+      const built = cities.get(mapIdOf(next.city));
+      if (built && built === onShow && built.stopsKey !== JSON.stringify(next.city.stops)) {
+        relay(built, next, next.city.stops);
+        return;
+      }
+    }
     currentKey = nextKey;
     current = next;
     settledFor = 0;
@@ -1836,10 +1946,14 @@ const createEngine = (): CityEngine => {
       offers = [];
       tints = new Map();
       if (next.kind === 'budget') {
+        const isNew = !towers.length;
         syncBudget(next.towers);
+        if (isNew) hold();
         picked = new Set(towers.filter(({ key }) => !next.focus || next.focus === key).map(({ mark }) => mark));
       } else {
+        const isNew = !plots.length;
         syncChecklist(next.plots);
+        if (isNew) hold();
         picked = new Set(plots.map(({ mark }) => mark));
       }
     }
@@ -2081,7 +2195,7 @@ const createEngine = (): CityEngine => {
   let last = 0;
   const draw = (time: number) => {
     frame = 0;
-    if (!host || !isInView || document.hidden) return;
+    if (!host || !isInView || isHeld || document.hidden) return;
     frame = requestAnimationFrame(draw);
     // Once everything has arrived, only the small movements are left: half the frames will do.
     if (settledFor > 20 && time - last < 30) return;
@@ -2219,6 +2333,7 @@ const createEngine = (): CityEngine => {
     if (!frame) frame = requestAnimationFrame(draw);
   };
   document.addEventListener('visibilitychange', wake);
+  hold();
 
   /* ---------- Hands on ---------- */
 
@@ -2341,7 +2456,8 @@ const createEngine = (): CityEngine => {
       return;
     }
     const [a, b] = [...fingers.values()];
-    const distance = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1;
+    // Fingertips cannot come closer than this; what a screen makes of two that touch would throw the view about.
+    const distance = Math.max(24, Math.hypot(a[0] - b[0], a[1] - b[1]));
     const centre: [number, number] = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     const lies = Math.atan2(b[1] - a[1], b[0] - a[0]);
     if (spread) {

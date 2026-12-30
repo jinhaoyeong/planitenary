@@ -11,17 +11,40 @@ const listen = (listener: () => void) => {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 };
+/** Answers the model has not been told yet. Each round of news has the whole city laid out again, so several come together. */
+let news = new Map<string, Awaited<ReturnType<typeof placeInCity>>>();
+let open = 0;
+let bell = 0;
+let firstNews = 0;
+const LONGEST_WAIT = 8000;
+const tell = () => {
+  bell = 0;
+  firstNews = 0;
+  if (!news.size) return;
+  found = new Map([...found, ...news]);
+  news = new Map();
+  listeners.forEach((listener) => listener());
+};
+/** With nothing more to come it is told at once. */
+const ringBell = () => {
+  if (!news.size) return;
+  firstNews ||= Date.now();
+  window.clearTimeout(bell);
+  bell = window.setTimeout(tell, open ? Math.max(0, firstNews + LONGEST_WAIT - Date.now()) : 60);
+};
 const find = ({ name, city, country }: Question) => {
   const key = foundKey(name, city);
   if (asked.has(key)) return;
   asked.add(key);
+  open += 1;
   placeInCity(name, city, country)
-    .then((place) => {
-      found = new Map(found).set(key, place);
-      listeners.forEach((listener) => listener());
-    })
+    .then((place) => { news.set(key, place); })
     // Without signal it is asked again the next time it is needed.
-    .catch(() => asked.delete(key));
+    .catch(() => { asked.delete(key); })
+    .finally(() => {
+      open -= 1;
+      ringBell();
+    });
 };
 
 /** What the map has said so far. The questions are asked a moment after the last change, so a name half typed is not looked up. */

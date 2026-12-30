@@ -1,3 +1,4 @@
+import type { Steps } from './steps';
 import { BufferAttribute, BufferGeometry, DataTexture, LinearFilter, RGBAFormat, ShapeUtils, Sphere, Vector2, Vector3 } from 'three';
 import { BANK, FLOOR, type Land, type Spot } from './land';
 import { layLots, type Neighbourhood } from './lots';
@@ -280,10 +281,11 @@ const fitKnown = (land: Land, streets: Streets): Plan[] => land.map.buildings.fl
 });
 
 /** Every building of a city, and as many more houses along its streets as there is room for, up to `most`. */
-export const buildTown = (land: Land, streets: Streets, look: TownLook, most: number, random: () => number): Town => {
+export const buildTown = function* (land: Land, streets: Streets, look: TownLook, most: number, random: () => number): Steps<Town> {
   const { metres, heightAt, isOn } = land;
   // None hangs over the edge of the board.
   const known = fitKnown(land, streets).filter(({ outlines: [outer] }) => outer.every(([x, z]) => isOn(x, z, 0.06)));
+  yield;
   const around = layLots(land, streets, look, known.map(({ outlines: [outer] }) => outer), most, random);
   const plans: Plan[] = [
     ...known,
@@ -308,7 +310,10 @@ export const buildTown = (land: Land, streets: Streets, look: TownLook, most: nu
     let pick = random();
     return (look.tops.find(([, share]) => (pick -= share) <= 0) ?? look.tops[0])[0];
   };
+  yield;
+  let built = 0;
   for (const { plan, tile } of sorted) {
+    if ((built += 1) % 400 === 0) yield;
     const { outlines, height, isPiece, front, kind = 4, isLot = false } = plan;
     const [outer, ...yards] = outlines;
     const [xs, zs] = [outer.map(([x]) => x), outer.map(([, z]) => z)];
@@ -396,6 +401,7 @@ export const buildTown = (land: Land, streets: Streets, look: TownLook, most: nu
     houses.push({ x, z, reach, y, top, low, outline: outer, use, roof, own, front, kind: isLot ? kind : -1, start, count: faces.count - start, isGone: false });
   }
 
+  yield;
   const total = faces.count;
   const points = faces.points.slice(0, total * 3);
   const kinds = faces.kinds.slice(0, total * 4);

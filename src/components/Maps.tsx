@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from 'react';
 import type { Itinerary, Activity, ActivityType } from '../data';
-import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, Calendar, Clock, Tag, X, Save, ExternalLink, ArrowRight, Edit2 } from 'lucide-react';
+import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, X, Save, ExternalLink, ArrowRight, Edit2 } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapContainer, TileLayer, Marker, Popup, ZoomControl, useMap } from 'react-leaflet';
@@ -88,6 +88,9 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  /** What to say when a search brought nothing. */
+  const [searchNote, setSearchNote] = useState('');
+  const [editSearchNote, setEditSearchNote] = useState('');
   const [editLocationQuery, setEditLocationQuery] = useState('');
   const [editLocationResults, setEditLocationResults] = useState<any[]>([]);
   const [isEditSearching, setIsEditSearching] = useState(false);
@@ -147,20 +150,28 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
 
   const searchPlaces = async (query: string, limit = 5) => {
     const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&limit=${limit}&addressdetails=1`);
+    if (!response.ok) throw new Error(`The map did not answer (${response.status}).`);
     const data = await response.json();
     return Array.isArray(data) ? data : [];
   };
+
+  const noteFor = (query: string) => `Nothing found for “${query.trim()}”. Try a shorter name, or the name in English.`;
+  const NO_ANSWER = 'The search didn’t work. Check your connection, then try again.';
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
     
     setIsSearching(true);
+    setSearchNote('');
     try {
       const data = await searchPlaces(searchQuery, 5);
       setSearchResults(data);
+      if (!data.length) setSearchNote(noteFor(searchQuery));
     } catch (err) {
       console.error("Search failed", err);
+      setSearchResults([]);
+      setSearchNote(NO_ANSWER);
     } finally {
       setIsSearching(false);
     }
@@ -171,11 +182,15 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
     if (!editLocationQuery.trim()) return;
 
     setIsEditSearching(true);
+    setEditSearchNote('');
     try {
       const data = await searchPlaces(editLocationQuery, 5);
       setEditLocationResults(data);
+      if (!data.length) setEditSearchNote(noteFor(editLocationQuery));
     } catch (err) {
       console.error("Search failed", err);
+      setEditLocationResults([]);
+      setEditSearchNote(NO_ANSWER);
     } finally {
       setIsEditSearching(false);
     }
@@ -513,7 +528,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
           <input
             type="text"
             value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            onChange={(e) => { setSearchQuery(e.target.value); setSearchNote(''); }}
             placeholder="Search for a place to add"
             aria-label="Search for a place to add"
             className="editorial-input" style={{ paddingLeft: '2.9rem', paddingRight: '3.4rem', minHeight: '3.1rem' }}
@@ -529,6 +544,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
             {isSearching ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <ArrowRight className="w-4 h-4" />}
           </button>
         </form>
+        <p role="status" className="text-sm text-slate-600 dark:text-slate-300 mt-3 empty:hidden">{searchNote}</p>
 
         <AnimatePresence>
           {searchResults.length > 0 && (
@@ -536,7 +552,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 10 }}
-              className="mt-4 grid grid-cols-1 gap-3 max-h-[400px] overflow-y-auto pr-2"
+              className="mt-4 grid grid-cols-1 gap-3 max-h-[400px] overflow-y-auto"
             >
               {searchResults.map((place, i) => (
                 <div key={i} className="flex gap-4 p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-700/50 hover:border-emerald-200 dark:hover:border-emerald-500/30 transition-all group">
@@ -660,21 +676,26 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl shadow-2xl p-6 relative z-10 border border-slate-100 dark:border-slate-800"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="edit-place-title"
+              className="bg-white dark:bg-slate-900 w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-xl shadow-2xl p-6 relative z-10 border border-slate-100 dark:border-slate-800"
             >
               <button
                 onClick={() => setShowEditModal(false)}
-                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+                aria-label="Close"
+                className="absolute top-3.5 right-3.5 w-11 h-11 grid place-items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
 
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Edit this place</h3>
+              <h3 id="edit-place-title" className="text-xl font-bold text-slate-900 dark:text-white mb-5 pr-10">Edit this place</h3>
 
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Activity Name</label>
+                  <label htmlFor="edit-name" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Name</label>
                   <input
+                    id="edit-name"
                     type="text"
                     value={editActivity.name}
                     onChange={(e) => setEditActivity({ ...editActivity, name: e.target.value })}
@@ -682,10 +703,11 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid min-[420px]:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Time</label>
+                    <label htmlFor="edit-time" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Time</label>
                     <input
+                      id="edit-time"
                       type="time"
                       value={editActivity.time}
                       onChange={(e) => setEditActivity({ ...editActivity, time: e.target.value })}
@@ -693,8 +715,9 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                     />
                   </div>
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Category</label>
+                    <label htmlFor="edit-kind" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Category</label>
                     <select
+                      id="edit-kind"
                       value={editActivity.type}
                       onChange={(e) => setEditActivity({ ...editActivity, type: e.target.value as ActivityType })}
                       className="editorial-select"
@@ -712,12 +735,12 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Location</label>
+                  <label className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Location</label>
                   <form onSubmit={handleEditLocationSearch} className="relative">
                     <input
                       type="text"
                       value={editLocationQuery}
-                      onChange={(e) => setEditLocationQuery(e.target.value)}
+                      onChange={(e) => { setEditLocationQuery(e.target.value); setEditSearchNote(''); }}
                       placeholder="Search for a place"
                       className="editorial-input" style={{ paddingLeft: '2.5rem', paddingRight: '2.5rem' }}
                     />
@@ -732,6 +755,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                       {isEditSearching ? <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-lg animate-spin" /> : <ArrowRight className="w-4 h-4" />}
                     </button>
                   </form>
+                  <p role="status" className="text-sm text-slate-600 dark:text-slate-300 empty:hidden">{editSearchNote}</p>
                   {editLocationResults.length > 0 && (
                     <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800">
                       {editLocationResults.map((place, i) => (
@@ -755,7 +779,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Notes</label>
+                  <label className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Notes</label>
                   <textarea
                     value={editActivity.description}
                     onChange={(e) => setEditActivity({ ...editActivity, description: e.target.value })}
@@ -768,7 +792,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                   className="pill-btn pill-primary w-full justify-center min-h-12"
                 >
                   <Save className="w-5 h-5" />
-                  Save Changes
+                  Save changes
                 </button>
               </div>
             </motion.div>
@@ -788,43 +812,47 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white dark:bg-slate-900 w-full max-w-md rounded-xl shadow-2xl p-6 relative z-10 border border-slate-100 dark:border-slate-800"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="add-place-title"
+              className="bg-white dark:bg-slate-900 w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto overscroll-contain rounded-xl shadow-2xl p-6 relative z-10 border border-slate-100 dark:border-slate-800"
             >
               <button 
                 onClick={() => setShowAddModal(false)}
-                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+                aria-label="Close"
+                className="absolute top-3.5 right-3.5 w-11 h-11 grid place-items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
 
-              <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Add to the plan</h3>
+              <h3 id="add-place-title" className="text-xl font-bold text-slate-900 dark:text-white mb-5 pr-10">Add to the plan</h3>
               
               <div className="space-y-4">
-                <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-xl flex flex-col gap-3 mb-6">
+                <div className="flex flex-col gap-3">
                   <div className="flex gap-3">
                     <MapPin className="w-5 h-5 text-rose-500 flex-shrink-0 mt-0.5" />
                     <div>
                       <div className="font-bold text-slate-900 dark:text-white">{newActivity.name}</div>
-                      <div className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{newActivity.location}</div>
+                      <div className="text-[13px] text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">{newActivity.location}</div>
                     </div>
                   </div>
                   
                   {/* Google Deep Links */}
-                  <div className="flex gap-2 mt-2 pt-3 border-t border-slate-200 dark:border-slate-700">
+                  <div className="flex gap-2">
                     <a 
                       href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(newActivity.name + ' ' + newActivity.location)}`}
                       target="_blank" 
                       rel="noopener noreferrer"
-                      className="flex-1 flex items-center justify-center gap-2 py-2 bg-white dark:bg-slate-700 rounded-xl text-xs font-bold text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30 hover:bg-blue-50 dark:hover:bg-blue-900/50 transition-colors"
+                      className="flex-auto flex items-center justify-center gap-2 px-2 min-h-11 whitespace-nowrap bg-white dark:bg-slate-700 rounded-xl text-[13px] font-bold text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30 hover:bg-blue-50 dark:hover:bg-blue-900/50 transition-colors"
                     >
-                      <ExternalLink className="w-3.5 h-3.5" /> Google Maps
+                      <ExternalLink className="w-3.5 h-3.5 hidden min-[420px]:block" aria-hidden="true" /> Google Maps
                     </a>
                     {localMap && (
                       <a
                         href={localMap.url(`${newActivity.name} ${newActivity.location}`.trim())}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 flex items-center justify-center gap-2 py-2 bg-white dark:bg-slate-700 rounded-xl text-xs font-bold text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30 hover:bg-blue-50 dark:hover:bg-blue-900/50 transition-colors"
+                        className="flex-auto flex items-center justify-center gap-2 px-2 min-h-11 whitespace-nowrap bg-white dark:bg-slate-700 rounded-xl text-[13px] font-bold text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-900/30 hover:bg-blue-50 dark:hover:bg-blue-900/50 transition-colors"
                       >
                         <MapPin className="w-3.5 h-3.5" /> {localMap.name}
                       </a>
@@ -833,48 +861,49 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                       href={`https://www.google.com/search?q=${encodeURIComponent(newActivity.name + ' ' + newActivity.location)}&tbm=isch`}
                       target="_blank" 
                       rel="noopener noreferrer"
-                      className="flex-1 flex items-center justify-center gap-2 py-2 bg-white dark:bg-slate-700 rounded-xl text-xs font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-600 transition-colors"
+                      className="flex-auto flex items-center justify-center gap-2 px-2 min-h-11 whitespace-nowrap bg-white dark:bg-slate-700 rounded-xl text-[13px] font-bold text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-600 transition-colors"
                     >
                       <Camera className="w-3.5 h-3.5" /> Photos
                     </a>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <div className="grid min-[420px]:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Select Day</label>
+                    <label htmlFor="add-day" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Day</label>
                     <div className="relative">
                       <select
+                        id="add-day"
                         value={selectedDay}
                         onChange={(e) => setSelectedDay(Number(e.target.value))}
                         className="editorial-select"
                       >
                         {itinerary.days.map(day => (
-                          <option key={day.day} value={day.day}>Day {day.day} - {day.city}</option>
+                          <option key={day.day} value={day.day}>Day {day.day}, {day.city}</option>
                         ))}
                       </select>
-                      <Calendar className="absolute right-3 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
                     </div>
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Time</label>
+                    <label htmlFor="add-time" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Time</label>
                     <div className="relative">
                       <input
+                        id="add-time"
                         type="time"
                         value={newActivity.time}
                         onChange={(e) => setNewActivity({...newActivity, time: e.target.value})}
                         className="editorial-input"
                       />
-                      <Clock className="absolute right-3 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
                     </div>
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Category</label>
+                  <label htmlFor="add-kind" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Category</label>
                   <div className="relative">
                     <select
+                      id="add-kind"
                       value={newActivity.type}
                       onChange={(e) => setNewActivity({...newActivity, type: e.target.value as ActivityType})}
                       className="editorial-select"
@@ -888,17 +917,17 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                       <option value="cafe">Cafe</option>
                       <option value="other">Other</option>
                     </select>
-                    <Tag className="absolute right-3 top-3 w-4 h-4 text-slate-400 pointer-events-none" />
                   </div>
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Notes (Optional)</label>
+                  <label htmlFor="add-notes" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Notes (optional)</label>
                   <textarea
+                    id="add-notes"
                     value={newActivity.description}
                     onChange={(e) => setNewActivity({...newActivity, description: e.target.value})}
                     placeholder="Add notes, costs, or details..."
-                    className="editorial-textarea" style={{ minHeight: '6rem', resize: 'none' }}
+                    className="editorial-textarea" style={{ minHeight: '4.5rem', resize: 'none' }}
                   />
                 </div>
 

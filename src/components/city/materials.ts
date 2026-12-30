@@ -89,7 +89,9 @@ const SWAY = `
         float gust = gustAt(vSpot);
         vec2 push = WIND * (.01 + .1 * gust + .025 * sin(uTime * 2.6 + dot(vSpot, vec2(3.1, 4.7))));
         push += vec2(sin(uTime * 6.3 + dot(position, vec3(31., 17., 23.))), cos(uTime * 5.1 + dot(position, vec3(19., 29., 13.)))) * .022 * (.3 + gust);
-        transformed += (vec3(push.x, 0., push.y) * high * mat3(stands)) / big;
+        // A landmark that is still coming up is flat but already wide, so each way is measured by its own scale.
+        vec3 scale = vec3(dot(stands[0].xyz, stands[0].xyz), big, dot(stands[2].xyz, stands[2].xyz));
+        transformed += (vec3(push.x, 0., push.y) * high * mat3(stands)) / max(scale, 1e-6);
       }`;
 
 /** Landmarks: every face knows what it is made of and its colour. `on` is 1 for what is in the plan, 0 for what is not, and -1 for scenery. Above `top` it is folded flat. */

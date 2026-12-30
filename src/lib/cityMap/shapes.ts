@@ -121,14 +121,27 @@ export class Raster {
     const CELLS = this.across;
     const scale = CELLS / EXTENT;
     const reach = Math.max(0.5, (width * scale) / 2);
+    // The square a pen of this width covers, and what it covered a step ago: only what is new is filled.
+    let [left, right, top, bottom] = [0, -1, 0, -1];
     for (let i = 2; i < line.length; i += 2) {
       const steps = Math.max(1, Math.ceil(Math.hypot(line[i] - line[i - 2], line[i + 1] - line[i - 1]) * scale));
       for (let step = 0; step <= steps; step += 1) {
         const x = (line[i - 2] + ((line[i] - line[i - 2]) * step) / steps) * scale;
         const y = (line[i - 1] + ((line[i + 1] - line[i - 1]) * step) / steps) * scale;
-        for (let row = Math.max(0, Math.floor(y - reach)); row <= Math.min(CELLS - 1, y + reach); row += 1) {
-          for (let column = Math.max(0, Math.floor(x - reach)); column <= Math.min(CELLS - 1, x + reach); column += 1) this.cells[row * CELLS + column] = value;
+        const [x0, x1] = [Math.max(0, Math.floor(x - reach)), Math.min(CELLS - 1, Math.floor(x + reach))];
+        const [y0, y1] = [Math.max(0, Math.floor(y - reach)), Math.min(CELLS - 1, Math.floor(y + reach))];
+        if (x0 === left && x1 === right && y0 === top && y1 === bottom) continue;
+        if (x0 <= x1) {
+          for (let row = y0; row <= y1; row += 1) {
+            const start = row * CELLS;
+            if (row < top || row > bottom || x0 > right || x1 < left) this.cells.fill(value, start + x0, start + x1 + 1);
+            else {
+              if (x0 < left) this.cells.fill(value, start + x0, start + left);
+              if (x1 > right) this.cells.fill(value, start + right + 1, start + x1 + 1);
+            }
+          }
         }
+        [left, right, top, bottom] = [x0, x1, y0, y1];
       }
     }
     return this;

@@ -47,8 +47,15 @@ export const layLots = (land: Land, streets: Streets, look: TownLook, known: Spo
   [...map.rails, ...map.airfield.taxiways].forEach((line) => grid.stroke(line, 0.13 * toSteps, TAKEN));
   map.airfield.runways.forEach((line) => grid.stroke(line, 0.5 * toSteps, TAKEN));
   for (const { x, z, half, level } of streets.all) {
-    for (let i = 1; i < x.length; i += 1) {
-      if (level[i] >= 0) grid.stroke([toMap(x[i - 1]), toMap(z[i - 1]), toMap(x[i]), toMap(z[i])], (half * 2 - 0.004) * toSteps, TAKEN);
+    let run: number[] = [];
+    for (let i = 1; i <= x.length; i += 1) {
+      if (i < x.length && level[i] >= 0) {
+        if (!run.length) run.push(toMap(x[i - 1]), toMap(z[i - 1]));
+        run.push(toMap(x[i]), toMap(z[i]));
+      } else if (run.length) {
+        grid.stroke(run, (half * 2 - 0.004) * toSteps, TAKEN);
+        run = [];
+      }
     }
   }
   const at = (x: number, z: number) => grid.at(toMap(x), toMap(z));

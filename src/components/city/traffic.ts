@@ -57,7 +57,7 @@ const movingPaint = () => (moving ??= {
   beam: new ShaderMaterial({
     uniforms: { uNight: world.night },
     vertexShader: FLAT,
-    fragmentShader: 'uniform float uNight;varying vec2 vAt;void main(){float far=vAt.x+.5;float wide=.13+.3*far;float light=smoothstep(wide,wide*.25,abs(vAt.y))*pow(1.-far,1.5)*smoothstep(0.,.08,far);gl_FragColor=vec4(vec3(1.,.86,.62)*light*uNight*.55,0.);}',
+    fragmentShader: 'uniform float uNight;varying vec2 vAt;void main(){float far=vAt.x+.5;float wide=.13+.3*far;float light=smoothstep(wide,wide*.25,abs(vAt.y))*pow(max(0.,1.-far),1.5)*smoothstep(0.,.08,far);gl_FragColor=vec4(vec3(1.,.86,.62)*light*uNight*.55,0.);}',
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
