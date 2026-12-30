@@ -1,6 +1,8 @@
 import { BufferGeometry } from 'three';
 import { Kit, STUFF, type Builder, type P3 } from './kit';
-import { MODELS, type ModelName } from './models';
+import type { OwnShape } from '../../lib/askMap';
+import { MODELS, type ModelName, type ModelPlan } from './models';
+import { ownBuilding } from './models/own';
 import type { Region } from './models/regions';
 
 /** A model made into a shape once and shared by all that look the same. */
@@ -72,9 +74,11 @@ export const dryOf = (shape: ModelShape): BufferGeometry => {
   return (shape.dry = dry);
 };
 
-export const takeShape = (name: ModelName, region: Region, country?: string): ModelShape => {
-  const plan = MODELS[name];
-  const key = plan.isLocal ? `${name} ${region} ${country ?? ''}` : name;
+/** The model of a kind of place, or a building put up from its own outline. */
+export const takeShape = (what: ModelName | OwnShape, region: Region, country?: string): ModelShape => {
+  const plan: ModelPlan = typeof what === 'string' ? MODELS[what] : { make: () => ownBuilding(what, region), size: 0.9 };
+  const name = typeof what === 'string' ? what : `own ${what.height} ${what.ring.join()}`;
+  const key = plan.isLocal || typeof what !== 'string' ? `${name} ${region} ${country ?? ''}` : name;
   let shape = shapes.get(key);
   if (shape) shapes.delete(key);
   else {

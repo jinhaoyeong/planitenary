@@ -31,7 +31,7 @@ import {
   type Material,
   type Texture,
 } from 'three';
-import { metresBetween, type CityMap } from '../../lib/cityMap/format';
+import { buildingAt, metresBetween, type CityMap } from '../../lib/cityMap/format';
 import { NowhereError, loadCityMap, loadGround, mapIdOf } from '../../lib/cityMap/loadMap';
 import { groundFile, handMadeCity, placesIn, placesOnMap, type CityPlace } from '../../lib/cityPlaces';
 import type { ModelCity, ModelScene, ModelStop } from '../../lib/cityScenes';
@@ -155,6 +155,8 @@ export interface CityEngine {
   faceNorth: () => void;
   /** The place an offer stands for, by its key. */
   offered: (key: string) => OfferedPlace | null;
+  /** The next tap on the ground says where on the real map it was, instead of picking a place; null goes back. */
+  aim: (onSpot: ((coords: [number, number]) => void) | null) => void;
   /** Asks for a map again that could not be read. */
   retry: () => void;
 }
@@ -495,6 +497,8 @@ const createEngine = (): CityEngine => {
 
   /** A far place is looked at from beyond it, with the city behind. */
   const outsideOf = ([x, z]: Spot) => Math.atan2(x, z) + 0.32;
+  /** On a board of its own a place turns its front to where it is looked at from. */
+  const outward = (at: Spot) => outsideOf(at) - 0.3;
   /** How far the small board of a far place reaches. */
   const boardFor = (radius: number) => Math.max(3, radius + 1.1);
   /** The ground around far places, once read. */
@@ -646,12 +650,13 @@ const createEngine = (): CityEngine => {
     /* The landmarks, each at its own corner of the real city. */
     const known = handMadeCity(name);
     const places = (map.sights.length ? placesOnMap(map) : placesIn(name)).filter((place) => place.coords);
-    const plans: { place: CityPlace; own?: (typeof HOME)['chengdu'][string]; spot: Spot; shape: ModelShape; radius: number; isFar: boolean }[] = [];
+    const plans: { place: CityPlace; own?: (typeof HOME)['chengdu'][string]; isReal: boolean; spot: Spot; shape: ModelShape; radius: number; isFar: boolean }[] = [];
     for (const place of places) {
       const own = known ? HOME[known][place.id] : undefined;
       const spot = land.spotOf(place.coords as [number, number]);
-      const shape = takeShape(own?.[0] ?? place.shape ?? 'plaza', region, country);
-      plans.push({ place, own, spot, shape, radius: reachOf(shape), isFar: !land.isOn(...spot, 0.3) });
+      const building = own || place.shape ? undefined : buildingAt(map, place.coords as [number, number]);
+      const shape = takeShape(own?.[0] ?? place.shape ?? building ?? 'plaza', region, country);
+      plans.push({ place, own, isReal: Boolean(building), spot, shape, radius: reachOf(shape), isFar: !land.isOn(...spot, 0.3) });
       await breathe();
     }
     const facing = 0.22;
@@ -664,7 +669,7 @@ const createEngine = (): CityEngine => {
     // First what has only one place to be: bridges, and stations on their line.
     const isFixed = ({ shape, place, isFar }: (typeof plans)[number]) => !isFar && (shape.spans || place.id === 'liziba' || place.id === 'cableway');
     for (const plan of [...plans.filter(isFixed), ...plans.filter((other) => !isFixed(other))]) {
-      const { place, own, isFar, radius, shape, spot } = plan;
+      const { place, own, isReal, isFar, radius, shape, spot } = plan;
       // An island is its own landmark: the palms on it leave its real shape in view.
       let size = sizeOn(land) * (!isFar ? 1 : shape.isLow ? 0.7 : 1.15);
       if (!isFar) {
@@ -674,18 +679,18 @@ const createEngine = (): CityEngine => {
         }
       }
       size = Math.max(SMALLEST, size);
-      const straight = own?.[1] ?? facing + (random() - 0.5) * 0.3;
+      const straight = own?.[1] ?? (isReal ? 0 : facing + (random() - 0.5) * 0.3);
       const scale = (radius * size) / shape.half;
       const crossing = shape.spans && !isFar ? bridgeNear(land, spot, 0.5, 6.9) ?? crossingAt(land, spot) : null;
       let mark: Mark;
       if (isFar) {
         const at = besideBoard(land, spot, boardFor(radius * size), boardsOf(landmarks.map((entry) => entry.mark)));
         mark = makeMark(place.name, at, radius * size, shape, scale, outsideOf(at), Boolean(place.shared));
-        mark.site = { ...mark.site, at: [0, 0], turn: straight };
+        mark.site = { ...mark.site, at: [0, 0], turn: outward(at) };
         mark.far = metresBetween([map.lat, map.lng], place.coords as [number, number]);
         mark.board = boardFor(mark.radius);
         mark.mesh.position.set(at[0], 0, at[1]);
-        mark.mesh.rotation.y = straight;
+        mark.mesh.rotation.y = mark.site.turn;
         mark.mesh.scale.setScalar(scale);
         group.add(mark.mesh);
         buildIsland({ land, group, islands, region }, mark, place.coords as [number, number], place.name, groundFile(name, place.id));
@@ -698,7 +703,12 @@ const createEngine = (): CityEngine => {
         mark.footing = { level, ground: level, atWater: true };
       } else {
         const only = place.id === 'liziba' ? alongRails(land, spot, 1.7) : place.id === 'cableway' ? atRopeEnds(ropes, spot, scale) : undefined;
-        const placed = settle(land, { ...wishFor(shape, scale, spot, turnsFor(shape, straight, Boolean(own))), stiff: shape.sea ? 0.004 : own ? 0.03 : 0.012, only: only?.length ? only : undefined }, only?.length ? sites : [...sites, ...inTheAir]);
+        const placed = settle(land, { ...wishFor(shape, scale, spot, turnsFor(shape, straight, Boolean(own) || isReal)), stiff: shape.sea ? 0.004 : own ? 0.03 : 0.012, only: only?.length ? only : undefined }, only?.length ? sites : [...sites, ...inTheAir]);
+        // On a crowded island there is no room for everything the map names.
+        if (placed.crowd > 0.12 && place.id.startsWith('map-')) {
+          leaveShape(shape);
+          continue;
+        }
         const from = own && !only?.length ? (own[2] * Math.PI) / 180 + placed.site.turn - straight : placed.site.turn + (only?.length ? 0.5 : 0.3);
         mark = makeMark(place.name, placed.site.at, placed.scale * shape.half, shape, placed.scale, from, Boolean(place.shared));
         Object.assign(mark, { site: placed.site, footing: footingOf(land, placed, shape.sea) });
@@ -940,7 +950,7 @@ const createEngine = (): CityEngine => {
         continue;
       }
       if (stop.isRough) built.rough.add(stop.key);
-      const id = `${stop.isIdea ? 'idea ' : ''}${stop.name.trim().toLowerCase()} ${stop.coords?.join() ?? ''}`;
+      const id = `${stop.isIdea ? 'idea ' : ''}${stop.name.trim().toLowerCase()} ${stop.coords?.join() ?? ''} ${stop.look ?? (stop.own ? 'own' : '')}`;
       const entry = wanted.get(id);
       if (entry) entry.keys.push(stop.key);
       else wanted.set(id, { stop, keys: [stop.key] });
@@ -955,7 +965,10 @@ const createEngine = (): CityEngine => {
       const name = stop.name.trim();
       // An idea for a place that stands here already takes its spot.
       const real = stop.isIdea ? built.landmarks.find(({ place }) => !place.shared && place.matches(name))?.mark : undefined;
-      const shape = takeShape(modelForStop(name, stop.type), built.region, built.country);
+      const look = modelForStop(name, stop.type, stop.look);
+      // With nothing better to show than a pin, the building that really stands there.
+      const own = look === 'spot' && stop.coords && !stop.isRough ? stop.own ?? buildingAt(land.map, stop.coords) : undefined;
+      const shape = takeShape(own ?? look, built.region, built.country);
       const full = reachOf(shape);
       if (real?.shape) {
         leaveShape(shape);
@@ -975,15 +988,15 @@ const createEngine = (): CityEngine => {
       }
       const exact: Spot = stop.coords ? land.spotOf(stop.coords) : [built.view.x, built.view.z];
       const isFar = !land.isOn(...exact, 0.3);
-      const straight = 0.22 + ((hashOf(name) % 7) - 3) * 0.12;
+      const straight = own ? 0 : 0.22 + ((hashOf(name) % 7) - 3) * 0.12;
       const scale = (full * sizeOn(land) * (isFar ? 1.05 : 0.82)) / shape.half;
       let mark: Mark;
       if (isFar) {
         const at = besideBoard(land, exact, boardFor(scale * shape.half), boardsOf(taken));
         mark = makeMark(name, at, scale * shape.half, shape, scale, outsideOf(at), true, stop.isIdea);
-        mark.site = { ...mark.site, at: [0, 0], turn: straight };
+        mark.site = { ...mark.site, at: [0, 0], turn: outward(at) };
         mark.mesh.position.set(at[0], 0, at[1]);
-        mark.mesh.rotation.y = straight;
+        mark.mesh.rotation.y = mark.site.turn;
         mark.mesh.scale.setScalar(scale);
         built.group.add(mark.mesh);
         if (stop.coords) {
@@ -993,7 +1006,7 @@ const createEngine = (): CityEngine => {
         }
       } else {
         // At its own spot, smaller when something stands close by; only moved aside when that is not enough.
-        const placed = settle(land, { ...wishFor(shape, scale, exact, turnsFor(shape, straight, false)), stiff: shape.sea ? 0.004 : 0.012 }, [...taken.filter((other) => !other.far && !other.instead).map(({ site }) => site), ...land.map.cables.flatMap((line) => sitesAlong(land.onBoard(line), 0.3))]);
+        const placed = settle(land, { ...wishFor(shape, scale, exact, turnsFor(shape, straight, Boolean(own))), stiff: shape.sea ? 0.004 : 0.012 }, [...taken.filter((other) => !other.far && !other.instead).map(({ site }) => site), ...land.map.cables.flatMap((line) => sitesAlong(land.onBoard(line), 0.3))]);
         mark = makeMark(name, placed.site.at, placed.scale * shape.half, shape, placed.scale, null, true, stop.isIdea);
         Object.assign(mark, { site: placed.site, footing: footingOf(land, placed, shape.sea) });
       }
@@ -1043,6 +1056,7 @@ const createEngine = (): CityEngine => {
   const cities = new Map<string, BuiltCity>();
   const asked = new Set<string>();
   let onState: AttachOptions['onState'];
+  let onSpot: ((coords: [number, number]) => void) | null = null;
   let state: CityState = 'ready';
   const say = (next: CityState) => {
     state = next;
@@ -1478,8 +1492,10 @@ const createEngine = (): CityEngine => {
         }
       }
       let hidden = 0;
-      for (const { mesh, height } of marks) {
+      let front = 0;
+      for (const { mesh, height, site } of marks) {
         const { x, y, z } = mesh.position;
+        front += Math.cos(turn - site.turn - 0.3) / marks.length;
         const blocks = (hx: number, hz: number, hTop: number, half: number) => {
           const toward = (hx - x) * towardX + (hz - z) * towardZ;
           const aside = Math.abs((hx - x) * towardZ - (hz - z) * towardX);
@@ -1489,7 +1505,7 @@ const createEngine = (): CityEngine => {
         if (built.landmarks.some(({ mark }) => mark.mesh !== mesh && blocks(mark.mesh.position.x, mark.mesh.position.z, mark.mesh.position.y + mark.height, mark.radius * 0.8))) hidden += 1;
       }
       const view = viewFrom(turn);
-      const score = (pairs ? apart / pairs : 0) - hidden / Math.max(1, marks.length) - emptyShare(built, view) * 1.8;
+      const score = (pairs ? apart / pairs : 0) - hidden / Math.max(1, marks.length) - emptyShare(built, view) * 1.8 + front * 0.3;
       if (score > bestScore + 0.001) {
         bestScore = score;
         best = view;
@@ -1979,7 +1995,26 @@ const createEngine = (): CityEngine => {
     spread = distance;
     between = centre;
   });
+  /** The real place under a spot on the screen: where a line from the eye first meets the ground. */
+  const groundAt = (x: number, y: number): [number, number] | null => {
+    if (!onShow) return null;
+    const { left, top: above, width, height } = canvas.getBoundingClientRect();
+    const way = point.set(((x - left) / width) * 2 - 1, 1 - ((y - above) / height) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+    const { land } = onShow;
+    const from = camera.position;
+    if (way.y > -0.02) return null;
+    for (let far = Math.max(0, (from.y - 6) / -way.y); far < (from.y + 1) / -way.y; far += 0.03) {
+      const [px, py, pz] = [from.x + way.x * far, from.y + way.y * far, from.z + way.z * far];
+      if (land.isOn(px, pz, 0.35) && py <= land.surfaceAt(px, pz)) return land.placeAt(px, pz);
+    }
+    return null;
+  };
   const pickAt = (x: number, y: number) => {
+    if (onSpot) {
+      const coords = groundAt(x, y);
+      if (coords) onSpot(coords);
+      return;
+    }
     const { left, top: above, width, height } = canvas.getBoundingClientRect();
     const isChecklist = current?.kind === 'checklist';
     const list: { key: string; mark: Mark }[] = isChecklist ? plots : current?.kind === 'budget' ? towers : [...marks, ...offers];
@@ -2076,6 +2111,11 @@ const createEngine = (): CityEngine => {
     offered(key) {
       const entry = onShow?.landmarks.find(({ place }) => offerKey(place) === key);
       return entry ? { place: entry.place, far: entry.mark.far } : null;
+    },
+    aim(next) {
+      onSpot = next;
+      canvas.style.cursor = next ? 'crosshair' : '';
+      root.classList.toggle('is-aiming', Boolean(next));
     },
     retry() {
       if (!current) return;

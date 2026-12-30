@@ -1,5 +1,5 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, ShapeUtils, Vector2 } from 'three';
-import { EXTENT, GROUND, placeOn, type CityMap, type Line } from '../../lib/cityMap/format';
+import { EXTENT, GROUND, placeOn, realPlace, type CityMap, type Line } from '../../lib/cityMap/format';
 import { Raster, joinUp, lengthOf } from '../../lib/cityMap/shapes';
 
 /**
@@ -30,6 +30,8 @@ export interface Land {
   isOn: (x: number, z: number, margin?: number) => boolean;
   /** Where a real place is on the board, or beyond its edge. */
   spotOf: (coords: [number, number]) => Spot;
+  /** The real place at a spot on the board. */
+  placeAt: (x: number, z: number) => [number, number];
   /** From the map's own steps to the board's. */
   onBoard: (line: Line) => Spot[];
 }
@@ -125,6 +127,7 @@ export const layLand = (map: CityMap, round?: { radius: number; level: number })
     surfaceAt: (x, z) => (isWet(x, z) ? waterAt(x, z) : heightAt(x, z)),
     isWet,
     isOn: round ? (x, z, margin = 0) => Math.hypot(x, z) < side - margin : (x, z, margin = 0) => Math.abs(x) < side - margin && Math.abs(z) < side - margin,
+    placeAt: (x, z) => realPlace(map, ((x + side) / (side * 2)) * EXTENT, ((z + side) / (side * 2)) * EXTENT),
     spotOf: (coords) => {
       const [x, z] = place(coords);
       return [toBoard(x), toBoard(z)];
@@ -613,7 +616,7 @@ export const buildTown = (land: Land, pitched = 0): Town => {
     const [xs, zs] = [outer.map(([x]) => x), outer.map(([, z]) => z)];
     const x = (Math.min(...xs) + Math.max(...xs)) / 2;
     const z = (Math.min(...zs) + Math.max(...zs)) / 2;
-    const grounds = outer.length > 24 ? outer.filter((_, i) => i % 4 === 0).map(([px, pz]) => heightAt(px, pz)) : outer.map(([px, pz]) => heightAt(px, pz));
+    const grounds = outer.map(([px, pz]) => heightAt(px, pz));
     const y = Math.min(...grounds) - 0.05;
     // What stands all in the water is a pier or a moored ship: low, whatever the map says.
     const isAfloat = outer.every(([px, pz]) => land.isWet(px, pz));
@@ -686,6 +689,8 @@ export const buildTown = (land: Land, pitched = 0): Town => {
   const heights = new Float32Array(total);
   for (let vertex = 0; vertex < total; vertex += 1) heights[vertex] = points[vertex * 3 + 1];
   const standing = houses.map(({ outline }) => Math.max(...outline.map(([x, z]) => heightAt(x, z))));
+  /** How far down each house's walls go. */
+  const feet = houses.map(({ y }) => y - DEEP);
 
   const shape = new BufferGeometry();
   const position = new BufferAttribute(points, 3);
@@ -712,9 +717,13 @@ export const buildTown = (land: Land, pitched = 0): Town => {
       houses.forEach((house, i) => {
         const grounds = house.outline.map(([x, z]) => heightAt(x, z));
         const next = Math.max(...grounds);
-        const [up, foot] = [next - standing[i], Math.min(...grounds) - 0.05 - DEEP];
-        if (Math.abs(up) < 0.002) return;
+        // Ground raised for a landmark lifts what is beside it, but never the water: a wall over it still reaches down.
+        const waters = house.outline.filter(([x, z]) => land.isWet(x, z)).map(([x, z]) => land.waterAt(x, z) - 0.05);
+        const [up, foot] = [next - standing[i], Math.min(Math.min(...grounds) - 0.05 - DEEP, ...waters)];
+        // One corner may be lower now though the house itself stays where it was.
+        if (Math.abs(up) < 0.002 && foot > feet[i] - 0.002) return;
         standing[i] = next;
+        feet[i] = Math.min(feet[i] + up, foot);
         house.y += up;
         house.top += up;
         isChanged = true;

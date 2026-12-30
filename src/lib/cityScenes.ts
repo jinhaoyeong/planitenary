@@ -1,5 +1,6 @@
+import type { ModelName } from '../components/city/models';
 import type { ActivityType, DayPlan, Itinerary } from '../data';
-import { isPlaceName } from './askMap';
+import { isPlaceName, type FoundPlace, type OwnShape } from './askMap';
 import { metresBetween } from './cityMap/format';
 import { mapIdOf } from './cityMap/loadMap';
 import { UNNAMED_CITY, placesIn } from './cityPlaces';
@@ -18,6 +19,11 @@ export interface ModelStop {
   isRough?: boolean;
   /** Not in the plan yet: a see-through building. */
   isIdea?: boolean;
+  /** The map has been asked, and has no such name. */
+  isUnknown?: boolean;
+  /** What the map says it is, and its building when it is no kind the app has a model of. */
+  look?: ModelName;
+  own?: OwnShape;
 }
 
 /** A place the trip stays in, with everything planned there. */
@@ -56,15 +62,25 @@ const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().t
 /** Saved places this close to a well-known one are that place: the well-known one is measured. */
 const SAME_PLACE = 1500;
 
-/** What was looked up on the map for this device: by the place's and its city's name. */
-export type FoundPlaces = ReadonlyMap<string, [number, number]>;
+/** What was looked up on the map for this device, by the place's and its city's name; null when the map has no such place. */
+export type FoundPlaces = ReadonlyMap<string, FoundPlace | null>;
 export const foundKey = (name: string, city: string) => `${name.trim().toLowerCase()}|${city.trim().toLowerCase()}`;
 
+/** One of the places the app knows in this city, whose spot is already certain. */
+export const isListed = (name: string, city: string) => placesIn(city).some((place) => place.matches(name));
 /** Where something in a city really is, as far as anybody has said. */
 export const whereIs = (name: string, city: string, saved?: [number, number], found?: FoundPlaces) => {
   const known = placesIn(city).find((place) => place.matches(name))?.coords ?? (/chongqing|chengdu|guangzhou|shenzhen/i.test(city) ? knownCoordinates(name) : undefined);
   if (saved && known) return metresBetween(saved, known) < SAME_PLACE ? known : saved;
-  return saved ?? known ?? found?.get(foundKey(name, city));
+  return saved ?? known ?? found?.get(foundKey(name, city))?.at;
+};
+/** The map can mean another place of the same name: this far from where it was put, it doesn't count. */
+const SAME_SIGHT = 6000;
+/** What stands at a place, as far as the map says. */
+export const whatIs = (name: string, city: string, at?: [number, number], found?: FoundPlaces): Pick<ModelStop, 'look' | 'own'> => {
+  const answer = found?.get(foundKey(name, city));
+  if (!answer || (at && metresBetween(at, answer.at) > SAME_SIGHT)) return {};
+  return { ...(answer.look ? { look: answer.look } : {}), ...(answer.own ? { own: answer.own } : {}) };
 };
 
 /** The places the trip stays in, in order, each with its stops. A day trip's stops stand in the city it leaves from. */
@@ -95,17 +111,21 @@ export function modelCities(itinerary: Pick<Itinerary, 'days' | 'homeCountry' | 
         name: activity.name,
         type: activity.type,
         coords: spots[index] ?? nearby.get(index),
-        ...(spots[index] ? {} : { isRough: true }),
+        ...(spots[index] ? whatIs(activity.name, activity.place ?? name, spots[index], found) : { isRough: true, ...(found?.get(foundKey(activity.name, activity.place ?? name)) === null ? { isUnknown: true } : {}) }),
       });
     }
   }
   return cities;
 }
 
-/** The stops worth asking the map about: named places nobody has put anywhere yet. */
-export const placesToFind = (cities: ModelCity[]) =>
-  cities.flatMap(({ name, country, stops }) =>
-    stops.filter((stop) => stop.isRough && isPlaceName(stop.name) && name !== UNNAMED_CITY).map((stop) => ({ name: stop.name, city: name, country })));
+/** Something to ask the map about. */
+export interface Question { name: string; city: string; country?: string }
+/** Whether the map could say where a place is, or what stands there, that the app doesn't know yet. */
+export const isWorthAsking = ({ name, type, isRough }: Pick<ModelStop, 'name' | 'type' | 'isRough'>, city: string) =>
+  city !== UNNAMED_CITY && isPlaceName(name) && !isListed(name, city) && (Boolean(isRough) || /^(sight|culture|walk|nature|shop|other)$/.test(type));
+/** The stops worth asking the map about: named places nobody has put anywhere yet, and sights the app has no model of. */
+export const placesToFind = (cities: ModelCity[]): Question[] =>
+  cities.flatMap(({ name, country, stops }) => stops.filter((stop) => isWorthAsking(stop, name)).map((stop) => ({ name: stop.name, city: name, country })));
 
 export const cityOfDay = (cities: ModelCity[], day: Pick<DayPlan, 'city'>) =>
   cities.find((city) => sameName(city.name, day.city.trim() || UNNAMED_CITY));

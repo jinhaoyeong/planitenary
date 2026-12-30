@@ -25,6 +25,9 @@ export interface Adding {
   open?: (day: number) => void;
 }
 
+/** Asks for a tap on the model, to say where something is. */
+export interface Aiming { name: string; onSpot: (coords: [number, number]) => void; onCancel: () => void }
+
 const distanceText = (metres: number) => (metres < 9500 ? `${(metres / 1000).toFixed(1)} km` : `${Math.round(metres / 1000)} km`);
 
 /** A sight that was tapped: what it is, and a way to put it into the plan. */
@@ -81,11 +84,13 @@ function PlaceCard({ offered: { place, far }, city, adding, onClose }: { offered
  * scene it is given and says which building was tapped. Its code loads on its
  * own, and on a device that can't draw 3D the page simply goes without it.
  */
-export function CityStage({ scene, onPick, adding, size = 'normal', stays = false, tilts = false, children }: {
+export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stays = false, tilts = false, children }: {
   scene: ModelScene;
   onPick?: (key: string) => void;
   /** Lets sights that are not in the plan be put there. */
   adding?: Adding;
+  /** Set while somebody is choosing where a place goes: the next tap says where. */
+  aiming?: Aiming | null;
   /** How tall it is on a phone; `front` is the trip's front page, where it stands beside the title. */
   size?: 'short' | 'normal' | 'tall' | 'front';
   /** Stays in view on a phone while the page scrolls beneath it. */
@@ -158,6 +163,14 @@ export function CityStage({ scene, onPick, adding, size = 'normal', stays = fals
 
   useEffect(() => { engine?.setNight(theme === 'dark'); }, [engine, theme]);
   useEffect(() => { engine?.show(shown); }, [engine, shown]);
+  const isAiming = Boolean(aiming);
+  const aimingRef = useRef(aiming);
+  useEffect(() => { aimingRef.current = aiming; }, [aiming]);
+  useEffect(() => {
+    if (!engine || !isAiming) return;
+    engine.aim((coords) => aimingRef.current?.onSpot(coords));
+    return () => engine.aim(null);
+  }, [engine, isAiming]);
   // The card covers the lower part of the stage: what was tapped moves up, clear of it.
   useEffect(() => { engine?.inset(offer ? (cardRef.current?.offsetHeight ?? 0) + 12 : 0); }, [engine, offer]);
 
@@ -193,18 +206,27 @@ export function CityStage({ scene, onPick, adding, size = 'normal', stays = fals
         </div>
       )}
 
-      {showsHint && engine && !offer && state === 'ready' && <p className="city-hint">{isCity && scene.offers > 0 ? 'Drag to turn, tap a place' : 'Drag to turn the model'}</p>}
+      {showsHint && engine && !offer && !aiming && state === 'ready' && <p className="city-hint">{isCity && scene.offers > 0 ? 'Drag to turn, tap a place' : 'Drag to turn the model'}</p>}
       {engine && !offer && (
-        <div className="city-zoom">
+        <div className={clsx('city-zoom', aiming && 'is-raised')}>
           {isCity && size === 'tall' && <button type="button" className="city-button is-compass" onClick={() => engine.faceNorth()} aria-label="Turn north to the top"><Navigation2 className="w-5 h-5" aria-hidden="true" /></button>}
           <button type="button" className="city-button" onClick={() => engine.zoom(0.78)} aria-label="Zoom in"><Plus className="w-5 h-5" aria-hidden="true" /></button>
           <button type="button" className="city-button" onClick={() => engine.zoom(1.28)} aria-label="Zoom out"><Minus className="w-5 h-5" aria-hidden="true" /></button>
         </div>
       )}
-      {isCity && !offer && (
+      {isCity && !offer && !aiming && (
         <p className="city-credit">
           Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>, <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>
         </p>
+      )}
+      {aiming && !offer && (
+        <section aria-label="Choose the spot" className="city-card flex items-center justify-between gap-3">
+          <p className="min-w-0 text-[15px] leading-snug" role="status">
+            <span className="block font-bold line-clamp-2">Where is {aiming.name}?</span>
+            <span style={{ color: 'var(--ink-muted)' }}>Tap its spot. You can turn the model or zoom in first.</span>
+          </p>
+          <button type="button" onClick={aiming.onCancel} className="pill-btn pill-sm pill-ghost min-h-11 shrink-0">Cancel</button>
+        </section>
       )}
       {offer && (
         <section ref={cardRef} aria-label="Picked sight" className="city-card">

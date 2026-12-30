@@ -5,9 +5,11 @@ import * as europe from './europe';
 import * as home from './home';
 import * as japan from './japan';
 import * as nature from './nature';
+import * as outings from './outings';
 import type { Region } from './regions';
 import * as streets from './streets';
 import * as towers from './towers';
+import * as wonders from './wonders';
 
 /** Every model by name. Most are one real place; the local ones look the way they would in that part of the world. */
 
@@ -52,11 +54,21 @@ const plans = {
   globePark: one(streets.globePark),
   wheel: one(streets.wheelBase, { wheel: { at: [0, 1.95, 0], build: streets.wheelRim } }),
   plaza: local((region) => streets.plaza(region), { size: 0.9 }),
-  temple: local((region, country) => streets.templeIn(region, country)),
+  temple: local((region, country) => (country === 'BT' ? wonders.dzong : country === 'NP' ? wonders.tieredTemple : streets.templeIn(region, country))),
   mosque: local((region) => streets.mosqueIn(region)),
   church: local((region) => streets.churchIn(region)),
   palace: local((region) => (region === 'china' ? china.forbiddenCity : region === 'japan' ? japan.nijo : region === 'india' ? asia.redFort : region === 'desert' ? asia.sandMosque : streets.palaceIn(region))),
-  castle: local((region) => (region === 'japan' ? japan.himeji : region === 'china' ? china.cityGate : region === 'korea' ? asia.koreanPalace : region === 'india' ? asia.redFort : region === 'desert' || region === 'africa' ? asia.desertFort : region === 'tropics' || region === 'latin' ? asia.spanishFort : europe.europeanCastle)),
+  castle: local((region, country) => (country === 'BT' ? wonders.dzong : region === 'japan' ? japan.himeji : region === 'china' ? china.cityGate : region === 'korea' ? asia.koreanPalace : region === 'india' ? asia.redFort : region === 'desert' || region === 'africa' ? asia.desertFort : region === 'tropics' || region === 'latin' ? asia.spanishFort : europe.europeanCastle)),
+  /* Things to do, and a pin for what nobody can describe */
+  spot: local((region) => outings.spot(region), { size: 0.75 }),
+  highRises: local((region) => outings.highRises(region), { size: 1.05 }),
+  lake: local((region) => outings.lake(region), { size: 1.1 }),
+  hotSpring: local((region) => outings.hotSpring(region)),
+  balloons: local((region) => outings.balloons(region), { size: 1.1 }),
+  dunes: local((region) => outings.dunes(region), { size: 1.15 }),
+  campsite: local((region) => outings.campsite(region), { size: 0.95 }),
+  skiSlope: one(outings.skiSlope, { size: 1.3 }),
+  canyon: local((region) => outings.canyon(region), { size: 1.3 }),
   theatre: local((region) => (isEastern(region) ? home.grandTheatre : europe.theatre)),
   stadium: one(europe.stadium),
   park: local((region) => nature.park(region)),
@@ -98,6 +110,9 @@ const plans = {
   forbiddenCity: one(china.forbiddenCity, { size: 1.2 }), tiananmen: one(china.tiananmen), templeOfHeaven: one(china.templeOfHeaven), greatWall: big(china.greatWall, 1.6), summerPalace: one(china.summerPalace), hutong: one(china.hutong), birdsNest: one(china.birdsNest), cctv: one(china.cctv), lamaTemple: one(china.lamaTemple),
   cantonTower: one(towers.cantonTower), clanHall: one(china.clanHall), paleCathedral: one(europe.paleCathedral), pingAn: one(towers.pingAn), cityGate: one(china.cityGate), terracotta: one(china.terracotta, { size: 1.2 }), goosePagoda: one(china.goosePagoda), bellTower: one(china.bellTower), chineseGarden: one(china.chineseGarden, { size: 1.1 }), lingyin: one(china.lingyin), tea: one(nature.terraces('tea'), { size: 1.2 }), chinaGate: one(china.chineseTemple('cn', 1)),
 
+  /* Wonders of countries without a city list */
+  dzong: big(wonders.dzong, 1.15), tieredTemple: one(wonders.tieredTemple), stupa: local((region) => (region === 'tropics' ? asia.doiSuthep : wonders.stupa), { size: 1.1 }), lionRock: big(wonders.lionRock, 1.25), uluru: big(wonders.uluru, 1.3), petra: big(wonders.petra, 1.15), machuPicchu: big(wonders.machuPicchu, 1.3), moai: one(wonders.moai), tigersNest: big(wonders.tigersNest, 1.2), stonehenge: one(wonders.stonehenge), registan: one(wonders.registan, { size: 1.1 }), basaltChurch: one(wonders.basaltChurch), fairyCastle: big(wonders.fairyCastle, 1.2), atomium: one(wonders.atomium),
+  rockChurch: one(wonders.rockChurch), saltFlats: big(wonders.saltFlats, 1.2), borobudur: big(wonders.borobudur, 1.15), leaningTower: one(wonders.leaningTower), abbeyIsland: one(wonders.abbeyIsland, { size: 1.15, sea: 1 }), potala: big(wonders.potala, 1.25), islandChurch: one(wonders.islandChurch, { sea: 1 }),
   /* Around East and South-East Asia */
   koreanPalace: one(asia.koreanPalace, { size: 1.1 }), seoulTower: one(towers.seoulTower), hanok: one(asia.hanokVillage), lotteTower: one(towers.lotteTower), hillVillage: one(asia.hillVillage, { size: 1.15 }), seasideTemple: one(asia.seasideTemple, { sea: 1 }), seaCrater: one(nature.seaCrater, { size: 1.4, sea: 1 }), needle: one(towers.klTower),
   taipei101: one(towers.taipei101), memorialHall: one(asia.memorialHall), longshan: one(china.chineseTemple('cn', 2)), lanternVillage: one(asia.lanternVillage, { size: 1.15 }), greenPeaks: big(nature.greenPeaks), harbourClock: one(europe.harbourClock, { sea: 0.3 }), tianTan: one(asia.tianTan, { size: 1.15 }), ruinedFacade: one(asia.ruinedFacade), senadoSquare: one(europe.senadoSquare), macauTower: one(towers.macauTower), campanile: one(europe.campanile),

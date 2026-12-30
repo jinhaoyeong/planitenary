@@ -12,7 +12,7 @@ import { useDayCountries } from '../hooks/useDayCountries';
 import { PageHeader } from './ui/PageHeader';
 import { dayPlaces } from '../lib/dayRoute';
 import { cityCenters, knownCoordinates } from '../lib/placeCoordinates';
-import { daysWithPlace, stopKey, wholeCityScene, type ModelCity, type NewPlace } from '../lib/cityScenes';
+import { daysWithPlace, isListed, stopKey, wholeCityScene, type ModelCity, type NewPlace } from '../lib/cityScenes';
 import { useModelCities } from '../hooks/useModelCities';
 import { CityStage, CitySwitch } from './city/CityStage';
 
@@ -90,6 +90,8 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   const [modelCityName, setModelCityName] = useState<string | null>(null);
   /** The place picked on the map or in the list, by its stop's key. */
   const [pickedStop, setPickedStop] = useState<string | null>(null);
+  /** The stop whose spot is being chosen on the model. */
+  const [aimingAt, setAimingAt] = useState<string | null>(null);
   const [selectedCity, setSelectedCity] = useState<string>('All Cities');
   const [selectedType, setSelectedType] = useState<string>('All Locations');
   const [searchQuery, setSearchQuery] = useState('');
@@ -329,7 +331,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   const coordsOf = useMemo(() => new Map(ownCities.flatMap(({ stops }) => stops.flatMap(({ key, coords }) => (coords ? [[key, coords] as const] : [])))), [ownCities]);
 
   // Extract all locations from the itinerary
-  const allLocations = useMemo(() => {
+  const everyStop = useMemo(() => {
     // Helper to get coordinates
     const getCoordinates = (city: string, activity: Activity, key: string): [number, number] => {
       // Where the model has it: the measured place, or the one that was saved.
@@ -349,22 +351,22 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
       // A day trip's stops are filed under the place they're in: Nara, not Osaka.
       const { placeOf } = dayPlaces(day, dayIndex > 0 ? itinerary.days[dayIndex - 1] : null);
       day.activities.forEach((activity, activityIndex) => {
-        if (activity.location || activity.type !== 'travel') {
-           const city = placeOf[activityIndex] || day.city;
-           locations.push({
-             activity,
-             day: day.day,
-             city,
-             date: day.date,
-             coords: getCoordinates(city, activity, stopKey(day.day, activityIndex)),
-             dayIndex,
-             activityIndex
-           });
-        }
+        const city = placeOf[activityIndex] || day.city;
+        locations.push({
+          activity,
+          day: day.day,
+          city,
+          date: day.date,
+          coords: getCoordinates(city, activity, stopKey(day.day, activityIndex)),
+          dayIndex,
+          activityIndex
+        });
       });
     });
     return locations;
   }, [itinerary, coordsOf]);
+  // A check-in or a train without an address stands on the model, but is no place to list.
+  const allLocations = useMemo(() => everyStop.filter(({ activity }) => activity.location || activity.type !== 'travel'), [everyStop]);
 
   // Extract unique cities
   const cities = ['All Cities', ...Array.from(new Set(allLocations.map(l => l.city)))];
@@ -393,8 +395,20 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
         add: (place: NewPlace, day: number | null) => { if (day !== null) onItineraryChange({ ...itinerary, days: daysWithPlace(itinerary.days, day, place) }); },
       }
       : undefined;
-  const picked = allLocations.find((item) => keyOf(item) === pickedStop);
-  const pick = (key: string) => setPickedStop((current) => (current === key ? null : key));
+  const picked = everyStop.find((item) => keyOf(item) === pickedStop);
+  const pick = (key: string) => { setAimingAt(null); setPickedStop((current) => (current === key ? null : key)); };
+  const pickedOnModel = modelCity?.stops.find(({ key }) => key === pickedStop);
+  /** Its spot can be chosen by hand when nobody knows it, and again afterwards. */
+  const canMove = Boolean(onItineraryChange && pickedOnModel && (pickedOnModel.isRough || (picked?.activity.coordinates && !isListed(pickedOnModel.name, modelCity?.name ?? ''))));
+  /* A stop the map can't find: its spot is tapped on the model. */
+  const startAiming = () => {
+    setAimingAt(pickedStop);
+    if (window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const putStopAt = (coordinates: [number, number]) => {
+    onItineraryChange?.({ ...itinerary, days: itinerary.days.map((day) => ({ ...day, activities: day.activities.map((activity, index) => (stopKey(day.day, index) === aimingAt ? { ...activity, coordinates } : activity)) })) });
+    setAimingAt(null);
+  };
 
   // The picked place, else the first one listed, else the trip's first city.
   const centredOn = !showsModel && picked ? picked : filteredLocations[0];
@@ -404,7 +418,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   return (
     <div className="model-page">
       {showsModel ? (
-        <CityStage scene={scene} onPick={pick} size="tall" tilts adding={adding}>
+        <CityStage scene={scene} onPick={pick} size="tall" tilts adding={adding} aiming={aimingAt && pickedOnModel ? { name: pickedOnModel.name, onSpot: putStopAt, onCancel: () => setAimingAt(null) } : null}>
           <CitySwitch cities={plannedCities.map((city) => city.name)} selected={modelCity.name} onSelect={(name) => { setModelCityName(name); setPickedStop(null); }} />
         </CityStage>
       ) : (
@@ -448,6 +462,11 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
               <p className="mt-0.5 text-[15px]" style={{ color: 'var(--ink-muted)' }}>
                 Day {picked.day}{picked.activity.time ? ` at ${picked.activity.time}` : ''}{picked.activity.location ? `, ${picked.activity.location}` : ''}
               </p>
+              {pickedOnModel?.isRough && (
+                <p className="mt-1 text-[15px]" style={{ color: 'var(--ink-muted)' }}>
+                  {pickedOnModel.isUnknown ? 'The map has no place with this name, so it stands close to your other stops.' : 'It has no place of its own yet, so it stands close to your other stops.'}
+                </p>
+              )}
             </div>
             <button type="button" onClick={() => setPickedStop(null)} aria-label="Show the whole city" className="w-11 h-11 -m-1.5 grid place-items-center shrink-0" style={{ color: 'var(--ink-muted)' }}>
               <X className="w-5 h-5" />
@@ -456,6 +475,9 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
           <div className="mt-3 flex flex-wrap gap-2">
             {onOpenStop && (
               <button type="button" onClick={() => onOpenStop(keyOf(picked))} className="pill-btn pill-sm pill-primary">Open day {picked.day}</button>
+            )}
+            {canMove && (
+              <button type="button" onClick={startAiming} className="pill-btn pill-sm pill-ghost"><MapPin className="w-4 h-4" aria-hidden="true" /> {pickedOnModel?.isRough ? 'Show where it is' : 'Move it on the model'}</button>
             )}
             <a
               href={googleMapsSearchUrl([picked.activity.name, picked.activity.location, picked.city].filter(Boolean).join(' '))}

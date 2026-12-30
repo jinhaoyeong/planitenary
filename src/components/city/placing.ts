@@ -68,7 +68,7 @@ export interface Wish {
   /** How much it minds being turned another way. */
   stiff?: number;
 }
-export interface Placed { site: Site; scale: number; /** The share of it that is over water, or on land where it should be water. */ amiss: number; wet: number }
+export interface Placed { site: Site; scale: number; /** The share of it that is over water, or on land where it should be water. */ amiss: number; wet: number; /** How deep it lies in a neighbour's plot. */ crowd: number }
 
 /**
  * Finds firm ground for a model. The landmarks are drawn far larger than life,
@@ -95,9 +95,10 @@ export const settle = (land: Land, wish: Wish, others: Site[]): Placed => {
       if (best && price >= best.cost) continue;
       for (const [i, turn] of (Number.isNaN(set) ? turns : [set]).entries()) {
         const site: Site = { at, turn, wide: wide * size, deep: deep * size, mid: [mid[0] * size, mid[1] * size] };
-        let [cost, amiss, wet, low, high] = [price + i * stiff, 0, 0, Infinity, -Infinity];
+        let [cost, amiss, wet, low, high, crowd] = [price + i * stiff, 0, 0, Infinity, -Infinity, 0];
         for (const other of near) {
           const depth = overlap(site, other);
+          crowd = Math.max(crowd, depth);
           if (depth > 0.02) cost += 0.5 + depth * 5;
         }
         if (best && cost >= best.cost) continue;
@@ -113,7 +114,7 @@ export const settle = (land: Land, wish: Wish, others: Site[]): Placed => {
         amiss /= spots.length;
         // An island may as well have a little shore; a house has nothing to look for in the water.
         cost += amiss * (sea >= 1 ? 1.6 : sea ? 3 : 7) + (high - low) * 0.12;
-        if (!best || cost < best.cost) best = { site, scale: size, amiss, wet: wet / spots.length, cost };
+        if (!best || cost < best.cost) best = { site, scale: size, amiss, wet: wet / spots.length, crowd, cost };
       }
     }
   }

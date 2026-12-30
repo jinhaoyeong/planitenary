@@ -846,6 +846,9 @@ textarea.editorial-input {
   gap: 0.5rem;
 }
 .is-short .city-zoom { display: none; }
+/* While a spot is being chosen the card is under the buttons, and the names let taps through. */
+.city-zoom.is-raised { bottom: 6.6rem; }
+.is-aiming .city-label { pointer-events: none; opacity: 0.6; }
 .city-hint {
   position: absolute;
   z-index: 5;

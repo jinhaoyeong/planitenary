@@ -1,10 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CityStage, CitySwitch, type Adding } from './city/CityStage';
-import { cityOfDay, ideaKey, whereIs, type ModelCity, type ModelScene } from '../lib/cityScenes';
-import { useModelCities } from '../hooks/useModelCities';
+import { cityOfDay, foundKey, ideaKey, isWorthAsking, whatIs, whereIs, type FoundPlaces, type ModelCity, type ModelScene, type ModelStop } from '../lib/cityScenes';
+import { spotInLink } from '../lib/askMap';
+import { UNNAMED_CITY } from '../lib/cityPlaces';
+import { modelForStop, typeForLook } from '../lib/placeModels';
+import { useFoundPlaces, useModelCities } from '../hooks/useModelCities';
 import { createPortal } from 'react-dom';
 import type { ActivityType, Itinerary } from '../data';
-import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus } from 'lucide-react';
+import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus, MapPin } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { isCloudSyncOn, isSharedFilePath, uploadSharedFile } from '../lib/cloudSync';
 import { useAuth } from '../contexts/AuthContext';
@@ -23,6 +26,8 @@ type DraftItem = {
   previewText?: string;
   thumbnailUrl?: string;
   screenshotUrls?: string[];
+  /** Where somebody put it on the model by hand. */
+  coords?: [number, number];
   updatedAt?: string;
 };
 
@@ -170,6 +175,16 @@ const uploadScreenshotsToSupabase = async (fileList: FileList | null, itineraryI
 
 const newDraftId = () => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
+/** An idea as the model needs it: its name, and the city it belongs to. */
+interface IdeaPlace { key: string; name: string; type: ActivityType; city: string; country?: string; saved?: [number, number] }
+
+/** Every idea on the model: at its real place where one is known, else somewhere in its city. */
+const standIdeas = (ideas: IdeaPlace[], found: FoundPlaces): (ModelStop & { city: string })[] => ideas.map(({ key, name, type, city, saved }) => {
+  const coords = whereIs(name, city, saved, found);
+  if (coords) return { key, name, type, city, isIdea: true, coords, ...whatIs(name, city, coords, found) };
+  return { key, name, type, city, isIdea: true, isRough: true, ...(found.get(foundKey(name, city)) === null ? { isUnknown: true } : {}) };
+});
+
 export const Draft = ({
   itinerary,
   onItineraryChange,
@@ -261,7 +276,8 @@ export const Draft = ({
       screenshotUrls: (item.screenshotUrls || [])
         .filter((url) => !isDataUrl(url))
         .map((url) => normalizeMediaUrl(url))
-        .filter(Boolean)
+        .filter(Boolean),
+      coords: item.coords
     },
     updated_at: item.updatedAt || new Date().toISOString(),
     client_id: clientIdRef.current
@@ -286,6 +302,7 @@ export const Draft = ({
           .map((url) => normalizeMediaUrl(url))
           .filter(Boolean)
       : [],
+    coords: Array.isArray(record.data?.coords) && record.data.coords.length === 2 && record.data.coords.every(Number.isFinite) ? (record.data.coords as [number, number]) : undefined,
     updatedAt: record.updated_at || new Date().toISOString()
   });
 
@@ -608,8 +625,11 @@ export const Draft = ({
     const redNote = isRedNoteLink(normalizedLink);
     const editedId = editingDraft.id;
     const syncAt = new Date().toISOString();
+    // Another name is another place: it is looked up again.
+    const isRenamed = drafts.find(({ id }) => id === editedId)?.name.trim() !== editingDraft.name.trim();
     const updatedDraft: DraftItem = {
       ...editingDraft,
+      coords: isRenamed ? undefined : editingDraft.coords,
       name: editingDraft.name.trim(),
       link: normalizedLink,
       note: editingDraft.note.trim(),
@@ -646,31 +666,6 @@ export const Draft = ({
     });
   };
 
-  const finalizeDraft = (item: DraftItem) => {
-    const updatedItinerary: Itinerary = {
-      ...itinerary,
-      days: itinerary.days.map((plan) => {
-        if (plan.day !== item.day) return plan;
-        const detail = [item.note, item.link ? `Link: ${item.link}` : ''].filter(Boolean).join(' | ');
-        return {
-          ...plan,
-          activities: [
-            ...plan.activities,
-            {
-              time: item.time,
-              name: item.name,
-              description: detail || 'Added from Ideas',
-              type: item.type
-            }
-          ]
-        };
-      })
-    };
-    onItineraryChange?.(updatedItinerary);
-    localStorage.setItem(`itinerary-${itinerary.id}`, JSON.stringify(updatedItinerary));
-    removeDraft(item.id, { skipConfirm: true });
-  };
-
   const openRedNoteReader = (item: DraftItem) => {
     setReadingDraft(item);
     setReaderMode('rednote');
@@ -698,27 +693,88 @@ export const Draft = ({
     const plan = itinerary.days.find((entry) => entry.day === dayNumber);
     return plan && cityOfDay(cities, plan);
   };
-  const ideaPlaces = JSON.stringify(drafts.map((item) => ({ key: ideaKey(item.id), name: item.name, type: item.type, city: (cityOfIdea(item.day) ?? cities[0])?.name })));
+  const ideaPlaces = JSON.stringify(drafts.filter((item) => item.name.trim()).map((item) => {
+    const city = cityOfIdea(item.day) ?? cities[0];
+    return { key: ideaKey(item.id), name: item.name, type: item.type, city: city?.name ?? UNNAMED_CITY, country: city?.country, saved: item.coords ?? spotInLink(item.link) };
+  }));
+  const ideas = useMemo(() => JSON.parse(ideaPlaces) as IdeaPlace[], [ideaPlaces]);
+  const found = useFoundPlaces(useMemo(() => ideas
+    .filter((idea) => isWorthAsking({ ...idea, isRough: !whereIs(idea.name, idea.city, idea.saved) }, idea.city))
+    .map(({ name, city, country }) => ({ name, city, country })), [ideas]));
+  const ideaStops = useMemo(() => standIdeas(ideas, found), [ideas, found]);
   const shownCity = cityName ?? (drafts[0] ? cityOfIdea(drafts[0].day)?.name : undefined) ?? cities[0]?.name;
   const scene = useMemo((): ModelScene | null => {
     const city = cities.find((entry) => entry.name === shownCity);
     if (!city) return null;
-    const ideas = (JSON.parse(ideaPlaces) as { key: string; name: string; type: ActivityType; city?: string }[])
-      .filter((idea) => idea.city === city.name)
-      .map(({ key, name, type }) => {
-        const coords = whereIs(name, city.name);
-        return { key, name, type, isIdea: true, ...(coords ? { coords } : { isRough: true }) };
-      });
+    const here = ideaStops.filter((idea) => idea.city === city.name);
     return {
       kind: 'city',
-      city: { ...city, stops: [...city.stops, ...ideas] },
-      marks: [...ideas, ...(blankCities ? city.stops : [])].map(({ key }) => ({ key })),
+      city: { ...city, stops: [...city.stops, ...here] },
+      marks: [...here, ...(blankCities ? city.stops : [])].map(({ key }) => ({ key })),
       route: false,
       focus: pickedIdea,
       whole: true,
       offers: 6,
     };
-  }, [cities, shownCity, ideaPlaces, pickedIdea, blankCities]);
+  }, [cities, shownCity, ideaStops, pickedIdea, blankCities]);
+  const finalizeDraft = (item: DraftItem) => {
+    // What was found out about it goes along: where it is, and what kind of place.
+    const stop = ideaStops.find(({ key }) => key === ideaKey(item.id));
+    const type = item.type === 'other' && stop ? typeForLook(modelForStop(item.name, 'other', stop.look)) : item.type;
+    // Its day may have been taken out since; without any days it stays an idea.
+    const into = itinerary.days.find((plan) => plan.day === item.day) ?? itinerary.days[itinerary.days.length - 1];
+    if (!into) return;
+    const updatedItinerary: Itinerary = {
+      ...itinerary,
+      days: itinerary.days.map((plan) => {
+        if (plan !== into) return plan;
+        const detail = [item.note, item.link ? `Link: ${item.link}` : ''].filter(Boolean).join(' | ');
+        return {
+          ...plan,
+          activities: [
+            ...plan.activities,
+            {
+              time: item.time,
+              name: item.name,
+              description: detail || 'Added from Ideas',
+              type,
+              ...(stop?.coords && !stop.isRough ? { coordinates: stop.coords } : {})
+            }
+          ]
+        };
+      })
+    };
+    onItineraryChange?.(updatedItinerary);
+    localStorage.setItem(`itinerary-${itinerary.id}`, JSON.stringify(updatedItinerary));
+    removeDraft(item.id, { skipConfirm: true });
+  };
+  /* Where an idea stands, and choosing another spot for it on the model. */
+  const [placing, setPlacing] = useState<DraftItem | null>(null);
+  const whereText = (item: DraftItem): string | null => {
+    const stop = ideaStops.find(({ key }) => key === ideaKey(item.id));
+    if (!stop || !scene || stop.city === UNNAMED_CITY) return null;
+    if (item.coords) return 'On the model at the spot you chose';
+    if (spotInLink(item.link)) return 'On the model where its map link points';
+    if (!stop.isRough) return 'On the model at its real place';
+    if (!isWorthAsking(stop, stop.city)) return `No fixed place, so it stands near the middle of ${stop.city}`;
+    if (stop.isUnknown) return `The map has no place with this name, so it stands near the middle of ${stop.city}`;
+    return navigator.onLine ? 'Looking for it on the map…' : 'It is looked up on the map once you are online';
+  };
+  const startPlacing = (item: DraftItem) => {
+    setCityName(cityOfIdea(item.day)?.name ?? null);
+    setPickedIdea(null);
+    setPlacing(item);
+    if (window.innerWidth < 1024) window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  const putIdeaAt = (coords: [number, number]) => {
+    const target = drafts.find(({ id }) => id === placing?.id);
+    setPlacing(null);
+    if (!target) return;
+    const moved: DraftItem = { ...target, coords, updatedAt: new Date().toISOString() };
+    setDrafts((prev) => prev.map((item) => (item.id === moved.id ? moved : item)));
+    void upsertDraftRemote(moved);
+    setPickedIdea(ideaKey(moved.id));
+  };
   /** Before there are days a sight is kept for them; afterwards it is saved as an idea. */
   const adding: Adding = blankCities && onWish
     ? { days: [], add: onWish }
@@ -727,7 +783,7 @@ export const Draft = ({
       kept: 'Saved to your ideas',
       add: (place, _day, city) => {
         const firstDay = itinerary.days.find((plan) => cityOfDay(cities, plan)?.name === city);
-        const idea: DraftItem = { id: newDraftId(), name: place.name, link: '', note: '', day: firstDay?.day ?? 1, time: '', type: place.type, isRedNote: false, screenshotUrls: [], updatedAt: new Date().toISOString() };
+        const idea: DraftItem = { id: newDraftId(), name: place.name, link: '', note: '', day: firstDay?.day ?? 1, time: '', type: place.type, isRedNote: false, screenshotUrls: [], coords: place.coords, updatedAt: new Date().toISOString() };
         setCityName(city);
         setDrafts((prev) => sortDraftsNewestFirst([idea, ...prev]));
         void upsertDraftRemote(idea);
@@ -755,7 +811,7 @@ export const Draft = ({
   return (
     <div className="model-page">
       {scene && (
-        <CityStage scene={scene} onPick={pickOnModel} adding={adding}>
+        <CityStage scene={scene} onPick={pickOnModel} adding={adding} aiming={placing && { name: placing.name, onSpot: putIdeaAt, onCancel: () => setPlacing(null) }}>
           <CitySwitch cities={cities.map((city) => city.name)} selected={shownCity ?? ''} onSelect={(name) => { setCityName(name); setPickedIdea(null); }} />
         </CityStage>
       )}
@@ -998,8 +1054,13 @@ export const Draft = ({
                       <button type="button" onClick={() => lookAtIdea(item)} className="text-left" aria-pressed={pickedIdea === ideaKey(item.id)}>{item.name}</button>
                     </h3>
                     <p className="text-[15px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>
-                      Might fit day {item.day}{item.time ? ` at ${item.time}` : ''}{cityOfIdea(item.day) ? `, ${cityOfIdea(item.day)?.name}` : ''}
+                      {itinerary.days.length ? <>Might fit day {item.day}{item.time ? ` at ${item.time}` : ''}{cityOfIdea(item.day) ? `, ${cityOfIdea(item.day)?.name}` : ''}</> : 'It can go into the plan once your trip has days'}
                     </p>
+                    {whereText(item) && (
+                      <p className="mt-1 flex items-start gap-1.5 text-sm leading-snug" style={{ color: 'var(--ink-muted)' }} role="status">
+                        <MapPin className="w-4 h-4 mt-px shrink-0" aria-hidden="true" /> {whereText(item)}
+                      </p>
+                    )}
                     {item.isRedNote && (
                       <span className="inline-flex mt-2 px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-[10px] font-semibold text-rose-600 dark:text-rose-300">
                         RedNote
@@ -1081,13 +1142,23 @@ export const Draft = ({
                   </div>
                 )}
                 {item.note && <p className="text-sm text-slate-600 dark:text-slate-300 whitespace-pre-wrap">{item.note}</p>}
-                <button
-                  onClick={() => finalizeDraft(item)}
-                  className="pill-btn pill-primary w-full sm:w-auto justify-center min-h-12"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Move into the plan
-                </button>
+                <div className="flex flex-col sm:flex-row flex-wrap gap-2">
+                  {itinerary.days.length > 0 && (
+                    <button
+                      onClick={() => finalizeDraft(item)}
+                      className="pill-btn pill-primary w-full sm:w-auto justify-center min-h-12"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      Move into the plan
+                    </button>
+                  )}
+                  {whereText(item) && (
+                    <button type="button" onClick={() => startPlacing(item)} className="pill-btn pill-ghost w-full sm:w-auto justify-center min-h-12">
+                      <MapPin className="w-4 h-4" aria-hidden="true" />
+                      {ideaStops.some(({ key, isRough }) => key === ideaKey(item.id) && isRough) ? 'Show where it is' : 'Move it on the model'}
+                    </button>
+                  )}
+                </div>
               </>
             )}
           </div>

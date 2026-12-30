@@ -89,6 +89,36 @@ export const placeOn = (frame: MapFrame) => {
   };
 };
 
+/**
+ * The real building at a place: the one it stands in, else the largest close by.
+ * Its outline is in metres from its own middle, east and south by turns.
+ */
+export const buildingAt = (map: CityMap, at: [number, number]): { ring: number[]; height: number } | undefined => {
+  const [x, y] = placeOn(map)(at);
+  const metre = (map.half * 2) / EXTENT;
+  let best: { line: Line; height: number } | undefined;
+  let most = 0;
+  for (const { rings: [line], height, isGuess } of map.buildings) {
+    if (isGuess || !line || line.length < 6 || Math.hypot(line[0] - x, line[1] - y) * metre > 400) continue;
+    let [area, away, isIn] = [0, Infinity, false];
+    for (let i = 0, j = line.length - 2; i < line.length; j = i, i += 2) {
+      const [ax, ay, bx, by] = [line[j], line[j + 1], line[i], line[i + 1]];
+      area += ax * by - bx * ay;
+      away = Math.min(away, Math.hypot(bx - x, by - y) * metre);
+      if (ay > y !== by > y && x < ((bx - ax) * (y - ay)) / (by - ay) + ax) isIn = !isIn;
+    }
+    const size = (Math.abs(area) / 2) * metre * metre;
+    if (isIn ? size < 40 : away > 80 || size < 400) continue;
+    const worth = isIn ? 1e9 : size / (1 + away / 30);
+    if (worth > most) [best, most] = [{ line, height }, worth];
+  }
+  if (!best) return undefined;
+  const { line, height } = best;
+  const [xs, ys] = [line.filter((_, i) => i % 2 === 0), line.filter((_, i) => i % 2)];
+  const [midX, midY] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2];
+  return { ring: line.map((value, i) => Math.round((value - (i % 2 ? midY : midX)) * metre * 10) / 10), height };
+};
+
 /** Metres between two real places. */
 export const metresBetween = ([aLat, aLng]: [number, number], [bLat, bLng]: [number, number]) => {
   const rad = Math.PI / 180;

@@ -548,7 +548,8 @@ export const placesOnMap = (map: CityMap): CityPlace[] =>
     const named = modelNamed(name);
     // Maps file palaces under castles, so there the name decides.
     const isTold = kind === 'sight' || kind === 'viewpoint' || kind === 'park' || (kind === 'castle' && named === 'palace');
-    const shape = (isTold ? named : undefined) ?? usual;
+    // Something to see that nothing says more about has no model of its own: it is shown as the building that stands there.
+    const shape = (isTold ? named : undefined) ?? (kind === 'sight' ? undefined : usual);
     const words = wordsOf(name);
     return {
       id: `map-${plainText(name).replace(/ /g, '-') || name}`,
