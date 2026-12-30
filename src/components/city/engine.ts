@@ -39,7 +39,8 @@ import type { ModelCity, ModelScene, ModelStop } from '../../lib/cityScenes';
 import { modelForStop } from '../../lib/placeModels';
 import { makeBirds } from './birds';
 import { bounce, createBounce } from './bounce';
-import { createFinish, type Quality } from './finish';
+import { createFinish } from './finish';
+import { LEVELS, makePace } from './pace';
 import { Kit, soft, type P2, type P3 } from './kit';
 import { FLOOR, FOOT, TRACK_WIDE, SHED, trackShape, edgeShape, landShape, layBoats, layLand, layRails, paintGround, pictureOf, squareCanvas, streetTrees, treeSpots, type Land, type Spot, type Way } from './land';
 import { atOnce, paced, type Steps } from './steps';
@@ -222,6 +223,8 @@ const TOWN_TURN = 0.55;
 const PLOT_ACROSS = 78;
 /** The most dots one picture is drawn with. */
 const MOST_DOTS = 4.2e6;
+/** On a phone, whose graphics share its memory with everything else: every dot of the stage on a page, a little less when it fills the screen. */
+const MOST_ON_PHONE = 1.7e6;
 /** How near one can go while looking around. */
 const CLOSEST = 1.7;
 /** How many cities stay built, for going back and forth quickly. */
@@ -250,20 +253,23 @@ const createEngine = (): CityEngine => {
   };
   // After sleep, or when another page crashed the graphics, all that was drawn once is gone: it is built anew.
   canvas.addEventListener('webglcontextlost', () => {
-    losses += 1;
+    // Phones also take the drawing away while another app is in front. That says nothing about what this one can carry.
+    if (!document.hidden && performance.now() - backSince > 3000) losses += 1;
     engine = null;
     renderer.dispose();
     onLost?.();
   });
   const finish = createFinish(renderer);
   const bouncing = createBounce(renderer);
-  /** Everything first; less of the finish, then fewer dots, on a device that cannot keep up. */
-  const STEPS: [quality: Quality, ratio: number][] = [[2, 2], [1, 2], [1, 1.5], [0, 1.5], [0, 1.1]];
   /** A phone or a tablet, which gets fewer houses and plants. */
   const isCoarse = window.matchMedia('(pointer: coarse)').matches;
-  let step = Math.min(STEPS.length - 1, (isCoarse ? 1 : 0) + losses);
+  const mostDots = isCoarse && Math.min(window.screen.width, window.screen.height) < 600 ? MOST_ON_PHONE / (1 + losses) : MOST_DOTS;
   /** On a large sharp screen a little less than every dot is drawn; nobody sees it, and it keeps the picture moving. */
-  const ratioNow = () => Math.min(window.devicePixelRatio || 1, STEPS[step][1], Math.max(1, Math.sqrt(MOST_DOTS / Math.max(1, root.clientWidth * root.clientHeight))));
+  const ratioAt = (share: number) => Math.max(1, Math.min(window.devicePixelRatio || 1, Math.sqrt(mostDots / Math.max(1, root.clientWidth * root.clientHeight))) * share);
+  /** How much is drawn, by how well the device keeps up. */
+  const pace = makePace((isCoarse ? 1 : 0) + losses, (level) => ratioAt(LEVELS[level].share), () => setDots());
+  const qualityNow = () => LEVELS[pace.level].quality;
+  const ratioNow = () => ratioAt(LEVELS[pace.dots].share);
 
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const scene = new Scene();
@@ -457,7 +463,7 @@ const createEngine = (): CityEngine => {
       camera.layers.set(FIRST);
       group.visible = true;
       renderer.shadowMap.needsUpdate = part.castShadow;
-      for (const target of STEPS[step][0] > 0 ? [finish.target, bouncing.seen] : [finish.target]) {
+      for (const target of qualityNow() > 0 ? [finish.target, bouncing.seen] : [finish.target]) {
         renderer.setRenderTarget(target);
         renderer.render(scene, camera);
       }
@@ -470,7 +476,7 @@ const createEngine = (): CityEngine => {
       await nextFrame();
     }
     lights.forEach((light) => light.layers.disable(FIRST));
-    if (STEPS[step][0] > 0) bouncing.draw(scene, 0, 0, 10);
+    if (qualityNow() > 0) bouncing.draw(scene, 0, 0, 10);
   };
   /** Nothing is drawn while the code for it is being made. */
   let isHeld = 0;
@@ -2227,7 +2233,7 @@ const createEngine = (): CityEngine => {
   /** Draws the city as the water sees it: from below, upside down. */
   const reflect = () => {
     const level = onShow?.waterAt ?? null;
-    const isOn = STEPS[step][0] === 2 && level !== null;
+    const isOn = qualityNow() === 2 && level !== null;
     cityNow.mirrored.value = isOn ? 1 : 0;
     if (!isOn || level === null) return;
     camera.updateMatrixWorld();
@@ -2252,42 +2258,24 @@ const createEngine = (): CityEngine => {
     renderer.setRenderTarget(null);
   };
 
-  /** Counts how long frames take while something moves, and draws less when they take too long. */
-  const pace = { frames: 0, spent: 0, gaps: 0 };
-  const keepPace = (spent: number) => {
-    if ((onShow?.risen ?? 1) < 1) return;
-    // One long gap is a pause, or a city being built; one after another is a device that can't keep up.
-    if (spent > 0.12) {
-      pace.gaps = spent < 0.9 ? pace.gaps + 1 : 0;
-      if (pace.gaps < 6 || step >= STEPS.length - 1) return;
-      Object.assign(pace, { frames: 0, spent: 0, gaps: 0 });
-      step += 1;
-      resize();
-      return;
-    }
-    pace.gaps = 0;
-    pace.frames += 1;
-    pace.spent += spent;
-    if (pace.frames < 40) return;
-    const usual = pace.spent / pace.frames;
-    Object.assign(pace, { frames: 0, spent: 0 });
-    if (usual < 0.028 || step >= STEPS.length - 1) return;
-    step += 1;
-    resize();
+  /** Gives every picture on the way to the screen as many dots as are to be drawn now. */
+  const setDots = () => {
+    const [width, height, ratio] = [root.clientWidth, root.clientHeight, ratioNow()];
+    if (!width || !height) return;
+    renderer.setPixelRatio(ratio);
+    renderer.setSize(width, height, false);
+    finish.resize(width, height, ratio);
+    mirror.setSize(Math.round((width * ratio) / 2), Math.round((height * ratio) / 2));
+    const { x, y } = renderer.getDrawingBufferSize(new Vector2());
+    wakes.resize(x, y);
+    cityNow.wakeDot.value.set(1 / x, 1 / y, 0);
   };
-
   const resize = () => {
     const width = root.clientWidth;
     const height = root.clientHeight;
     if (!width || !height) return;
     const before = camera.aspect;
-    renderer.setPixelRatio(ratioNow());
-    renderer.setSize(width, height, false);
-    finish.resize(width, height, ratioNow());
-    mirror.setSize(Math.round((width * ratioNow()) / 2), Math.round((height * ratioNow()) / 2));
-    const { x, y } = renderer.getDrawingBufferSize(new Vector2());
-    wakes.resize(x, y);
-    cityNow.wakeDot.value.set(1 / x, 1 / y, 0);
+    setDots();
     camera.aspect = width / height;
     // Setting the offset also works out the picture anew.
     camera.setViewOffset(width, height, 0, coveredNow / 2, width, height);
@@ -2346,7 +2334,9 @@ const createEngine = (): CityEngine => {
     frame = requestAnimationFrame(draw);
     // Once everything has arrived, only the small movements are left: half the frames will do.
     if (settledFor > 20 && time - last < 30) return;
-    if (settledFor < 2) keepPace((time - last) / 1000);
+    if (asked.size || (onShow?.risen ?? 1) < 1) pace.pause();
+    else if (settledFor < 2) pace.moving((time - last) / 1000);
+    else if (settledFor > 24) pace.resting((time - last) / 1000);
     const elapsed = Math.min(0.05, (time - last) / 1000 || 0.016);
     last = time;
     const follow = calm.matches ? 1 : 1 - Math.exp(-elapsed * haste);
@@ -2463,7 +2453,7 @@ const createEngine = (): CityEngine => {
     camera.updateMatrixWorld();
     world.sun.value.copy(SUN_WAY).transformDirection(camera.matrixWorldInverse);
     if (!calm.matches) world.time.value = (time / 1000) % 3600;
-    bounce.uClouds.value.set(world.time.value * 0.011 + 3, onShow && STEPS[step][0] > 0 ? 0.42 * (1 - night.value) : 0);
+    bounce.uClouds.value.set(world.time.value * 0.011 + 3, onShow && qualityNow() > 0 ? 0.42 * (1 - night.value) : 0);
     drift.uniforms.uMiddle.value.set(now.x, now.y, now.z);
     drift.uniforms.uSpan.value = Math.max(9, Math.min(44, now.away * 0.62));
     drift.uniforms.uDot.value = root.clientHeight * ratioNow() * 0.0095;
@@ -2475,11 +2465,13 @@ const createEngine = (): CityEngine => {
     walker.scale.setScalar(dotSize(now.away));
     reflect();
     cityNow.wakeDot.value.z = onShow?.traffic && !calm.matches && wakes.draw(onShow.traffic.wakes, camera) ? 1 : 0;
-    finish.draw(scene, camera, { quality: STEPS[step][0], night: night.value, away: now.away, reach: Math.max(0.1, Math.min(0.9, now.away * 0.03)), haze, time: world.time.value });
+    finish.draw(scene, camera, { quality: qualityNow(), night: night.value, away: now.away, reach: Math.max(0.1, Math.min(0.9, now.away * 0.03)), haze, time: world.time.value });
     placeLabels();
     rebound.since += 1;
-    if (!onShow || STEPS[step][0] < 1) bouncing.off();
-    else if (rebound.isDue && (rebound.since > 12 || settledFor > 2)) {
+    if (!onShow || qualityNow() < 1) {
+      bouncing.off();
+      rebound.isDue = true;
+    } else if (rebound.isDue && (rebound.since > 12 || settledFor > 2)) {
       // Once more after the last change, so that the light goes round a second corner.
       rebound.isDue = settledFor < 6;
       rebound.since = 0;
@@ -2823,6 +2815,9 @@ const createEngine = (): CityEngine => {
 let engine: CityEngine | null = null;
 /** How often the device let go of the drawing. Each time it starts a little lighter. */
 let losses = 0;
+/** When the page last came back to the front. */
+let backSince = -Infinity;
+document.addEventListener('visibilitychange', () => { if (!document.hidden) backSince = performance.now(); });
 const MOST_LOSSES = 3;
 
 /** The one model of the app: every page borrows it, so it is built once and glides from page to page. Throws where 3D can't be drawn. */
