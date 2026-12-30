@@ -1,5 +1,6 @@
 import { BufferAttribute, BufferGeometry, Color, MeshStandardMaterial, Vector3, type Texture } from 'three';
 import { bounced } from './bounce';
+import { PANES } from './panes';
 import { WIND } from './wind';
 
 /**
@@ -103,7 +104,7 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       vFlat = uv;${SWAY}
       transformed.y = min(transformed.y, uTop);`)}`;
     shader.fragmentShader = `uniform float uOn;uniform float uNight;uniform float uBoard;uniform float uTime;uniform vec3 uWindow;uniform vec3 uSun;uniform vec3 uPink;
-      varying vec2 vSpot;varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${GRAIN}\n${DUSK}\n${shader.fragmentShader
+      varying vec2 vSpot;varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${GRAIN}\n${DUSK}\n${PANES}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       float stuff = floor(vStuff + .5);
       // Overgrown ground looks like leaves, but no wind moves it.
@@ -117,16 +118,18 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       if (stuff < .5 || stuff > 17.5) { // paint, and cloth
         rough = .86;
       } else if (stuff < 1.5) { // a wall with windows set into it
-        vec2 g = vec2(vFlat.x / .125, vFlat.y / .165); vec2 c = fract(g); float b = fadeOf(g);
-        float pane = step(.24, c.x) * step(c.x, .78) * step(.24, c.y) * step(c.y, .8);
-        float sill = step(.2, c.x) * step(c.x, .82) * step(.17, c.y) * step(c.y, .24);
-        float chance = hash21(floor(g) + 7.);
-        float shade = 1. - .5 * smoothstep(.62, .8, c.y) - .3 * smoothstep(.34, .24, c.x);
-        vec3 inside = mix(vec3(.07, .1, .14), vec3(.2, .27, .34), chance) * shade;
-        tone = mix(mix(tone, tone * 1.12, sill * (1. - b)), inside, mix(pane, .3, b) * .9);
-        rough = mix(.85, .16, pane * (1. - b)); mirror = 1. + pane * (1. - b) * 1.4;
-        slope = vec2((step(.2, c.x) * step(c.x, .24) - step(.78, c.x) * step(c.x, .82)), (step(.8, c.y) * step(c.y, .85) - step(.17, c.y) * step(c.y, .2))) * -.5 * (1. - b);
-        glow = uWindow * mix(pane * step(.42, chance) * (.6 + .6 * chance), .16, b); turn = mix(hash21(floor(g) + 31.), .5, b);
+        vec2 at = vFlat / .165; vec2 cell = vec2(.125 / .165, 1.); vec2 id = floor(at / cell); vec2 p = at - id * cell;
+        vec3 far1 = dFdx(-vViewPosition); vec3 far2 = dFdy(-vViewPosition); vec2 d1 = dFdx(vFlat); vec2 d2 = dFdy(vFlat); float turned = d1.x * d2.y - d1.y * d2.x; turned = turned < 0. ? -1. : 1.;
+        vec3 seen = normalize(vViewPosition); vec3 right = (far1 * d2.y - far2 * d1.y) * turned; vec3 high = (far2 * d1.x - far1 * d2.x) * turned;
+        LOOK = clamp(-vec2(dot(seen, right) * inversesqrt(max(dot(right, right), 1e-20)), dot(seen, high) * inversesqrt(max(dot(high, high), 1e-20))) / max(.1, dot(seen, normalize(vNormal))), -6., 6.);
+        DOT = max(fwidth(at) * 1.1, 1e-4); FINE = smoothstep(.13, .05, max(DOT.x, DOT.y)); float b = farOf(cell);
+        vec3 facing = cross(dFdx(vOwn), dFdy(vOwn)); facing *= inversesqrt(max(dot(facing, facing), 1e-20));
+        float chance = hash21(id + 7. + floor(facing.xz * 2.4 + .5) * 5.); float lit = step(.6, chance) * (.45 + .75 * fract(chance * 19.));
+        Front f = Front(tone, vec3(0.), vec2(0.), 0.); vec4 r = vec4(.17, .26, .59, .82);
+        ledge(f, vec4(r.x - .05, r.y - .06, r.z + .05, r.y), p, mix(tone, vec3(.8, .77, .71), .6));
+        window(f, p, r, cell, tone, mix(vec3(.8, .78, .73), tone, .3), .1, 2., .66, chance, lampTone(fract(chance * 37.)) * lit);
+        tone = mix(f.tone, mix(tone, vec3(.2, .22, .25), .26), b); glow = mix(f.glow, uWindow * .13, b);
+        slope = f.slope; f.shine *= 1. - b; rough = mix(.85, .14, min(1., f.shine)); mirror = 1. + f.shine; turn = mix(hash21(id + 31.), .5, b);
       } else if (stuff < 2.5) { // roof tiles: ribs down the slope, courses across it
         vec2 g = vec2(vFlat.x / .062, vFlat.y / .1); vec2 c = fract(g); float b = fadeOf(g);
         float rib = sin(c.x * 6.2832);
@@ -136,12 +139,13 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
         rough = .46 + .2 * mottle;
       } else if (stuff < 3.5) { // a curtain of glass
         vec2 g = vec2(vFlat.x / .1, vFlat.y / .13); vec2 c = fract(g); float b = fadeOf(g);
-        float bar = max(step(.9, c.x), step(.86, c.y));
-        float chance = hash21(floor(g));
-        slope = (vec2(hash21(floor(g) + 3.), hash21(floor(g) + 9.)) - .5) * .07 * (1. - b);
-        tone = mix(tone * (.8 + .4 * mix(chance, .5, b)), vec3(.62, .66, .7), mix(bar, .14, b) * .55);
+        // Thin posts, floors, and offices lit from their ceilings: rows of rooms are one hall.
+        vec2 thick = max(fwidth(g), 1e-4); float bar = max(clamp((.05 - abs(fract(c.x + .5) - .5)) / thick.x + .5, 0., 1.), clamp((.09 - abs(fract(c.y + .5) - .5)) / thick.y + .5, 0., 1.)); if (max(thick.x, thick.y) < 1e-3 && dot(vFlat, vFlat) < 1e-9) bar = 0.;
+        float chance = hash21(floor(g)); float hall = hash21(vec2(floor(g.x / 3.), floor(g.y)) + 5.);
+        slope = (vec2(hash21(floor(g) + 3.), hash21(floor(g) + 9.)) - .5) * .06 * (1. - b);
+        tone = mix(tone * (.76 + .4 * mix(chance, .5, b)), vec3(.56, .6, .64), mix(bar, .16, b) * .6);
         rough = mix(.07, .4, bar * (1. - b)); shine = .35; mirror = 1.9;
-        glow = uWindow * mix((1. - bar) * step(.5, chance) * (.3 + .7 * hash21(floor(g) + 5.)), .3, b) * .8; turn = mix(hash21(floor(g) + 31.), .5, b);
+        glow = mix(uWindow, vec3(.8, .88, .95), step(.6, fract(hall * 7.)) * .6) * mix((1. - bar) * step(.62, hall) * step(.14, chance) * (.16 + .7 * smoothstep(.1, .95, c.y)) * (.6 + .5 * fract(hall * 19.)), .15, b); turn = mix(hash21(floor(g) + 31.), .5, b);
       } else if (stuff < 4.5) { // cut stone
         vec2 g = vec2(vFlat.x / .2, vFlat.y / .1); g.x += step(.5, fract(g.y * .5)) * .5; vec2 c = fract(g); float b = fadeOf(g);
         float joint = max(step(.95, c.x), step(.9, c.y));
@@ -159,9 +163,11 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
         slope = (vec2(noise3(vOwn * 20.), noise3(vOwn * 20. + 7.)) - .5) * .12;
         glow = tone * .1;
       } else if (stuff < 7.5) { // leaves and blossom, which let the light through
-        float leaf = grain(vOwn * 21.);
-        tone *= vec3(.84, .86, .8) * (.6 + .74 * leaf);
-        slope = (vec2(noise3(vOwn * 30.), noise3(vOwn * 30. + 5.)) - .5) * 1.1;
+        float leaf = grain(vOwn * 21.); float tufts = noise3(vOwn * 9. + 3.); vec3 sky = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz);
+        // Dark in the hollows and underneath, light and a little yellow on top.
+        float lit2 = smoothstep(-.7, .9, sky.y + (tufts - .5) * 1.1);
+        tone *= vec3(.84, .86, .8) * (.52 + .66 * leaf) * mix(vec3(.62, .7, .74), vec3(1.2, 1.13, .92), lit2);
+        slope = (vec2(noise3(vOwn * 30.), noise3(vOwn * 30. + 5.)) - .5) * 1.3 + (vec2(tufts, noise3(vOwn * 9. + 8.)) - .5) * .9;
         rough = .95; through = .36; mirror = .3;
       } else if (stuff < 8.5) { // lanterns and lamps
         glow = tone * (.9 + .6 * smoothstep(.2, .8, mottle)) * 1.5; through = .5; tone *= 1.05;
@@ -213,7 +219,7 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
         // One of many: its own colour where it is painted, not on glass, tyres and lamps.
         if (stuff < .5 || (stuff > 6.5 && stuff < 7.5)) tone *= vColor.rgb;
       #endif
-      diffuseColor.rgb = diffuse * tone;`)
+      diffuseColor.rgb = diffuse * tone * mix(vec3(1.), vec3(.8, .85, .88), uNight * step(-.5, uOn));`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = shine;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -277,7 +283,7 @@ export const signallingMaterial = () => {
     paint.call(material, shader, renderer);
     shader.vertexShader = `attribute float bulb;attribute vec3 lit;varying float vLit;\n${shader.vertexShader.replace('vOwn = position;', 'vOwn = position; vLit = bulb < .5 ? -1. : bulb < 1.5 ? max(lit.x, .32) : bulb < 2.5 ? lit.y : bulb < 3.5 ? lit.z : lit.x;')}`;
     shader.fragmentShader = `varying float vLit;\n${shader.fragmentShader
-      .replace('diffuseColor.rgb = diffuse * tone;', 'if (vLit > -.5) tone *= mix(.13, 1., vLit);\n      diffuseColor.rgb = diffuse * tone;')
+      .replace('diffuseColor.rgb = diffuse * tone', 'if (vLit > -.5) tone *= mix(.13, 1., vLit);\n      diffuseColor.rgb = diffuse * tone')
       .replace('(isLamp ? mix(.1, 1.7, lampAt(turn))', '(isLamp ? (vLit < -.5 ? mix(.1, 1.7, lampAt(turn)) : vLit * mix(1.2, 2.2, uNight))')}`;
   };
   material.customProgramCacheKey = () => 'signalling';

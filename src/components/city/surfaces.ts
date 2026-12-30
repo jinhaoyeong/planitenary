@@ -7,7 +7,7 @@ import { DUSK, GRAIN, world } from './materials';
 import type { Region } from './models/regions';
 import { TWO_LANES } from './streets';
 import { DETAIL } from './textures';
-import { TOWNS } from './townLooks';
+import type { TownLook } from './townLooks';
 import { WIND, WIND_WAY } from './wind';
 
 /** What the land, the water and the ordinary buildings are made of. The landmarks' own materials are in materials.ts. */
@@ -32,6 +32,9 @@ export const cityNow = {
   roofs: { value: Array.from({ length: 6 }, () => new Color('#8a7f78')) },
   /** Shutters by the windows, timber fronts, lit signs over the shops, and balconies. */
   habits: { value: new Vector4() },
+  /** How many houses are of brick and how many of small tiles, and what colour that brick is. */
+  brick: { value: new Vector2() },
+  brickTone: { value: new Color('#a3614c') },
   /** Its bare earth, how much of that is sand, and its grass: in the shade, in the light, and at the tips. */
   soil: { value: new Color('#bfae9b') },
   sand: { value: 0 },
@@ -52,11 +55,12 @@ export const cityNow = {
 };
 
 /** Paints ordinary buildings the way they are in that part of the world. */
-export const wearRegion = (region: Region) => {
-  const { walls, roofs, signs, slabs } = TOWNS[region];
+export const wearRegion = (region: Region, { walls, roofs, signs, slabs, shutters = 0, timber = 0, brick = [0, 0], brickTone = '#a3614c' }: TownLook) => {
   cityNow.walls.value.forEach((colour, i) => colour.set(walls[i % walls.length]));
   cityNow.roofs.value.forEach((colour, i) => colour.set(roofs[i % roofs.length]));
-  cityNow.habits.value.set(['south', 'tropics', 'latin', 'africa', 'north'].includes(region) ? 1 : 0, region === 'japan' ? 1 : region === 'china' ? 0.45 : 0, signs ? 1 : 0.35, slabs || region === 'japan' ? 1 : 0.6);
+  cityNow.habits.value.set(shutters, timber, signs ? 1 : 0.35, slabs ? 1 : 0.6);
+  cityNow.brick.value.set(...brick);
+  cityNow.brickTone.value.set(brickTone);
   const [soil, sand, ...grass] = LANDS[region] ?? LANDS.other;
   cityNow.soil.value.set(soil);
   cityNow.sand.value = sand;
@@ -118,7 +122,9 @@ export const groundMaterial = ({ picture, side, close, patch }: Ground, cover: {
       if (paint.b > .5) discard;
       vec3 upward = normalize(vFacing);
       vec2 at = vWorld.xz; vec2 turned = mat2(.8, .6, -.6, .8) * at;
-      vec4 lumps = detail(turned * .37, SOIL); vec4 blades = detail(at * 1.25, GRASS); vec4 blades2 = detail(turned * .57, GRASS);
+      // Up close everything has a finer grain of its own, the size of real slabs and blades.
+      float close1 = smoothstep(15., 5., length(vViewPosition));
+      vec4 lumps = detail(turned * .37, SOIL); vec4 blades = mix(detail(at * 1.25, GRASS), detail(turned * 5.3, GRASS), close1 * .72); vec4 blades2 = detail(turned * .57, GRASS);
       // Grass does not end in a ruled line: its edge is as uneven as it is.
       vec2 stray = (vec2(blades.z, blades2.z) - .5) * .05 + (lumps.xy - .5) * .05;
       float lawn = mix(texture2D(uPicture, vMap + stray / uSide * .5).g, texture2D(uClose, near + stray / uSide * .5 / uPatch.z).g, uPatch.w * (1. - smoothstep(.45, .49, max(fromEdge.x, fromEdge.y))));
@@ -127,7 +133,7 @@ export const groundMaterial = ({ picture, side, close, patch }: Ground, cover: {
       float isPaved = smoothstep(.07, .17, paint.r) * (1. - isRoad);
       float broad = noise3(vec3(at * .5, 2.)) * .6 + noise3(vec3(at * 2.1, 5.)) * .4;
       vec4 trees = detail(turned * .62, WOODS);
-      vec4 earth = detail(at * 1.05, SOIL); vec4 dunes = detail(turned * .9, SAND); vec4 slabs = detail(at * 1.9, PAVING); vec4 tar = detail(at * 1.7, ASPHALT);
+      vec4 earth = detail(at * 1.05, SOIL); vec4 dunes = detail(turned * .9, SAND); vec4 slabs = detail(at * 5.6, PAVING); vec4 tar = mix(detail(at * 1.7, ASPHALT), detail(at * 6.1, ASPHALT), close1 * .7);
       vec4 stone = beside(vWorld, upward, .8, ROCK);
       float steep = smoothstep(.93, .72, upward.y);
       // Grass: dark between the blades, light at their tips, dry in some places, with a few flowers. Mown lawns, and thickets where it grows wild.
@@ -147,15 +153,14 @@ export const groundMaterial = ({ picture, side, close, patch }: Ground, cover: {
       float isYard = smoothstep(.0, .22, paint.g) * (1. - isPark);
       soil = mix(soil, uPave * (.5 + .78 * slabs.z), isYard * .85) * (1. - .2 * isYard);
       vec4 cover = texture2D(uCover, vMap); float inTown = smoothstep(.12, .5, cover.r + (broad - .5) * .16);
-      // Between the houses: gardens with shrubs, paved yards, a car park with its bays, and gravel paths.
-      float plot = noise3(vec3(at * 4.3, 11.)) * .7 + noise3(vec3(at * 11., 3.)) * .3 + (lumps.z - .5) * .16;
+      // Between the houses: paved yards, and planted beds with a kerb round them. dressing.ts knows where they are, for its shrubs.
+      float plot = noise3(vec3(at * 4.3, 11.)) * .8 + noise3(vec3(at * 9., 3.)) * .2;
       vec3 garden = mix(uGrass[0] * .7, uGrass[1] * mix(vec3(.8, .92, .78), vec3(1.08, 1.02, .74), trees.a), smoothstep(.1, .8, trees.z));
       garden = mix(grass * 1.02, garden, smoothstep(.5, .62, noise3(vec3(turned * 7., 21.))));
       vec3 yard = mix(uPave * vec3(.86, .87, .88), uGrass[2], .16) * (.44 + .7 * slabs.z);
-      vec2 bays = vec2(turned.x / .021, turned.y / .062); float bay = step(.86, fract(bays.x)) * step(.2, fract(bays.y)) * (1. - fadeOf(bays));
-      vec3 park = mix(uRoad * (.7 + .7 * tar.z), uLine * .82, bay * .7);
-      float isPlanted = smoothstep(0., .09, plot - mix(.3, .44, smoothstep(.3, .9, cover.r))); float isParked = smoothstep(.27, .245, plot);
-      vec3 between1 = mix(mix(yard, park, isParked), garden, isPlanted);
+      float bed = plot - mix(.36, .5, smoothstep(.3, .9, cover.r)); float isPlanted = smoothstep(0., .012, bed);
+      vec3 between1 = mix(yard, garden, isPlanted);
+      between1 = mix(between1, uPave * 1.08, smoothstep(.02, .008, abs(bed - .012)) * close1 * .75);
       // Close to the walls there is a path all round.
       between1 = mix(between1, yard * 1.04, isYard * mix(.75, .35, isPlanted));
       // The open country: fields with their rows of crops, hedges between them, some under water.
@@ -206,7 +211,9 @@ export const groundMaterial = ({ picture, side, close, patch }: Ground, cover: {
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
       // At night street lamps light the roads, the larger ones more, and a little of what lies along them.
       float beads = .62 + .5 * smoothstep(.4, .8, noise3(vec3(at * 3.2, 7.)));
-      totalEmissiveRadiance += uWindow * tone * lampAt(streetAt(at)) * (isRoad * (.62 + .85 * smoothstep(.75, .9, paint.r)) * beads + (isPaved + isYard * .5) * .4 + isLine * .5);`)}`;
+      // From near by the lamps do it themselves, one pool of light each: see dressing.ts.
+      float afar = mix(.13, 1., smoothstep(6., 21., length(vViewPosition)));
+      totalEmissiveRadiance += uWindow * tone * lampAt(streetAt(at)) * afar * (isRoad * (.5 + .7 * smoothstep(.75, .9, paint.r)) * beads + (isPaved + isYard * .5) * .34 + isLine * .5);`)}`;
   };
   return bounced(material);
 };
@@ -218,9 +225,8 @@ export const waterMaterial = () => {
   const { ground } = cityNow;
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, { uShallow: shallow, uDeep: deep, uTime: world.time, uNight: world.night, uDetail: world.detail, uPicture: ground.picture, uSide: ground.side, uMirror: cityNow.mirror, uMirrorSpot: cityNow.mirrorSpot, uMirrored: cityNow.mirrored, uWake: cityNow.wake, uWakeDot: cityNow.wakeDot });
-    withPlace(shader, '\n    vMirror = uMirrorSpot * vec4(vWorld, 1.);');
-    shader.vertexShader = `uniform mat4 uMirrorSpot;varying vec4 vMirror;\n${shader.vertexShader}`;
-    shader.fragmentShader = `uniform vec3 uShallow;uniform vec3 uDeep;uniform float uTime;uniform float uNight;uniform float uSide;uniform sampler2D uPicture;uniform sampler2D uMirror;uniform float uMirrored;uniform sampler2D uWake;uniform vec3 uWakeDot;varying vec4 vMirror;varying vec3 vWorld;varying vec3 vFacing;\n${GRAIN}\n${DETAIL}\n${WIND}\n${shader.fragmentShader
+    withPlace(shader);
+    shader.fragmentShader = `uniform vec3 uShallow;uniform vec3 uDeep;uniform float uTime;uniform float uNight;uniform float uSide;uniform sampler2D uPicture;uniform sampler2D uMirror;uniform float uMirrored;uniform sampler2D uWake;uniform vec3 uWakeDot;uniform mat4 uMirrorSpot;varying vec3 vWorld;varying vec3 vFacing;\n${GRAIN}\n${DETAIL}\n${WIND}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       // Waves of two sizes run with the wind; what boats do comes on top.
       vec2 at = vWorld.xz; float beat = uTime * .02;
@@ -229,10 +235,13 @@ export const waterMaterial = () => {
       vec2 ripple = (leaning(one) * .36 + leaning(two).yx * .26 + leaning(swell) * .2) * (.7 + .6 * gustAt(at)) + wake.xy * (.9 + 2.6 * detail(at * 1.1 - WIND * beat, RIPPLE).z);
       // The picture of the land, blurred, says how far off the bank is.
       vec2 spotOn = at / uSide * .5 + .5; float isBoard = step(max(abs(spotOn.x - .5), abs(spotOn.y - .5)), .5);
+      // Red over blue is a ramp that leads under ground.
+      if (isBoard > .5 && texture2D(uPicture, spotOn).r > .5) discard;
       float open = mix(1., smoothstep(.5, .99, textureLod(uPicture, spotOn, 4.5).b), isBoard);
       float bank = mix(1., smoothstep(.5, .95, textureLod(uPicture, spotOn, 2.6).b), isBoard);
       vec3 tone = mix(uShallow * 1.12, uDeep, clamp(open * .85 + (swell.z - .5) * .4, 0., 1.)) * (.84 + .3 * one.z);
-      float foam = (1. - bank) * smoothstep(.42, .7, one.z * .6 + two.z * .5 + .12 * sin(uTime * .8 + at.x * 5. + at.y * 4.)) * .7;
+      float brink = mix(0., 1. - smoothstep(.52, .86, textureLod(uPicture, spotOn, 1.2).b), isBoard);
+      float foam = max(brink * .62, (1. - bank) * .2) * smoothstep(.42, .7, one.z * .6 + two.z * .5 + .12 * sin(uTime * .8 + at.x * 5. + at.y * 4.));
       foam = max(foam, smoothstep(.88, 1.04, one.z * .62 + two.z * .5) * .13 * gustAt(at) * (1. - fadeOf(at * 9.)));
       float churned = smoothstep(.2, .95, wake.z * (.3 + 1.25 * detail(at * 2.3 - WIND * beat * .5, RIPPLE).z)) * .84;
       foam = max(foam, churned);
@@ -246,14 +255,16 @@ export const waterMaterial = () => {
       // What it mirrors is drawn out up and down, the way still water does it, and thrown about by the waves as one looks at them.
       vec2 lean2 = vec2(dot(ripple, vec2(viewMatrix[0].x, viewMatrix[2].x)), dot(ripple, normalize(vec2(viewMatrix[0].z, viewMatrix[2].z) + 1e-5)));
       float near = clamp(11. / length(vViewPosition), .32, 1.5);
-      vec2 spot = vMirror.xy / vMirror.w + lean2 * vec2(.014, .034) * near;
+      // A river falls a little on its way, and the mirror is level: so one looks along the ray to what stands near, and not at the water itself.
+      vec4 mirrored = uMirrorSpot * vec4(vWorld + reflect(normalize(vWorld - cameraPosition), vec3(0., 1., 0.)) * .45, 1.);
+      vec2 spot = mirrored.xy / mirrored.w + lean2 * vec2(.014, .034) * near;
       float drawn = .0045 * near * (1. + 2.2 * min(1., length(wake.xy)));
       vec4 other = vec4(0.);
       for (int i = 0; i < 5; i++) other += texture2D(uMirror, clamp(spot + vec2(0., float(i) - 2.) * drawn, 0., 1.)) * .2;
       // The flatter one looks at it, the more of it is mirror and the less is water.
-      float held = other.a * uMirrored * (1. - foam) * clamp(mix(.4, .5, uNight) + .75 * graze * graze, 0., .85);
+      float held = other.a * uMirrored * (1. - foam) * clamp(mix(.32, .5, uNight) + .75 * graze * graze, 0., .85);
       reflectedLight.directDiffuse *= 1. - held * .8; reflectedLight.indirectDiffuse *= 1. - held * .8;
-      reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular * 2.4, other.rgb * mix(.95, 1.05, uNight), held);
+      reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular * mix(2.4, 1.15, uNight), other.rgb * mix(.84, 1.05, uNight), held);
       // At night the water keeps the blue of the sky, and the moon and the city glitter on its waves.
       float glint = smoothstep(.62, .92, one.z * .55 + two.z * .55);
       reflectedLight.indirectDiffuse += uNight * churned * vec3(.13, .16, .2);
@@ -262,42 +273,61 @@ export const waterMaterial = () => {
   return material;
 };
 
-/** The board's sides and the banks of the water: layers of earth with stones in them, damp at the foot. */
+/** The board's sides and the banks of the water: layers of earth with stones in them, quays of cut stone, grass that runs down to the water, and the plinth under it all. */
 export const earthMaterial = () => {
-  const material = new MeshStandardMaterial({ roughness: 0.96, metalness: 0, side: DoubleSide });
+  const material = new MeshStandardMaterial({ roughness: 0.96, metalness: 0 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uNight: world.night, uDetail: world.detail });
-    withPlace(shader);
-    shader.fragmentShader = `uniform float uNight;varying vec3 vWorld;varying vec3 vFacing;\n${GRAIN}\n${DETAIL}\n${shader.fragmentShader
+    Object.assign(shader.uniforms, { uNight: world.night, uDetail: world.detail, uGrass: cityNow.grass, uPave: LAND.uPave });
+    withPlace(shader, '\n    vMade = made;');
+    shader.vertexShader = `attribute vec2 made;varying vec2 vMade;\n${shader.vertexShader}`;
+    shader.fragmentShader = `uniform float uNight;uniform vec3 uGrass[3];uniform vec3 uPave;varying vec3 vWorld;varying vec3 vFacing;varying vec2 vMade;\n${GRAIN}\n${DETAIL}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
-      float wave = noise3(vec3(vWorld.xz * .7, 3.)) * .3 + noise3(vec3(vWorld.xz * 3., 9.)) * .06;
-      float layer = (vWorld.y + wave) * 4.6; float own = hash21(vec2(floor(layer), 4.));
-      vec3 facing = normalize(vFacing);
-      vec4 stone = beside(vWorld, facing, .7, ROCK); vec4 grit = beside(vWorld, facing, 1.3, SOIL);
-      vec3 tone = mix(vec3(.43, .3, .245), vec3(.64, .5, .4), own);
-      tone = mix(tone, vec3(.36, .25, .22), smoothstep(.86, 1., fract(layer)) * .6);
-      tone *= .3 + .9 * mix(stone.z, grit.z, step(.5, own)) + .28 * grit.z;
-      tone = mix(tone, vec3(.72, .64, .57) * (.5 + .7 * grit.z), grit.a * .55);
-      tone = mix(tone, vec3(.4, .46, .26) * (.5 + stone.z), stone.a * .5 * smoothstep(-.6, .3, vWorld.y));
-      vec2 relief = mix(leaning(stone), leaning(grit), step(.5, own));
+      vec3 facing = normalize(vFacing); vec3 tone; vec2 relief = vec2(0.); float rough = .96;
+      float made = floor(vMade.x + .5);
+      if (made < .5) { // earth
+        float wave = noise3(vec3(vWorld.xz * .7, 3.)) * .3 + noise3(vec3(vWorld.xz * 3., 9.)) * .06;
+        float layer = (vWorld.y + wave) * 7.; float own = hash21(vec2(floor(layer), 4.));
+        vec4 stone = beside(vWorld, facing, .7, ROCK); vec4 grit = beside(vWorld, facing, 1.3, SOIL);
+        tone = mix(vec3(.43, .3, .245), vec3(.64, .5, .4), own);
+        tone = mix(tone, vec3(.36, .25, .22), smoothstep(.86, 1., fract(layer)) * .6);
+        tone *= .3 + .9 * mix(stone.z, grit.z, step(.5, own)) + .28 * grit.z;
+        tone = mix(tone, vec3(.72, .64, .57) * (.5 + .7 * grit.z), grit.a * .55);
+        tone = mix(tone, vec3(.4, .46, .26) * (.5 + stone.z), stone.a * .5 * smoothstep(-.6, .3, vWorld.y));
+        relief = mix(leaning(stone), leaning(grit), step(.5, own));
+      } else if (made < 1.5) { // a quay: courses of cut stone, green where the water reaches
+        vec2 on = vec2(dot(vWorld.xz, vec2(-facing.z, facing.x)), vWorld.y); vec2 block = vec2(on.x / .052, on.y / .021); block.x += .5 * mod(floor(block.y), 2.);
+        vec2 gap = min(fract(block), 1. - fract(block)); float blur = fadeOf(block); vec4 slab = beside(vWorld, facing, 1.6, CONCRETE);
+        tone = vec3(.66, .62, .57) * (.6 + .72 * slab.z) * mix(.86 + .28 * hash21(floor(block)), 1., blur);
+        tone *= mix(mix(.55, 1., smoothstep(.02, .1, min(gap.x * 2.4, gap.y))), .93, blur); relief = leaning(slab) * .5; rough = .85;
+      } else if (made < 2.5) { // grass on a bank, mud and stones at its foot
+        vec4 blades = detail(vWorld.xz * 1.25, GRASS); vec4 grit = detail(vWorld.xz * 1.5, SOIL); float light = blades.z * .7 + noise3(vec3(vWorld.xz * 2.1, 5.)) * .4;
+        tone = mix(mix(uGrass[0], uGrass[1], smoothstep(.12, .52, light)), uGrass[2], smoothstep(.48, .9, light) * .8);
+        tone = mix(vec3(.5, .42, .33) * (.5 + .8 * grit.z), tone, smoothstep(.18, .5, vMade.y + (grit.z - .5) * .4)); relief = leaning(blades) * .8;
+      } else if (made < 3.5) { // the water, cut through at the edge of the board
+        tone = mix(vec3(.1, .25, .3), vec3(.19, .42, .45), vMade.y * vMade.y) * (.9 + .2 * noise3(vec3(vWorld.xz * 3., vWorld.y * 20.))); rough = .3;
+      } else { // dressed stone
+        vec4 slab = facing.y > .7 ? detail(vWorld.xz * 1.1, CONCRETE) : beside(vWorld, facing, 1.1, CONCRETE);
+        tone = mix(uPave, vec3(.86, .82, .77), .6) * (.74 + .4 * slab.z); relief = leaning(slab) * .25; rough = .7;
+      }
       diffuseColor.rgb = diffuse * tone * mix(vec3(1.), ${NIGHT_TONE}, uNight);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = rough;')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      normal = normalize(normal + mat3(viewMatrix) * (abs(facing.x) > abs(facing.z) ? vec3(0., relief.y, relief.x) : vec3(relief.x, relief.y, 0.)) * .6);`)}`;
+      normal = normalize(normal + mat3(viewMatrix) * (facing.y > .6 ? vec3(relief.x, 0., relief.y) : abs(facing.x) > abs(facing.z) ? vec3(0., relief.y, relief.x) : vec3(relief.x, relief.y, 0.)) * .6);`)}`;
   };
   return bounced(material);
 };
 /**
- * Bridges, ramps, tunnel mouths and railways. `way` says how far across and
+ * Bridges, ramps, tunnels and railways. `way` says how far across and
  * along a spot is, what it is, and for a road its kind and half its width in
  * one number.
  */
 export const deckMaterial = () => {
   const material = new MeshStandardMaterial({ roughness: 0.85, metalness: 0, side: DoubleSide });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uNight: world.night, uDusk: world.dusk, uWindow: world.window, uDetail: world.detail, uRoad: LAND.uRoad, uLine: LAND.uLine, uGrass: cityNow.grass });
+    Object.assign(shader.uniforms, { uNight: world.night, uDusk: world.dusk, uWindow: world.window, uDetail: world.detail, uRoad: LAND.uRoad, uLine: LAND.uLine });
     withPlace(shader, '\n    vWay = way;');
     shader.vertexShader = `attribute vec4 way;varying vec4 vWay;\n${shader.vertexShader}`;
-    shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;uniform vec3 uRoad;uniform vec3 uLine;uniform vec3 uGrass[3];varying vec3 vWorld;varying vec3 vFacing;varying vec4 vWay;\n${GRAIN}\n${DUSK}\n${DETAIL}
+    shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;uniform vec3 uRoad;uniform vec3 uLine;varying vec3 vWorld;varying vec3 vFacing;varying vec4 vWay;\n${GRAIN}\n${DUSK}\n${DETAIL}
       // A painted line, as wide as it is or as much of it as a dot can show.
       float line(float off, float wide){float dot1 = fwidth(off) + 1e-5; return (1. - smoothstep(wide * .5, wide * .5 + dot1, abs(off))) * min(1., wide / dot1 * 1.4);}
       float dash(float along, float on, float gap){float whole = on + gap; float blur = clamp(fwidth(along) / whole * 1.6 - .3, 0., 1.); return mix(step(fract(along / whole), on / whole), on / whole, blur);}
@@ -325,10 +355,6 @@ export const deckMaterial = () => {
         glow = uWindow * tone * .1;
       } else if (stuff < 2.5) { // the inside of a tunnel, lit by its lamps at night
         tone = vec3(.035, .03, .035); glow = uWindow * .1;
-      } else if (stuff > 3.5) { // turf over a tunnel, the same as on the ground
-        vec4 blades = detail(vWorld.xz * 1.15, GRASS); vec4 finer = detail(vWorld.zx * 2.7, GRASS); float light = blades.z * .62 + finer.z * .38;
-        tone = mix(mix(uGrass[0], uGrass[1], smoothstep(.12, .52, light)), uGrass[2], smoothstep(.48, .9, light) * .9); relief = leaning(blades) * .5; rough = .95;
-        facing = vec3(0., 1., 0.);
       } else { // a railway: ballast, sleepers and two rails
         vec4 stones = detail(vWorld.xz * 2.6, GRAVEL); tone = vec3(.5, .46, .43) * (.45 + .95 * stones.z); relief = leaning(stones) * .7;
         float x = vWay.x; float blur = clamp(fwidth(vWay.y) / .024 * 1.4 - .3, 0., 1.);
@@ -342,7 +368,7 @@ export const deckMaterial = () => {
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
       normal = normalize(normal + mat3(viewMatrix) * (facing.y > .7 ? vec3(relief.x, 0., relief.y) : vec3(relief.x, relief.y, 0.)) * .7);`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += glow * lampAt(streetAt(vWorld.xz));`)}`;
+      totalEmissiveRadiance += glow * lampAt(streetAt(vWorld.xz)) * mix(.2, 1., max(smoothstep(6., 21., length(vViewPosition)), step(1.5, stuff) * step(stuff, 2.5)));`)}`;
   };
   return bounced(material);
 };

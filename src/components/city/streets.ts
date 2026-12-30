@@ -7,8 +7,8 @@ import type { Land, Spot, Way } from './land';
  * is painted from, the bridges are built from and the cars drive on, so all
  * three always agree. A street runs from one junction to the next in even
  * steps. Where it passes over water or over another road it is a deck on
- * piers, with ramps that lead up to it; where it goes into a hill it has a
- * mouth.
+ * piers, with ramps that lead up to it; where it goes under ground a ramp
+ * between two walls leads down to its mouth.
  */
 
 /** The distance from step to step. */
@@ -26,6 +26,13 @@ export const TWO_LANES = 0.087;
 /** The least there is between two levels, from road to road: the thickness of the upper one and a car. */
 const APART = 0.08;
 const WALL = 0.026;
+/** How far a road or a railway goes down before it is under ground, how high the mouth is, and how many steps the ramp takes. */
+export const SUNK = 0.108;
+const MOUTH = 0.084;
+const RAMP = 5;
+/** How thick the walls beside it are, and how far one sees into the dark. */
+const SIDE = 0.015;
+const DARK_LONG = 0.13;
 
 export interface Street {
   kind: RoadKind;
@@ -46,6 +53,8 @@ export interface Street {
   wet: Uint8Array;
   /** Whether it is a deck there rather than paint on the ground. */
   deck: Uint8Array;
+  /** How deep it lies below the ground, on the way down to a tunnel. */
+  sunk: Float32Array;
   /** The height of its surface; set when the land is final. */
   y: Float32Array;
   /** Something stands on it there. */
@@ -87,6 +96,12 @@ const cross = (ax: number, az: number, bx: number, bz: number, cx: number, cz: n
   const u = ((cx - ax) * (bz - az) - (cz - az) * (bx - ax)) / across;
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? [t, u] : null;
 };
+
+/** A way down into the ground, from the street to the mouth: its middle and its floor, and the way across. The ground is left out there. */
+export interface Cut { rows: { x: number; y: number; z: number; nx: number; nz: number }[]; half: number; isTrack: boolean }
+
+/** How far a bridge of this length rises to its middle, so that boats get under it. */
+export const archOf = (length: number) => Math.min(0.3, length * 0.07 + Math.max(0, length - 0.8) * 0.05);
 
 /** Rounds the corners of a line, then walks it in even steps. */
 const walk = (spots: Spot[], levels: number[]): Pick<Street, 'x' | 'z' | 'gap' | 'level'> => {
@@ -180,21 +195,121 @@ export class Streets {
   private readonly land: Land;
   /** The steps in each small square, as street and step by turns; tunnels are left out. */
   private readonly near = new Map<number, number[]>();
+  /** The steps of every ramp that leads into a tunnel, the mouth last. */
+  private readonly ramps: { street: Street; steps: number[] }[] = [];
+  /** Every way down into the ground, as it lies now; the railways add their own. */
+  readonly cuts: Cut[] = [];
 
   constructor(land: Land) {
     this.land = land;
     this.lay();
     this.all.forEach((street, id) => {
-      for (let i = 0; i < street.x.length; i += 1) {
-        if (street.level[i] < 0) continue;
-        const key = cellOf(street.x[i], street.z[i]);
-        const cell = this.near.get(key);
-        if (cell) cell.push(id, i);
-        else this.near.set(key, [id, i]);
-      }
+      for (let i = 0; i < street.x.length; i += 1) if (street.level[i] >= 0) this.know(street, id, i);
     });
+    this.dig();
     this.lift();
     this.rule();
+  }
+
+  private know({ x, z }: Street, id: number, i: number) {
+    const key = cellOf(x[i], z[i]);
+    const cell = this.near.get(key);
+    if (cell) cell.push(id, i);
+    else this.near.set(key, [id, i]);
+  }
+
+  /**
+   * Gives every tunnel its ramps: down from the street between two walls, on a
+   * piece of ground that no other road needs. A short one without room for
+   * that stays on the street.
+   */
+  private dig() {
+    const { land, all, junctions } = this;
+    /** Where a tunnel ends at a street in the open. */
+    const isOpen = junctions.map(({ arms, isRim }) => !isRim && arms.some(({ street: { level }, isEnd }) => level[isEnd ? level.length - 1 : 0] >= 0));
+    const roomAt = (id: number) => (junctions[id].arms.length > 1 ? junctions[id].half + 0.05 : 0.02);
+    const isClear = (street: Street, i: number) => {
+      const { x, z, half } = street;
+      const [nx, nz] = Streets.across(street, i);
+      if ([-1, 0, 1].some((side) => land.isWet(x[i] + nx * side * (half + 0.04), z[i] + nz * side * (half + 0.04)) || !land.isOn(x[i] + nx * side * half, z[i] + nz * side * half))) return false;
+      let isFree = true;
+      this.around(x[i], z[i], half + 0.16, (other, j) => {
+        if (other !== street && Math.hypot(other.x[j] - x[i], other.z[j] - z[i]) < half + other.half + SIDE + 0.012) isFree = false;
+      });
+      return isFree;
+    };
+    const runs = all.flatMap((street, id) => runsOf(street.x.length, (i) => street.level[i] < 0).map(([from, to]) => ({ street, id, from, to, ramps: [] as number[][], isUp: false })));
+    for (let isChanged = true; isChanged; ) {
+      isChanged = false;
+      for (const run of runs) {
+        if (run.isUp) continue;
+        const { street, id, from, to } = run;
+        const last = street.x.length - 1;
+        run.ramps = [];
+        let isAmiss = false;
+        let used = 0;
+        for (const isEnd of [false, true]) {
+          const isInside = isEnd ? to < last : from > 0;
+          const junction = isEnd ? street.b : street.a;
+          if (!isInside && !isOpen[junction]) continue;
+          const at = (n: number) => (isEnd ? to - n : from + n);
+          // The ramp may begin on the street before it, up to the next corner.
+          let first = 0;
+          if (isInside) {
+            const end = isEnd ? last : 0;
+            while (at(first - 1) >= 0 && at(first - 1) <= last && street.level[at(first - 1)] === 0 && !land.isWet(street.x[at(first - 1)], street.z[at(first - 1)]) && Math.abs(end - at(first - 1)) * street.gap > roomAt(junction)) first -= 1;
+          } else first = Math.ceil(roomAt(junction) / street.gap);
+          const steps = (mouth: number) => Array.from({ length: RAMP + 1 }, (_, n) => at(mouth - RAMP + n));
+          let mouth = Math.max(0, first + RAMP);
+          /** Not right beside the water, or the tunnel would come out in the river's wall. */
+          const isDry = (i: number) => [-1, 0, 1].every((side) => { const [nx, nz] = Streets.across(street, i); return !land.isWet(street.x[i] + nx * side * (street.half + 0.03), street.z[i] + nz * side * (street.half + 0.03)); });
+          while (mouth <= to - from - 2 && !(steps(mouth).every((i) => isClear(street, i)) && isDry(at(mouth + 1)) && isDry(at(mouth + 2)))) mouth += 1;
+          if (mouth > to - from - 2) isAmiss = true;
+          else {
+            run.ramps.push(steps(mouth));
+            used += mouth + 1;
+          }
+        }
+        if (!isAmiss && used <= to - from) continue;
+        let wet = 0;
+        for (let i = from; i <= to; i += 1) wet += Number(land.isWet(street.x[i], street.z[i]));
+        // One that is long, or goes under a river, still does: it only shows no mouth where there is no room for one. Then no stump of road is left there either.
+        if ((to - from) * street.gap > 2.4 || wet * street.gap > 0.4) {
+          if (used > to - from) run.ramps = [];
+          const has = (isEnd: boolean) => run.ramps.some((steps) => (steps[0] > steps[RAMP]) === isEnd);
+          if (from > 0 && from * street.gap < 1.5 && !has(false) && street.level.subarray(0, from).every((level) => level === 0)) street.level.fill(-1, 0, from);
+          if (to < last && (last - to) * street.gap < 1.5 && !has(true) && street.level.subarray(to + 1).every((level) => level === 0)) street.level.fill(-1, to + 1);
+          continue;
+        }
+        run.isUp = true;
+        run.ramps = [];
+        for (let i = from; i <= to; i += 1) {
+          street.level[i] = 0;
+          this.know(street, id, i);
+        }
+        for (const [isTouching, junction] of [[from === 0, street.a], [to === last, street.b]] as const) {
+          if (!isTouching || isOpen[junction]) continue;
+          isOpen[junction] = true;
+          isChanged = true;
+        }
+      }
+    }
+    for (const { street, id, from, to, ramps } of runs) {
+      for (const steps of ramps) {
+        const isBack = steps[0] > steps[RAMP];
+        // In the open up to there.
+        for (let i = isBack ? Math.max(steps[RAMP], from) : from; i <= (isBack ? to : Math.min(steps[RAMP], to)); i += 1) {
+          if (street.level[i] >= 0) continue;
+          street.level[i] = 0;
+          this.know(street, id, i);
+        }
+        steps.forEach((i, n) => {
+          const t = n / RAMP;
+          street.sunk[i] = SUNK * (t * 0.45 + t * t * (3 - 2 * t) * 0.55);
+        });
+        this.ramps.push({ street, steps });
+      }
+    }
   }
 
   /** The way across a street at a step, to its right. */
@@ -274,7 +389,7 @@ export class Streets {
       const id = this.all.length;
       const a = from ? junctionAt(`rim ${id} a`, x[0], z[0], true) : endAt(true, x[0], z[0]);
       const b = to < last ? junctionAt(`rim ${id} b`, x[count - 1], z[count - 1], true) : endAt(false, x[count - 1], z[count - 1]);
-      const street: Street = { kind, half, a, b, x, z, level, gap: path.gap, lift: new Float32Array(count), wet: new Uint8Array(count), deck: new Uint8Array(count), y: new Float32Array(count), isTaken: false };
+      const street: Street = { kind, half, a, b, x, z, level, gap: path.gap, lift: new Float32Array(count), wet: new Uint8Array(count), deck: new Uint8Array(count), sunk: new Float32Array(count), y: new Float32Array(count), isTaken: false };
       this.all.push(street);
       for (const [junction, isEnd] of [[this.junctions[a], false], [this.junctions[b], true]] as const) {
         junction.arms.push({ street, isEnd });
@@ -469,9 +584,11 @@ export class Streets {
       }
     }
     for (const [street, need] of needs) for (let i = 0; i < need.length; i += 1) street.lift[i] = street.level[i] < 0 ? 0 : need[i];
+    // A road that comes down from a bridge goes right on into its tunnel.
+    for (const { street, steps } of this.ramps) steps.forEach((i, n) => { street.lift[i] *= 1 - n / RAMP; });
     for (const street of all) {
       const { deck, wet, lift, level } = street;
-      for (let i = 0; i < deck.length; i += 1) deck[i] = Number(level[i] >= 0 && (wet[i] > 0 || lift[i] > 0.022));
+      for (let i = 0; i < deck.length; i += 1) deck[i] = Number(level[i] >= 0 && !street.sunk[i] && (wet[i] > 0 || lift[i] > 0.022));
       // No scraps of ground between two bridges.
       for (const [from, to] of runsOf(deck.length, (i) => !deck[i] && level[i] >= 0)) if (from && to < deck.length - 1 && to - from < 3) deck.fill(1, from, to + 1);
     }
@@ -632,13 +749,13 @@ export class Streets {
         const [start, stop] = [from ? y[from - 1] : afloat.get(street.a) ?? 0, to < last ? y[to + 1] : afloat.get(street.b) ?? 0];
         const length = (to - from + 2) * gap;
         // A long bridge rises a little towards its middle.
-        const rise = from && to < last ? Math.min(0.24, length * 0.07) : 0;
+        const rise = from && to < last ? archOf(length) : 0;
         for (let i = from; i <= to; i += 1) {
           const t = (i - from + (from ? 1 : 0)) / Math.max(1, to - from + (from ? 1 : 0) + (to < last ? 1 : 0));
           y[i] = Math.max(land.waterAt(x[i], z[i]) + 0.1, start + (stop - start) * t + Math.sin(t * Math.PI) * rise);
         }
       }
-      for (let i = 0; i <= last; i += 1) y[i] += lift[i];
+      for (let i = 0; i <= last; i += 1) y[i] += lift[i] - street.sunk[i];
       // Bridges do not follow every bump under them.
       for (const [from, to] of runsOf(last + 1, (i) => deck[i] === 1)) {
         for (let round = 0; round < 10; round += 1) {
@@ -674,22 +791,19 @@ export class Streets {
       });
     }
     this.pushApart(ground);
-  }
-
-  /** Where a road comes out of a hill: the spot, the way it faces, and how wide it is. */
-  mouths(): { street: Street; at: Spot; y: number; out: Spot; half: number }[] {
-    return this.all.flatMap((street) => {
-      const { x, z, y, level, half } = street;
-      const found: ReturnType<Streets['mouths']> = [];
-      for (let i = 1; i < x.length; i += 1) {
-        if (level[i] < 0 === level[i - 1] < 0) continue;
-        const [inside, outside] = level[i] < 0 ? [i, i - 1] : [i - 1, i];
-        const [dx, dz] = [x[outside] - x[inside], z[outside] - z[inside]];
-        const length = Math.hypot(dx, dz) || 1;
-        found.push({ street, at: [x[outside], z[outside]], y: y[outside], out: [dx / length, dz / length], half });
-      }
-      return found;
-    });
+    this.cuts.length = 0;
+    for (const { street, steps } of this.ramps) {
+      if (steps.some((i) => isInTheWay(street.x[i], street.z[i]))) continue;
+      const way = steps[0] < steps[1] ? 1 : -1;
+      this.cuts.push({
+        half: street.half,
+        isTrack: false,
+        rows: steps.map((i) => {
+          const [nx, nz] = Streets.across(street, i);
+          return { x: street.x[i], y: street.y[i], z: street.z[i], nx: nx * way, nz: nz * way };
+        }),
+      });
+    }
   }
 
   /** The bridge at a spot, if one is that near: its middle, or for a very long one the piece around the spot, and which way it runs. */
@@ -767,7 +881,7 @@ export class Streets {
   }
 
   /** Railways pass over every road they cross. */
-  liftOver(way: Way, clear = CLEAR): Way {
+  liftOver(way: Way, clear = CLEAR, steep = CLIMB * 0.6): Way {
     const need = new Float32Array(way.length);
     for (let i = 0; i < way.length - 1; i += 1) {
       const [[ax, , az], [bx, , bz]] = [way[i], way[i + 1]];
@@ -779,16 +893,16 @@ export class Streets {
     }
     const lengthAt = (i: number) => Math.hypot(way[i][0] - way[i - 1][0], way[i][2] - way[i - 1][2]);
     // Rails climb more gently than roads.
-    for (let i = 1; i < way.length; i += 1) need[i] = Math.max(need[i], need[i - 1] - lengthAt(i) * CLIMB * 0.6);
-    for (let i = way.length - 2; i >= 0; i -= 1) need[i] = Math.max(need[i], need[i + 1] - lengthAt(i + 1) * CLIMB * 0.6);
+    for (let i = 1; i < way.length; i += 1) need[i] = Math.max(need[i], need[i - 1] - lengthAt(i) * steep);
+    for (let i = way.length - 2; i >= 0; i -= 1) need[i] = Math.max(need[i], need[i + 1] - lengthAt(i + 1) * steep);
     return way.map(([x, y, z], i) => [x, y + need[i], z]);
   }
 }
 
-/* ---------- Decks, piers and tunnel mouths ---------- */
+/* ---------- Decks, piers and tunnels ---------- */
 
-/** What a face of a road's building work is: the road itself, concrete, the dark inside a tunnel, a railway, or turf. */
-export const [ROAD, CONCRETE, DARK, TRACK, TURF] = [0, 1, 2, 3, 4];
+/** What a face of a road's building work is: the road itself, concrete, the dark inside a tunnel, or a railway. */
+export const [ROAD, CONCRETE, DARK, TRACK] = [0, 1, 2, 3];
 
 export class Slabs {
   private points: number[] = [];
@@ -824,7 +938,53 @@ export class Slabs {
   }
 }
 
-/** Everything that is built for the roads: decks with their walls and piers, and the mouths of tunnels. */
+/** A way down into the ground: its floor, a wall along both sides, and at the end the mouth with the dark behind it. */
+export const buildCut = (slabs: Slabs, land: Land, { rows, half, isTrack }: Cut) => {
+  const flat: [number, number][] = [[0, 0], [0, 0], [0, 0], [0, 0]];
+  const wide = half + SIDE;
+  const groundAt = ({ x, z, nx, nz }: Cut['rows'][number], far: number) => land.heightAt(x + nx * far, z + nz * far);
+  const ribs = rows.map((row, n) => {
+    const floor = isTrack ? row.y : n ? row.y + 0.004 : Math.max(row.y, groundAt(row, 0)) + 0.003;
+    // The walls begin low and are at their height once there is something to fall into.
+    const rise = WALL * Math.min(1, n / 2) + 0.002;
+    return { floor, tops: [-1, 1].map((side) => Math.max(groundAt(row, side * half) + rise, groundAt(row, side * wide) + rise, floor + (isTrack ? 0.004 : WALL * 0.8))), at: (far: number, y: number) => [row.x + row.nx * far, y, row.z + row.nz * far], row };
+  });
+  let along = 0;
+  for (let n = 1; n < ribs.length; n += 1) {
+    const [p, q] = [ribs[n - 1], ribs[n]];
+    const next = along + Math.hypot(q.row.x - p.row.x, q.row.z - p.row.z);
+    const across = isTrack ? 1 : half;
+    slabs.add([p.at(-half, p.floor), q.at(-half, q.floor), q.at(half, q.floor), p.at(half, p.floor)], [0, 1, 0], [[-across, along], [-across, next], [across, next], [across, along]], isTrack ? TRACK : ROAD, isTrack ? -1 : 2 + half);
+    [-1, 1].forEach((side, s) => {
+      const [out, inn] = [side * wide, side * half];
+      const face = [p.row.nx * side, 0, p.row.nz * side];
+      slabs.add([p.at(inn, p.floor - 0.03), q.at(inn, q.floor - 0.03), q.at(inn, q.tops[s]), p.at(inn, p.tops[s])], face.map((part) => -part), flat, CONCRETE);
+      slabs.add([p.at(inn, p.tops[s]), q.at(inn, q.tops[s]), q.at(out, q.tops[s]), p.at(out, p.tops[s])], [0, 1, 0], flat, CONCRETE);
+      slabs.add([p.at(out, groundAt(p.row, out) - 0.04), q.at(out, groundAt(q.row, out) - 0.04), q.at(out, q.tops[s]), p.at(out, p.tops[s])], face, flat, CONCRETE);
+    });
+    along = next;
+  }
+  const [before, mouth] = ribs.slice(-2);
+  const [dx, dz] = [mouth.row.x - before.row.x, mouth.row.z - before.row.z];
+  const length = Math.hypot(dx, dz) || 1;
+  const [ux, uz] = [dx / length, dz / length];
+  /** Across, how high, and on into the dark. */
+  const at = (far: number, y: number, into: number) => { const [x, , z] = mouth.at(far, y); return [x + ux * into, y, z + uz * into]; };
+  const [open, top] = [mouth.floor + MOUTH, Math.max(...mouth.tops, mouth.floor + MOUTH + 0.03) + 0.004];
+  const [out, sideways] = [[-ux, 0, -uz], [mouth.row.nx, 0, mouth.row.nz]];
+  slabs.add([at(-wide, open, 0), at(wide, open, 0), at(wide, top, 0), at(-wide, top, 0)], out, flat, CONCRETE);
+  slabs.add([at(-wide, top, 0), at(wide, top, 0), at(wide, top, 0.026), at(-wide, top, 0.026)], [0, 1, 0], flat, CONCRETE);
+  slabs.add([at(-wide, top, 0.026), at(wide, top, 0.026), at(wide, open - 0.05, 0.026), at(-wide, open - 0.05, 0.026)], [ux, 0, uz], flat, CONCRETE);
+  for (const side of [-1, 1]) {
+    slabs.add([at(wide * side, open - 0.05, 0), at(wide * side, open - 0.05, 0.026), at(wide * side, top, 0.026), at(wide * side, top, 0)], sideways.map((part) => part * side), flat, CONCRETE);
+    slabs.add([at(half * side, mouth.floor - 0.01, 0), at(half * side, mouth.floor - 0.01, DARK_LONG), at(half * side, open, DARK_LONG), at(half * side, open, 0)], sideways.map((part) => -part * side), flat, DARK);
+  }
+  slabs.add([at(-half, open, 0), at(half, open, 0), at(half, open, DARK_LONG), at(-half, open, DARK_LONG)], [0, -1, 0], flat, DARK);
+  slabs.add([at(-half, mouth.floor, 0), at(half, mouth.floor, 0), at(half, mouth.floor, DARK_LONG), at(-half, mouth.floor, DARK_LONG)], [0, 1, 0], flat, DARK);
+  slabs.add([at(-half, mouth.floor - 0.01, DARK_LONG), at(half, mouth.floor - 0.01, DARK_LONG), at(half, open, DARK_LONG), at(-half, open, DARK_LONG)], out, flat, DARK);
+};
+
+/** Everything that is built for the roads: decks with their walls and piers, and the ramps down to tunnels. */
 export const buildRoads = (land: Land, streets: Streets, isInTheWay: (x: number, z: number) => boolean) => {
   const slabs = new Slabs();
   const flat: [number, number][] = [[0, 0], [0, 0], [0, 0], [0, 0]];
@@ -883,62 +1043,6 @@ export const buildRoads = (land: Land, streets: Streets, isInTheWay: (x: number,
       }
     }
   }
-  for (const { street, at: [mx, mz], y, out: [ox, oz], half } of streets.mouths()) {
-    if (isInTheWay(mx, mz)) continue;
-    const [wide, high] = [half + 0.035, 0.135];
-    // Across, up, and into the hill.
-    const at = (s: number, h: number, into: number) => [mx + oz * s - ox * into, y + h, mz - ox * s - oz * into];
-    const [front, back] = [[ox, 0, oz], [oz, 0, -ox]];
-    // The face round the opening.
-    slabs.add([at(-wide, -0.06, 0), at(-half, -0.06, 0), at(-half, high, 0), at(-wide, high, 0)], front, flat, CONCRETE);
-    slabs.add([at(half, -0.06, 0), at(wide, -0.06, 0), at(wide, high, 0), at(half, high, 0)], front, flat, CONCRETE);
-    slabs.add([at(-half, 0.098, 0), at(half, 0.098, 0), at(half, high, 0), at(-half, high, 0)], front, flat, CONCRETE);
-    slabs.add([at(-half, 0.098, 0), at(half, 0.098, 0), at(half, 0.098, 0.1), at(-half, 0.098, 0.1)], [0, -1, 0], flat, DARK);
-    slabs.add([at(-half, -0.05, 0.05), at(half, -0.05, 0.05), at(half, 0.1, 0.05), at(-half, 0.1, 0.05)], front, flat, DARK);
-    for (const s of [-1, 1]) {
-      slabs.add([at(half * s, -0.05, 0), at(half * s, -0.05, 0.06), at(half * s, 0.1, 0.06), at(half * s, 0.1, 0)], back.map((value) => -value * s), flat, DARK);
-      slabs.add([at(wide * s, -0.08, 0), at(wide * s, -0.08, 0.07), at(wide * s, high, 0.07), at(wide * s, high, 0)], back.map((value) => value * s), flat, CONCRETE);
-    }
-    // Behind it the road goes on under a mound of turf, which is all inside the hill where there is one.
-    // It ends before the next road that runs over it.
-    let long = 0.12;
-    const isFree = (into: number) => [-wide - 0.05, 0, wide + 0.05].every((s) => {
-      const [x, , z] = at(s, 0, into);
-      return streets.offRoad(x, z, street, 0.12) > 0.03;
-    });
-    while (long < 0.68 && isFree(long + 0.06)) long += 0.04;
-    const isShort = long < 0.24;
-    const rows = Array.from({ length: 9 }, (_, n) => {
-      const into = 0.03 + (n / 8) * long;
-      // As high as the opening is deep, then down to the ground; or, without room for that, a wall at its back.
-      const share = isShort ? 0 : Math.max(0, into - 0.12) / (long - 0.09);
-      const [x, , z] = at(0, 0, into);
-      const ground = land.heightAt(x, z);
-      const top = ground - 0.02 + Math.max(0, y + high - 0.008 - ground + 0.02) * (1 - share * share * (3 - 2 * share));
-      return [-1, -0.45, 0.45, 1].map((s) => {
-        const isFoot = Math.abs(s) > 0.9;
-        const off = isFoot ? Math.sign(s) * (wide + 0.02 + Math.max(0, top - ground) * 1.1 * Math.min(1, 0.2 + share * 1.8)) : Math.sign(s) * wide * 0.86;
-        const [px, , pz] = at(off, 0, into);
-        return [px, isFoot ? Math.min(top, land.heightAt(px, pz) - 0.015) : top, pz];
-      });
-    });
-    for (let n = 1; n < rows.length; n += 1) {
-      const [near, far] = [rows[n - 1], rows[n]];
-      for (const [i, side] of [[0, -1], [1, 0], [2, 1]] as const) {
-        const normal = side ? [oz * side * 0.6 - ox * 0.12, 0.78, -ox * side * 0.6 - oz * 0.12] : [-ox * 0.2, 0.97, -oz * 0.2];
-        slabs.add([near[i], near[i + 1], far[i + 1], far[i]], normal, flat, TURF);
-      }
-    }
-    if (isShort) {
-      const end = rows[8];
-      const down = ([x, , z]: number[]) => [x, land.heightAt(x, z) - 0.04, z];
-      for (const i of [0, 1, 2]) slabs.add([end[i], end[i + 1], down(end[i + 1]), down(end[i])], [-ox, 0, -oz], flat, CONCRETE);
-    }
-    // Its first row closes against the wall.
-    slabs.add([rows[0][0], rows[0][1], rows[0][2], rows[0][3]], front, flat, CONCRETE);
-    // A cap on top.
-    slabs.add([at(-wide - 0.012, high, -0.012), at(wide + 0.012, high, -0.012), at(wide + 0.012, high + 0.02, -0.012), at(-wide - 0.012, high + 0.02, -0.012)], front, flat, CONCRETE);
-    slabs.add([at(-wide - 0.012, high + 0.02, -0.012), at(wide + 0.012, high + 0.02, -0.012), at(wide + 0.012, high + 0.02, 0.04), at(-wide - 0.012, high + 0.02, 0.04)], [0, 1, 0], flat, CONCRETE);
-  }
+  for (const cut of streets.cuts) if (!cut.isTrack) buildCut(slabs, land, cut);
   return slabs.done();
 };

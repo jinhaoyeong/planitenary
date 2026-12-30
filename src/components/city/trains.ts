@@ -1,5 +1,5 @@
 import { InstancedMesh, Matrix4, type BufferGeometry, type Group, type Material } from 'three';
-import type { Land, Spot, Way } from './land';
+import { SHED, type Land, type Rail, type Shed, type Spot } from './land';
 import { Kit, type P3 } from './kit';
 import { folk, someone } from './models/folk';
 import { evenly, placeAlong, type Lane, type Place } from './lanes';
@@ -28,8 +28,8 @@ const DWELL = 4.5;
 const NEAR = 75;
 
 /** The lines with the stations on them, from where the map has those. */
-export const railwaysOf = (land: Land, ways: Way[], stations: Spot[]): Railway[] =>
-  ways.flatMap((way) => {
+export const railwaysOf = (land: Land, rails: Rail[], stations: Spot[]): Railway[] =>
+  rails.flatMap(({ way, level }) => {
     const lane = evenly(way);
     if (!lane) return [];
     const cars = Math.min(6, Math.max(3, Math.round(lane.length / 3)));
@@ -41,7 +41,7 @@ export const railwaysOf = (land: Land, ways: Way[], stations: Spot[]): Railway[]
         const away = Math.hypot(lane.steps[i] - x, lane.steps[i + 2] - z);
         if (away < best.away) best = { away, at: (i / 3) * lane.gap };
       }
-      return best.at > half + 0.25 && best.at < lane.length - half - 0.25 ? [best] : [];
+      return best.at > level[0] + half + 0.25 && best.at < level[1] - half - 0.25 ? [best] : [];
     });
     const stops: number[] = [];
     for (const { at } of found.sort((a, b) => a.away - b.away)) if (stops.every((other) => Math.abs(other - at) > half * 2 + 0.5)) stops.push(at);
@@ -66,10 +66,26 @@ const isBeside = ({ steps }: Lane, x: number, y: number, z: number) => {
   return false;
 };
 
-/** Platforms on both sides of the track, with a roof on posts, and stairs down to the street where the line runs high. */
-export const stationShape = (land: Land, railways: Railway[]): BufferGeometry => {
+/** The house at the end of a line: brick below, windows along the track, and a dark door for the trains. */
+const buildShed = (kit: Kit, { x, y, z, foot, turn }: Shed) => {
+  const [long, wide, tall] = [SHED.long, SHED.wide, 0.135];
+  kit.at(x, 0, z, turn, 1, (k) => {
+    if (foot === null) k.use('stone', '#c9bdab').block(0, y - 0.045, 0, long, 0.034, wide);
+    else k.use('brick', '#b98a72').block(0, foot - 0.05, 0, long, Math.max(0.02, y - foot + 0.04), wide);
+    k.use('plain', '#efe6d8').block(0, y - 0.012, 0, long, tall, wide);
+    k.use('stone', '#d6cab8').block(0, y - 0.018, 0, long + 0.014, 0.014, wide + 0.014);
+    k.use('screen', '#1d1a22').block(-long / 2 + 0.004, y - 0.004, 0, 0.012, 0.1, 0.086);
+    k.use('stone', '#d6cab8').block(-long / 2 - 0.004, y + 0.096, 0, 0.022, 0.012, 0.11);
+    for (const side of [-1, 1]) for (let i = 0; i < 6; i += 1) k.use('glass', '#8fb0ba').block((i - 2.5) * 0.06, y + 0.036, side * (wide / 2 - 0.002), 0.036, 0.052, 0.008);
+    k.use('skin', '#6f8d98').block(0, y + tall - 0.012, 0, long + 0.03, 0.012, wide + 0.03).block(0, y + tall, 0, long * 0.8, 0.018, wide * 0.42);
+  });
+};
+
+/** Platforms on both sides of the track, with a roof on posts, and stairs down to the street where the line runs high; and the houses where lines end. */
+export const stationShape = (land: Land, railways: Railway[], sheds: Shed[] = []): BufferGeometry => {
   const kit = new Kit();
   kit.use('plain', '#efe9df');
+  for (const shed of sheds) buildShed(kit, shed);
   for (const railway of railways) {
     const { lane, stops } = railway;
     const long = platformOf(railway);

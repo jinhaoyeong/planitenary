@@ -2,6 +2,7 @@ import {
   Color, DepthTexture, HalfFloatType, LinearFilter, Matrix4, Mesh, NearestFilter, OrthographicCamera, PlaneGeometry, RGBAFormat, Scene, ShaderMaterial, FloatType, Vector2, WebGLRenderTarget,
   type PerspectiveCamera, type WebGLRenderer,
 } from 'three';
+import { GRAIN } from './materials';
 
 /**
  * The finish of the picture: shade in corners and under eaves (ambient
@@ -36,7 +37,8 @@ export const createFinish = (renderer: WebGLRenderer) => {
   /** Where a point of the picture lies in front of the camera. */
   const PLACE = `uniform sampler2D uDepth;uniform mat4 uBack;uniform vec2 uSize;varying vec2 vAt;
     // Always at the middle of a pixel of the depth picture, or flat ground comes out in stripes.
-    vec3 placeAt(vec2 to){vec2 at=(floor(to*uSize+.25)+.5)/uSize;float d=texture2D(uDepth,at).r;vec4 p=uBack*vec4(vec3(at,d)*2.-1.,1.);return p.xyz/p.w;}`;
+    vec3 placeAt(vec2 to){vec2 at=(floor(to*uSize+.25)+.5)/uSize;float d=texture2D(uDepth,at).r;vec4 p=uBack*vec4(vec3(at,d)*2.-1.,1.);return p.xyz/p.w;}
+    vec3 placeAhead(vec2 at){vec4 p=uBack*vec4(at*2.-1.,0.,1.);return p.xyz/p.w;}`;
   const occlusion = new ShaderMaterial({
     vertexShader: VERTEX,
     depthTest: false,
@@ -87,9 +89,20 @@ export const createFinish = (renderer: WebGLRenderer) => {
     uniforms: {
       ...common,
       uFull: { value: full.texture }, uShade: { value: shadeSoft.texture }, uSoft: { value: smallSoft.texture }, uWide: { value: wideSoft.texture },
-      uQuality: { value: 2 }, uNight: { value: 0 }, uFocus: { value: 60 }, uHaze: { value: new Color('#f3e4ea') }, uDeep: { value: 40 },
+      uQuality: { value: 2 }, uNight: { value: 0 }, uFocus: { value: 60 }, uHaze: { value: new Color('#f3e4ea') }, uDeep: { value: 40 }, uTurned: { value: new Matrix4() }, uTime: { value: 0 },
     },
-    fragmentShader: `${PLACE} uniform sampler2D uFull;uniform sampler2D uShade;uniform sampler2D uSoft;uniform sampler2D uWide;uniform float uQuality;uniform float uNight;uniform float uFocus;uniform float uDeep;uniform vec3 uHaze;
+    fragmentShader: `${PLACE} uniform sampler2D uFull;uniform sampler2D uShade;uniform sampler2D uSoft;uniform sampler2D uWide;uniform float uQuality;uniform float uNight;uniform float uFocus;uniform float uDeep;uniform vec3 uHaze;uniform mat4 uTurned;uniform float uTime;${GRAIN}
+      // The sky behind it all. It has no colour of its own at the horizon's foot, so that it rises out of the page.
+      vec4 skyAt(vec3 way){
+        float up=way.y;if(up<-.07)return vec4(0.);
+        float high=smoothstep(-.03,.5,up);float band=exp(-abs(up-.015)*11.);
+        vec3 day=mix(vec3(.99,.925,.915),vec3(.6,.77,.93),smoothstep(.02,.55,up));vec3 dark=mix(vec3(.225,.2,.37),vec3(.07,.085,.2),smoothstep(.0,.36,up));
+        day=mix(day,vec3(1.,.9,.82),band*.55);dark=mix(dark,vec3(.56,.38,.45),exp(-abs(up-.01)*19.)*.62);
+        vec3 on=vec3(way.x,way.y*2.6,way.z)*2.7/(.3+max(up,0.))+vec3(uTime*.006,0.,2.);float cloud=smoothstep(.5,.78,grain(on))*smoothstep(.03,.2,up);
+        day=mix(day,vec3(1.,.985,.97),cloud*.8);dark=mix(dark,vec3(.25,.2,.33),cloud*.5);
+        vec2 cell=vec2(atan(way.z,way.x)*46.,up*62.);vec2 id=floor(cell);float mine=hash21(id);vec2 off=fract(cell)-.5-(vec2(hash21(id+3.),hash21(id+9.))-.5)*.7;
+        dark+=vec3(.85,.88,1.)*smoothstep(.09,.0,length(off*vec2(sqrt(max(1.-up*up,.01)),1.)))*step(.9,mine)*(.35+.65*fract(mine*37.))*smoothstep(.08,.3,up)*(1.-cloud);
+        return vec4(mix(day,dark,uNight),smoothstep(-.07,.02,up));}
       vec3 film(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
       void main(){
         vec4 c=texture2D(uFull,vAt);float d=texture2D(uDepth,vAt).r;
@@ -114,7 +127,8 @@ export const createFinish = (renderer: WebGLRenderer) => {
         col=pow(max(col,0.),vec3(1./2.2));
         col=mix(col,col*col*(3.-2.*col),mix(.46,.3,uNight));
         col+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;
-        gl_FragColor=vec4(col*c.a,c.a);
+        c.a=clamp(c.a,0.,1.);vec3 to=placeAhead(vAt);vec4 sky=skyAt(normalize(mat3(uTurned)*to));sky.a*=1.-c.a;
+        gl_FragColor=vec4(col*c.a+sky.rgb*sky.a,c.a+sky.a);
       }`,
     transparent: true,
     premultipliedAlpha: true,
@@ -141,7 +155,7 @@ export const createFinish = (renderer: WebGLRenderer) => {
       wideSoft.setSize(Math.max(2, w >> 4), Math.max(2, h >> 4));
     },
     /** Draws the scene and finishes the picture onto the page. `away` is how far off what is looked at lies, `reach` how wide corners are shaded. */
-    draw(scene: Scene, camera: PerspectiveCamera, options: { quality: Quality; night: number; away: number; reach: number; haze: Color }) {
+    draw(scene: Scene, camera: PerspectiveCamera, options: { quality: Quality; night: number; away: number; reach: number; haze: Color; time: number }) {
       renderer.setRenderTarget(full);
       renderer.clear();
       renderer.render(scene, camera);
@@ -168,6 +182,8 @@ export const createFinish = (renderer: WebGLRenderer) => {
       }
       grade.uniforms.uQuality.value = options.quality;
       grade.uniforms.uNight.value = options.night;
+      grade.uniforms.uTime.value = options.time;
+      (grade.uniforms.uTurned.value as Matrix4).copy(camera.matrixWorld);
       grade.uniforms.uFocus.value = options.away;
       grade.uniforms.uDeep.value = Math.max(14, options.away * 0.55);
       (grade.uniforms.uHaze.value as Color).copy(options.haze);

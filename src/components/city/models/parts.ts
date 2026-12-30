@@ -17,9 +17,30 @@ export const tree = (k: Kit, x: number, z: number, h = 0.8, tone: string = TONE.
   const [dx, dz] = [Math.sin(seed) * h * 0.06, Math.cos(seed * 1.3) * h * 0.06];
   const r = h * 0.27;
   k.use('thatch', '#75543c').tube([vec(x, y - 0.03, z), vec(x + dx * 0.4, y + h * 0.28, z + dz * 0.4), vec(x + dx, y + h * 0.6, z + dz)], (t) => h * mix(0.05, 0.026, t), 6);
-  k.use('leaves', tone).lump(x + dx, y + h * 0.7, z + dz, r, r * 0.88, r, 0.17, seed);
-  around(4, (cx, cz, _, i) => k.lump(x + dx + cx * r * 0.72, y + h * (0.56 + (i % 2) * 0.1), z + dz + cz * r * 0.72, r * 0.68, r * 0.56, r * 0.68, 0.18, seed + i, 1), seed);
+  // Boughs of leaves on three levels, no two alike.
+  k.use('leaves', tone).lump(x + dx, y + h * 0.68, z + dz, r * 0.82, r * 0.72, r * 0.82, 0.2, seed, 1);
+  around(5, (cx, cz, _, i) => k.lump(x + dx + cx * r * 0.82, y + h * (0.5 + ((i * 3) % 5) * 0.028), z + dz + cz * r * 0.82, r * (0.5 + (i % 3) * 0.07), r * 0.4, r * (0.56 - (i % 2) * 0.08), 0.24, seed + i, 1), seed);
+  around(3, (cx, cz, _, i) => k.lump(x + dx + cx * r * 0.42, y + h * (0.79 + i * 0.035), z + dz + cz * r * 0.42, r * 0.5, r * 0.42, r * 0.48, 0.24, seed + i * 2 + 7, 1), seed + 0.6);
 };
+/** What stands on the flat roof of a tall building: a rim, the stairhead, coolers with their fans, a tank on legs, pipes and an aerial. */
+export const rooftop = (k: Kit, x: number, y: number, z: number, w: number, d: number, seed = 0, tone = '#e9e3d9') => k.at(x, y, z, 0, 1, (r) => {
+  r.use('plain', tone);
+  for (const s of [-1, 1]) r.block(0, 0, s * (d / 2 - 0.012), w, 0.05, 0.024).block(s * (w / 2 - 0.012), 0, 0, 0.024, 0.05, d);
+  const [side, back] = [seed % 2 ? 1 : -1, seed % 3 ? -1 : 1];
+  r.use('plain', '#ddd6ca').block(side * w * 0.24, 0, back * d * 0.22, w * 0.26, 0.12, d * 0.24).use('stone', '#b9b2a6').block(side * w * 0.24, 0.12, back * d * 0.22, w * 0.29, 0.014, d * 0.27);
+  r.use('wood', '#6d4a38').block(side * w * 0.24, 0, back * d * 0.22 - back * (d * 0.12 + 0.003), 0.045, 0.085, 0.006);
+  for (let i = 0; i < 3; i += 1) {
+    const [cx, cz] = [-side * w * (0.08 + i * 0.13), back * d * 0.28];
+    r.use('plain', '#f0ede6').block(cx, 0.012, cz, 0.07, 0.06, 0.075).use('metal', '#4b4e54').round(cx, 0.072, cz, 0.024, 0.024, 0.006, 8);
+  }
+  r.use('metal', '#a9adb1').block(-side * w * 0.1, 0.01, back * d * 0.12, w * 0.5, 0.014, 0.014).block(-side * w * 0.34, 0.01, 0, 0.014, 0.014, d * 0.42);
+  const [tx, tz] = [-side * w * 0.26, -back * d * 0.24];
+  for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) r.use('metal', '#6d6f73').block(tx + lx * 0.028, 0, tz + lz * 0.028, 0.008, 0.05, 0.008);
+  r.use('plain', seed % 2 ? '#8fb0c4' : '#d9dcdd').lathe(tx, tz, [[0.045, 0.05], [0.048, 0.06], [0.048, 0.13], [0.035, 0.145], [0, 0.15]], 10);
+  r.use('leaves', '#7a9f55').block(side * w * 0.22, 0.004, -back * d * 0.26, w * 0.3, 0.02, d * 0.2);
+  for (let i = 0; i < 3; i += 1) r.lump(side * w * (0.12 + i * 0.1), 0.035, -back * d * 0.26, 0.03, 0.03, 0.03, 0.2, seed + i, 1);
+  r.use('metal', '#8b8f94').round(side * w * 0.3, 0.13, back * d * 0.22, 0.003, 0.006, 0.24, 5).block(side * w * 0.3, 0.3, back * d * 0.22, 0.06, 0.004, 0.004).block(side * w * 0.3, 0.26, back * d * 0.22, 0.08, 0.004, 0.004);
+});
 /** A fir or cypress in skirts of needles. */
 export const fir = (k: Kit, x: number, z: number, h = 0.9, tone: string = TONE.pine, y = 0) => {
   k.use('thatch', '#66492f').round(x, y - 0.03, z, h * 0.025, h * 0.035, h * 0.3, 6).use('leaves', tone);

@@ -1,9 +1,8 @@
 import { BufferAttribute, BufferGeometry, DataTexture, LinearFilter, RGBAFormat, ShapeUtils, Sphere, Vector2, Vector3 } from 'three';
 import { BANK, FLOOR, type Land, type Spot } from './land';
 import { layLots, type Neighbourhood } from './lots';
-import type { Region } from './models/regions';
 import type { Streets } from './streets';
-import { STOREY, TOWNS, type Roof } from './townLooks';
+import { STOREY, type Roof, type TownLook } from './townLooks';
 
 /** The ordinary buildings: every one the map knows with its own outline and height, and houses in the style of the place where it only knows the streets. */
 
@@ -18,6 +17,8 @@ export interface House {
   /** The ground it stands on, its eaves, and its roof. */
   y: number;
   top: number;
+  /** Where its walls step back, or its eaves. */
+  low: number;
   outline: Spot[];
   use: number;
   roof: Roof;
@@ -45,7 +46,8 @@ const TOWERS_TALLER = 1.9;
 const DEEP = BANK + 0.1;
 /** What a house's height is saved as part of, for the shader that brings it up. */
 export const TALLEST = 8;
-/** A storey of a house that is not on the map, a little taller than life. */
+/** What a spot on a wall is saved as part of: along it, and up it from half a step below the ground. */
+export const [LONG_WALL, TALL_WALL] = [2, 9];
 /** How far a roof reaches over the walls. */
 const EAVES = 0.0085;
 /** How wide the low wall round a flat roof is, and how far the roof lies below it. */
@@ -53,24 +55,29 @@ const [RIM, SUNK] = [0.0075, 0.006];
 
 type P3 = [x: number, y: number, z: number];
 
+const alongWall = (length: number) => Math.min(65535, (length / LONG_WALL) * 65535);
+const upWall = (up: number) => Math.max(0, Math.min(65535, ((up + 0.5) / TALL_WALL) * 65535));
+
 /** Triangles, as they come. How far up its house a corner is goes along: `UP` for the low wall round a flat roof, `ROOF` for what lies inside that. */
 const [UP, ROOF] = [255, 254];
 class Faces {
   points = new Float32Array(3 * 200_000);
   normals = new Int8Array(4 * 200_000);
   kinds = new Uint8Array(4 * 200_000);
+  /** For walls: how far along, how long the wall is, how far up from the pavement, and how high the house. */
+  sides = new Uint16Array(4 * 200_000);
   count = 0;
   /** Of the house that is being built. */
-  house = { y: 0, top: 1, tall: 0, own: 0, use: 0 };
+  house = { y: 0, top: 1, tall: 0, own: 0, use: 0, ground: 0 };
   put(x: number, y: number, z: number, nx: number, ny: number, nz: number, up?: number) {
     const at = this.count;
     if (at * 3 >= this.points.length) {
-      const more = <T extends Float32Array | Int8Array | Uint8Array>(old: T): T => {
+      const more = <T extends Float32Array | Int8Array | Uint8Array | Uint16Array>(old: T): T => {
         const next = new (old.constructor as new (size: number) => T)(Math.ceil(old.length / 12) * 18);
         next.set(old);
         return next;
       };
-      [this.points, this.normals, this.kinds] = [more(this.points), more(this.normals), more(this.kinds)];
+      [this.points, this.normals, this.kinds, this.sides] = [more(this.points), more(this.normals), more(this.kinds), more(this.sides)];
     }
     const { house } = this;
     this.points.set([x, y, z], at * 3);
@@ -98,12 +105,10 @@ class Faces {
       const length = Math.hypot(bx - ax, bz - az) || 1;
       // Outlines run clockwise seen from above, courtyards the other way: outside is always on the left.
       const [nx, nz] = [(bz - az) / length, (ax - bx) / length];
-      this.put(ax, from, az, nx, 0, nz);
-      this.put(ax, to, az, nx, 0, nz);
-      this.put(bx, from, bz, nx, 0, nz);
-      this.put(bx, from, bz, nx, 0, nz);
-      this.put(ax, to, az, nx, 0, nz);
-      this.put(bx, to, bz, nx, 0, nz);
+      for (const [isFar, y] of [[false, from], [false, to], [true, from], [true, from], [false, to], [true, to]] as const) {
+        this.put(isFar ? bx : ax, y, isFar ? bz : az, nx, 0, nz);
+        this.sides.set([isFar ? alongWall(length) : 0, alongWall(length), upWall(y - this.house.ground), Math.min(65535, Math.max(0, (this.house.top - this.house.ground) / TALL_WALL) * 65535)], (this.count - 1) * 4);
+      }
     }
   }
   /** A small box on a roof, turned like the house. */
@@ -275,10 +280,10 @@ const fitKnown = (land: Land, streets: Streets): Plan[] => land.map.buildings.fl
 });
 
 /** Every building of a city, and as many more houses along its streets as there is room for, up to `most`. */
-export const buildTown = (land: Land, streets: Streets, region: Region, most: number, random: () => number): Town => {
-  const { metres, heightAt, isRound, isOn } = land;
-  const look = TOWNS[region];
-  const known = fitKnown(land, streets).filter(({ outlines: [outer] }) => !isRound || outer.every(([x, z]) => isOn(x, z, 0.06)));
+export const buildTown = (land: Land, streets: Streets, look: TownLook, most: number, random: () => number): Town => {
+  const { metres, heightAt, isOn } = land;
+  // None hangs over the edge of the board.
+  const known = fitKnown(land, streets).filter(({ outlines: [outer] }) => outer.every(([x, z]) => isOn(x, z, 0.06)));
   const around = layLots(land, streets, look, known.map(({ outlines: [outer] }) => outer), most, random);
   const plans: Plan[] = [
     ...known,
@@ -323,8 +328,9 @@ export const buildTown = (land: Land, streets: Streets, region: Region, most: nu
     // Long flats and large halls are mostly flat on top.
     const roof: Roof = !box || isPiece || isAfloat || tall > 0.5 || reach > 0.42 ? 'flat' : use === FLATS ? (own < 0.2 ? 'hip' : 'flat') : use === HALL ? (own < 0.6 ? 'gable' : 'flat') : pickRoof();
     const start = faces.count;
-    faces.house = { y, top, tall: Math.min(255, Math.ceil((tall / TALLEST) * 255)), own: Math.floor(own * 256), use };
+    faces.house = { y, top, tall: Math.min(255, Math.ceil((tall / TALLEST) * 255)), own: Math.floor(own * 256), use, ground: y + 0.05 };
     const from = y - DEEP;
+    let low = top;
     if (box && roof !== 'flat') {
       faces.walls(outer, from, top);
       putRoof(faces, roof, box, top, use === HALL ? 0.14 : roof === 'gable' ? 0.46 : 0.42);
@@ -336,6 +342,7 @@ export const buildTown = (land: Land, streets: Streets, region: Region, most: nu
       }
       const steps = !isPiece && !yards.length && outer.length <= 6 && tall > 0.8 && own < 0.66;
       const step = steps ? y + tall * (0.8 + own * 0.18) : top;
+      low = step;
       outlines.forEach((outline) => faces.walls(outline, from, step));
       /** The top of an outline: a low wall round it with the roof inside, or just the roof where there is no room for one. */
       const cap = (outline: Spot[], height: number) => {
@@ -386,12 +393,13 @@ export const buildTown = (land: Land, streets: Streets, region: Region, most: nu
       tileNow = tile;
     }
     tiles[tiles.length - 1].to = faces.count;
-    houses.push({ x, z, reach, y, top, outline: outer, use, roof, own, front, kind: isLot ? kind : -1, start, count: faces.count - start, isGone: false });
+    houses.push({ x, z, reach, y, top, low, outline: outer, use, roof, own, front, kind: isLot ? kind : -1, start, count: faces.count - start, isGone: false });
   }
 
   const total = faces.count;
   const points = faces.points.slice(0, total * 3);
   const kinds = faces.kinds.slice(0, total * 4);
+  const sides = faces.sides.slice(0, total * 4);
   const heights = new Float32Array(total);
   for (let vertex = 0; vertex < total; vertex += 1) heights[vertex] = points[vertex * 3 + 1];
   const floating = houses.map(({ outline }) => outline.every(([x, z]) => land.isWet(x, z)));
@@ -403,7 +411,8 @@ export const buildTown = (land: Land, streets: Streets, region: Region, most: nu
   const position = new BufferAttribute(points, 3);
   const normal = new BufferAttribute(faces.normals.slice(0, total * 4), 4, true);
   const kind = new BufferAttribute(kinds, 4, true);
-  const made = () => new BufferGeometry().setAttribute('position', position).setAttribute('normal', normal).setAttribute('kind', kind);
+  const side = new BufferAttribute(sides, 4, true);
+  const made = () => new BufferGeometry().setAttribute('position', position).setAttribute('normal', normal).setAttribute('kind', kind).setAttribute('side', side);
   const shape = made();
   const size = (land.side * 2) / across;
   const pieces = tiles.map(({ from, to }) => {
@@ -445,14 +454,19 @@ export const buildTown = (land: Land, streets: Streets, region: Region, most: nu
         feet[i] = Math.min(feet[i] + up, foot);
         house.y += up;
         house.top += up;
+        house.low += up;
         isChanged = true;
         for (let vertex = house.start; vertex < house.start + house.count; vertex += 1) {
           // What goes into the ground still does, on the lowest side too.
           heights[vertex] = kinds[vertex * 4 + 3] ? heights[vertex] + up : Math.min(heights[vertex] + up, foot);
+          if (!kinds[vertex * 4 + 3] && sides[vertex * 4 + 1]) sides[vertex * 4 + 2] = upWall(heights[vertex] - house.y - 0.05);
           if (!house.isGone) points[vertex * 3 + 1] = heights[vertex];
         }
       });
-      if (isChanged) position.needsUpdate = true;
+      if (isChanged) {
+        position.needsUpdate = true;
+        side.needsUpdate = true;
+      }
     },
   };
 };

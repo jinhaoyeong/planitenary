@@ -60,6 +60,24 @@ const patches = (x: number, z: number) => {
   return top * (1 - fz) + (hash(i, j + 1, 9) * (1 - fx) + hash(i + 1, j + 1, 9) * fx) * fz;
 };
 
+/** The same soft noise as in the shaders, and with it the beds that surfaces.ts paints between the houses. */
+const fract = (value: number) => value - Math.floor(value);
+const hash31 = (x: number, y: number, z: number) => {
+  const [a, b, c] = [fract(x * 0.1031), fract(y * 0.1031), fract(z * 0.1031)];
+  const sum = a * (c + 31.32) + b * (b + 31.32) + c * (a + 31.32);
+  return fract((a + b + 2 * sum) * (c + sum));
+};
+const noise3 = (x: number, y: number, z: number) => {
+  const [i, j, k] = [Math.floor(x), Math.floor(y), Math.floor(z)];
+  const [fx, fy, fz] = [x - i, y - j, z - k].map((part) => part * part * (3 - 2 * part));
+  const level = (up: number) => {
+    const near = hash31(i, j, up) * (1 - fx) + hash31(i + 1, j, up) * fx;
+    return near * (1 - fy) + (hash31(i, j + 1, up) * (1 - fx) + hash31(i + 1, j + 1, up) * fx) * fy;
+  };
+  return level(k) * (1 - fz) + level(k + 1) * fz;
+};
+const isBed = (x: number, z: number) => noise3(x * 4.3, z * 4.3, 11) * 0.8 + noise3(x * 9, z * 9, 3) * 0.2 > 0.53;
+
 /** Where things grow, and where houses leave no room. */
 export const greenOf = ({ map }: Land) => {
   const green = new Raster();
@@ -69,7 +87,13 @@ export const greenOf = ({ map }: Land) => {
   return green;
 };
 
+/** How far round the middle balconies, doorsteps and flower boxes stand out from the walls. */
+const FINE_REACH = 5;
+
 export interface Dressed { land: Land; streets: Streets; green: Raster; town: Town; look: TownLook; isTaken: (x: number, z: number) => boolean }
+
+/** What throws no shadow worth drawing. */
+const FLUSH = new Set<HomePart>(['cooler', 'pots', 'flowerBox']);
 
 export const makeDressing = (scenery: Material, isLight: boolean) => {
   const group = new Group();
@@ -84,18 +108,18 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
     return mesh;
   };
   const share = isLight ? 0.5 : 1;
-  const grass = make(shapeOf(tuft()), Math.round(7000 * share), false);
-  const flowers = [['#fff4e2', '#ffe9a8'], ['#f7a8c4', '#ef7fae', '#ffd3e2'], ['#ffc75a', '#ffde8a']].map((tones) => make(shapeOf(tuft(tones)), Math.round(420 * share), false));
-  const bushes = make(shapeOf(thicket), Math.round(1500 * share), true);
+  const grass = make(shapeOf(tuft()), Math.round(8000 * share), false);
+  const flowers = [['#fff4e2', '#ffe9a8'], ['#f7a8c4', '#ef7fae', '#ffd3e2'], ['#ffc75a', '#ffde8a']].map((tones) => make(shapeOf(tuft(tones)), Math.round(700 * share), false));
+  const bushes = make(shapeOf(thicket), Math.round(2200 * share), true);
   const rocks = make(shapeOf(stones), 260, true);
   const poles = make(shapeOf(pole), Math.round(700 * share), true);
-  const parts = Object.fromEntries((Object.keys(HOME_PARTS) as HomePart[]).map((part) => [part, make(shapeOf(HOME_PARTS[part]), Math.round(PART_ROOM[part] * share), !isLight && part !== 'cooler')])) as Record<HomePart, InstancedMesh>;
+  const parts = Object.fromEntries((Object.keys(HOME_PARTS) as HomePart[]).map((part) => [part, make(shapeOf(HOME_PARTS[part]), Math.round(PART_ROOM[part] * share), !isLight && !FLUSH.has(part))])) as Record<HomePart, InstancedMesh>;
   const lamps = make(shapeOf(lamp), Math.round(1100 * share), !isLight);
   /** The light a lamp throws on the road. */
   const pools = make(new PlaneGeometry(1, 1).rotateX(-Math.PI / 2), lamps.instanceMatrix.count, false, new ShaderMaterial({
     uniforms: { uDusk: world.dusk, uWindow: world.window },
     vertexShader: 'varying vec2 vAt;varying vec2 vSpot;void main(){vAt=uv-.5;vSpot=(instanceMatrix*vec4(0.,0.,0.,1.)).xz;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);gl_Position.z-=.0006*gl_Position.w;}',
-    fragmentShader: `uniform vec3 uWindow;varying vec2 vAt;varying vec2 vSpot;${GRAIN}${DUSK}void main(){float far=length(vAt)*2.;float light=pow(max(0.,1.-far),1.7);gl_FragColor=vec4(uWindow*vec3(1.,.8,.6)*light*lampAt(streetAt(vSpot))*.2,0.);}`,
+    fragmentShader: `uniform vec3 uWindow;varying vec2 vAt;varying vec2 vSpot;${GRAIN}${DUSK}void main(){float far=length(vAt)*2.;float light=pow(max(0.,1.-far),1.7);gl_FragColor=vec4(uWindow*vec3(1.,.84,.64)*light*lampAt(streetAt(vSpot))*.27,0.);}`,
     transparent: true,
     depthWrite: false,
     blending: AdditiveBlending,
@@ -132,8 +156,8 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
     const [shade, light, tips] = cityNow.grass.value;
     const isGreen = (px: number, pz: number) => green.at(((px / side) * 0.5 + 0.5) * EXTENT, ((pz / side) * 0.5 + 0.5) * EXTENT) === 1;
     const isFree = (px: number, pz: number, room: number) => Math.max(Math.abs(px), Math.abs(pz)) < side - 0.05 && !land.isWet(px, pz) && streets.offRoad(px, pz, undefined, 0.15) > room && !isTaken(px, pz);
-    const wide = Math.max(0.085, reach * 0.0125) / Math.sqrt(share);
-    const size = Math.min(1.5, wide / 0.1) * 0.052;
+    const wide = Math.max(0.05, reach * 0.0122) / Math.sqrt(share);
+    const size = Math.min(1.9, wide / 0.06) * 0.019;
     scatter(x, z, reach, wide, 1, (px, pz, own, near) => {
       const thick = patches(px * 1.3, pz * 1.3);
       if (own > 0.35 + thick * 0.6 || !isGreen(px, pz) || !isFree(px, pz, 0.022)) return;
@@ -145,14 +169,14 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
       const thick = patches(px * 0.8 + 11, pz * 0.8);
       if (own > (thick - 0.36) * 1.9 || !isGreen(px, pz) || !isFree(px, pz, 0.05)) return;
       tone.copy(shade).lerp(light, 0.15 + hash(px, pz, 5) * 0.8);
-      put(bushes, px, land.heightAt(px, pz) - 0.006, pz, own * 50, (0.055 + hash(px, pz, 7) * 0.06) * near, tone);
+      put(bushes, px, land.heightAt(px, pz) - 0.006, pz, own * 50, (0.027 + hash(px, pz, 7) * 0.034) * near, tone);
     });
     scatter(x, z, reach, 0.62, 41, (px, pz, own, near) => {
       // Stones lie where it is steep, and here and there along the water.
       const slope = Math.hypot(land.heightAt(px + 0.1, pz) - land.heightAt(px - 0.1, pz), land.heightAt(px, pz + 0.1) - land.heightAt(px, pz - 0.1)) * 5;
       const isByWater = [[0.16, 0], [-0.16, 0], [0, 0.16], [0, -0.16]].some(([dx, dz]) => land.isWet(px + dx, pz + dz));
       if (own > slope * 0.5 + (isByWater ? 0.35 : 0) || !(isGreen(px, pz) || isByWater) || !isFree(px, pz, 0.06)) return;
-      put(rocks, px, land.heightAt(px, pz) - 0.008, pz, own * 60, (0.05 + hash(px, pz, 7) * 0.06) * near);
+      put(rocks, px, land.heightAt(px, pz) - 0.008, pz, own * 60, (0.028 + hash(px, pz, 7) * 0.04) * near);
     });
   };
   /** The houses near by with all that is on them; nearest first, so that if it runs out it does so at the edge. */
@@ -176,20 +200,23 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
     const grown = Math.min(1.35, Math.max(1, reach / 9));
     for (const { house, away } of near) {
       share = Math.min(1, (1 - away) * 5);
-      furnish(house, look, grown, putPart);
+      furnish(house, look, grown, Math.max(0, Math.min(1, (1 - (away * reach) / Math.min(reach, FINE_REACH)) * 4)), putPart);
     }
   };
   /** Hedges and shrubs in the yards. */
   const layYards = ({ land, streets, town, look, green, isTaken }: Dressed, x: number, z: number, reach: number) => {
     const [shade, light] = cityNow.grass.value;
     const { side } = land;
-    scatter(x, z, reach, Math.max(0.09, reach * 0.0125) / Math.sqrt(share), 61, (px, pz, own, near) => {
+    scatter(x, z, reach, Math.max(0.062, reach * 0.0115) / Math.sqrt(share), 61, (px, pz, own, near) => {
       const lived = town.around.livedAt(px, pz);
-      if (own > look.yard * 0.62 || lived < 0.1 || !town.around.isFree(px, pz)) return;
+      if (own > look.yard * 0.95 || lived < 0.1 || !isBed(px, pz) || !town.around.isFree(px, pz)) return;
       if (Math.max(Math.abs(px), Math.abs(pz)) > side - 0.05 || land.isWet(px, pz) || streets.offRoad(px, pz, undefined, 0.15) < 0.03 || isTaken(px, pz)) return;
       if (green.at(((px / side) * 0.5 + 0.5) * EXTENT, ((pz / side) * 0.5 + 0.5) * EXTENT) === 1) return;
       tone.copy(shade).lerp(light, 0.2 + hash(px, pz, 5) * 0.8);
-      put(bushes, px, land.heightAt(px, pz) - 0.004, pz, own * 50, (0.026 + hash(px, pz, 7) * 0.026) * near, tone);
+      const y = land.heightAt(px, pz) - 0.003;
+      // A shrub, or a clump of flowers.
+      if (hash(px, pz, 8) < 0.42) put(flowers[Math.floor(hash(px, pz, 9) * 2.99)], px, y, pz, own * 50, 0.021 * near, tone);
+      else put(bushes, px, y, pz, own * 50, (0.017 + hash(px, pz, 7) * 0.02) * near, tone, 1.15);
     });
   };
   const layPoles = ({ land, streets, isTaken }: Dressed, x: number, z: number, reach: number) => {
@@ -199,7 +226,7 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
       const every = Math.max(2, Math.round(0.34 / gap));
       for (let i = Math.round(every * 0.7); i < xs.length - 1; i += every) {
         const near = Math.min(1, (1 - Math.hypot(xs[i] - x, zs[i] - z) / reach) * 5);
-        if (near <= 0 || level[i] !== 0 || deck[i]) continue;
+        if (near <= 0 || level[i] !== 0 || deck[i] || street.sunk[i]) continue;
         const [nx, nz] = Streets.across(street, i);
         const [px, pz] = [xs[i] - nx * (half + 0.009), zs[i] - nz * (half + 0.009)];
         if (isTaken(px, pz) || land.isWet(px, pz) || streets.offRoad(px, pz, street, 0.1) < 0.012) continue;
@@ -216,7 +243,7 @@ export const makeDressing = (scenery: Material, isLight: boolean) => {
       const every = Math.max(2, Math.round([0.46, 0.44, 0.42, 0.46][kind] / gap));
       for (let i = Math.round(every / 2), n = 0; i < last; i += every, n += 1) {
         const near = Math.min(1, (1 - Math.hypot(xs[i] - x, zs[i] - z) / reach) * 5);
-        if (near <= 0 || level[i] < 0 || isTaken(xs[i], zs[i])) continue;
+        if (near <= 0 || level[i] < 0 || street.sunk[i] || isTaken(xs[i], zs[i])) continue;
         const [nx, nz] = Streets.across(street, i);
         const side = n % 2 ? 1 : -1;
         const far = (half + (deck[i] ? -0.006 : 0.012)) * side;

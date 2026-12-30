@@ -1,7 +1,7 @@
 import { TAU, around, corners, mix, rect, ring, soft, vec, type Builder, type Kit, type P2, type P3 } from '../kit';
 import { keep, machiya } from './japan';
 import { relief, rough } from './nature';
-import { FRUIT, LOOKS, TONE, arch, awning, box, bush, cloudPine, column, cypress, fir, flag, hall, hill, house, lantern, lanternString, pagoda, pane, people, plot, pond, railing, rockAt, sign, slopeOff, stairs, stall, stoneLantern, streetLamp, torii, tree, type HallLook } from './parts';
+import { rooftop, FRUIT, LOOKS, TONE, arch, awning, box, bush, cloudPine, column, cypress, fir, flag, hall, hill, house, lantern, lanternString, pagoda, pane, people, plot, pond, railing, rockAt, sign, slopeOff, stairs, stall, stoneLantern, streetLamp, torii, tree, type HallLook } from './parts';
 
 /** More of Japan: what people go to see from Sapporo to Okinawa. */
 
@@ -71,7 +71,7 @@ export const animeTown: Builder = (k) => {
     p.use('plain', hair).block(0, h * 0.06, 0.03, w * 0.62, h * 0.12, 0.012);
   });
   ([[-1.45, 0.62, 2.35], [-0.8, 0.6, 1.8], [0, 0.88, 2.9], [0.82, 0.62, 2.05], [1.47, 0.6, 2.55]] as const).forEach(([x, w, h], i) => {
-    k.use(i % 2 ? 'glass' : 'windows', i % 2 ? '#8fb0c0' : ['#e6e2dc', '', '#d6d9e0', '', '#eadfd6'][i]).block(x, 0, -0.55, w - 0.03, h, 1.15).use('plain', '#f2eee6').block(x, h, -0.55, w, 0.04, 1.18).use('metal', '#8f979c').block(x - w * 0.2, h + 0.04, -0.6, 0.16, 0.11, 0.2).round(x + 0.1, h + 0.04, -0.8, 0.07, 0.07, 0.17, 10);
+    k.use(i % 2 ? 'glass' : 'windows', i % 2 ? '#8fb0c0' : ['#e6e2dc', '', '#d6d9e0', '', '#eadfd6'][i]).block(x, 0, -0.55, w - 0.03, h, 1.15).use('plain', '#f2eee6').block(x, h, -0.55, w, 0.04, 1.18); rooftop(k, x, h + 0.04, -0.55, w, 1.18, i);
     k.use('lamp', '#fff0c8').block(x, 0.06, 0.035, w * 0.86, 0.2, 0.02); awning(k, x, 0.29, 0.03, w * 0.9, 0.1, 0.05, tones[i]);
     poster(x, 0.42 + (i % 2) * 0.12, 0.05, w * 0.78, h * 0.42, tones[(i * 3 + 1) % 8], tones[(i * 3 + 4) % 8]);
     for (let j = 0; j < 3; j += 1) sign(k, x + (i % 2 ? 1 : -1) * w * 0.4, h * 0.62 + j * 0.22, 0.1, 0.1, 0.18, tones[(i + j * 2) % 8]);

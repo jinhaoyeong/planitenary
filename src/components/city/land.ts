@@ -1,7 +1,7 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, Float32BufferAttribute, LinearFilter, LinearMipmapLinearFilter, NoColorSpace } from 'three';
 import { EXTENT, GROUND, placeOn, realPlace, type CityMap, type Line } from '../../lib/cityMap/format';
 import { Raster } from '../../lib/cityMap/shapes';
-import { CONCRETE, Slabs, Streets, TWO_LANES, TRACK, type Street } from './streets';
+import { CONCRETE, SUNK, Slabs, Streets, TWO_LANES, TRACK, archOf, buildCut, type Cut, type Street } from './streets';
 
 /**
  * A piece of the real map as something to look at. One step in the model is
@@ -41,9 +41,12 @@ export interface Land {
 export interface Pad { off: (x: number, z: number) => number; height: number; atWater: boolean; at: Spot; reach: number }
 
 /** How far the water lies under its banks. */
-export const BANK = 0.17;
-/** The underside of the board. */
-export const FLOOR = -0.95;
+export const BANK = 0.1;
+/** The underside of the land, and of the plinth it stands on. */
+export const FLOOR = -0.4;
+export const FOOT = FLOOR - 0.13;
+/** How far the plinth stands out from the land. */
+const PLINTH = 0.13;
 const HILLS_TALLER = 1.7;
 const TALLEST_HILL = 4.6;
 
@@ -143,7 +146,7 @@ export const layLand = (map: CityMap, round?: { radius: number; level: number })
 /** Rings and spokes of a round piece of land. */
 const RINGS = 30;
 const SPOKES = 96;
-const roundShape = ({ side }: Land, heightAt: Land['heightAt']) => {
+const roundShape = ({ side }: Land, heightAt: Land['heightAt'], isNeeded: (corners: number[][]) => boolean) => {
   const points = [0, heightAt(0, 0), 0];
   const order: number[] = [];
   for (let ring = 1; ring <= RINGS; ring += 1) {
@@ -152,6 +155,9 @@ const roundShape = ({ side }: Land, heightAt: Land['heightAt']) => {
       const [x, z] = [(Math.cos(angle) * side * ring) / RINGS, (Math.sin(angle) * side * ring) / RINGS];
       points.push(x, heightAt(x, z), z);
       const at = (row: number, turn: number) => (row ? 1 + (row - 1) * SPOKES + (turn % SPOKES) : 0);
+      const next = ((spoke + 1) / SPOKES) * Math.PI * 2;
+      const inner = (side * (ring - 1)) / RINGS;
+      if (!isNeeded([[x, z], [(Math.cos(next) * side * ring) / RINGS, (Math.sin(next) * side * ring) / RINGS], [Math.cos(angle) * inner, Math.sin(angle) * inner], [Math.cos(next) * inner, Math.sin(next) * inner]])) continue;
       order.push(at(ring - 1, spoke), at(ring, spoke + 1), at(ring, spoke));
       if (ring > 1) order.push(at(ring - 1, spoke), at(ring - 1, spoke + 1), at(ring, spoke + 1));
     }
@@ -166,7 +172,16 @@ const roundShape = ({ side }: Land, heightAt: Land['heightAt']) => {
 /** The lie of the land; or of its water, as it is before anything is levelled. */
 export const landShape = (land: Land, isWater = false) => {
   const heightAt = isWater ? land.waterAt : land.heightAt;
-  if (land.isRound) return roundShape(land, heightAt);
+  /** There is no water under dry land, or it would show in whatever is dug there. */
+  const isNeeded = (corners: number[][]) => {
+    if (!isWater) return true;
+    const [xs, zs] = [corners.map(([x]) => x), corners.map(([, z]) => z)];
+    const [west, east, north, south] = [Math.min(...xs) - 0.05, Math.max(...xs) + 0.05, Math.min(...zs) - 0.05, Math.max(...zs) + 0.05];
+    const [across, down] = [Math.ceil((east - west) / 0.05), Math.ceil((south - north) / 0.05)];
+    for (let i = 0; i <= across; i += 1) for (let j = 0; j <= down; j += 1) if (land.isWet(west + ((east - west) * i) / across, north + ((south - north) * j) / down)) return true;
+    return false;
+  };
+  if (land.isRound) return roundShape(land, heightAt, isNeeded);
   const { side } = land;
   const points = new Float32Array(GROUND * GROUND * 3);
   const step = (side * 2) / (GROUND - 1);
@@ -180,6 +195,8 @@ export const landShape = (land: Land, isWater = false) => {
   for (let row = 0; row < GROUND - 1; row += 1) {
     for (let column = 0; column < GROUND - 1; column += 1) {
       const at = row * GROUND + column;
+      const [x, z] = [column * step - side, row * step - side];
+      if (!isNeeded([[x, z], [x + step, z + step]])) continue;
       order.push(at, at + GROUND, at + 1, at + 1, at + GROUND, at + GROUND + 1);
     }
   }
@@ -194,71 +211,151 @@ export const landShape = (land: Land, isWater = false) => {
 class Panels {
   private points: number[] = [];
   private normals: number[] = [];
-  /** Corners in order round the piece, either way: it is laid with its face to the normal. */
-  add(a: number[], b: number[], c: number[], d: number[], normal: [number, number, number], isRound = false) {
+  private kinds: number[] = [];
+  /** Corners in order round the piece, either way, the lower two first: it is laid with its face to the normal. `kind` is what it is made of. */
+  add(a: number[], b: number[], c: number[], d: number[], normal: number[], kind = EARTH, isRound = false) {
     const [ux, uy, uz, vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2], d[0] - b[0], d[1] - b[1], d[2] - b[2]];
     const faces = (uy * vz - uz * vy) * normal[0] + (uz * vx - ux * vz) * normal[1] + (ux * vy - uy * vx) * normal[2];
     const corners = faces > 0 ? [a, b, c, a, c, d] : [a, c, b, a, d, c];
-    for (const [x, y, z] of corners) {
+    for (const corner of corners) {
+      const [x, y, z] = corner;
       this.points.push(x, y, z);
       // Round the middle, so that a circle's side shows no corners.
       const away = Math.hypot(x, z) || 1;
-      this.normals.push(...(isRound ? [x / away, 0, z / away] : normal));
+      this.normals.push(...(isRound ? [(x / away) * Math.hypot(normal[0], normal[2]), normal[1], (z / away) * Math.hypot(normal[0], normal[2])] : normal));
+      this.kinds.push(kind, Number(corner === c || corner === d));
     }
   }
   done() {
     const shape = new BufferGeometry();
     shape.setAttribute('position', new Float32BufferAttribute(this.points, 3));
     shape.setAttribute('normal', new Float32BufferAttribute(this.normals, 3));
+    shape.setAttribute('made', new Float32BufferAttribute(this.kinds, 2));
     return shape;
   }
 }
+/** What the sides of the land are: layers of earth, a quay of cut stone, a grassy bank, the water cut through, or the plinth. */
+const [EARTH, QUAY, SLOPE, WATER, BASE] = [0, 1, 2, 3, 4];
 
-/** The banks along the water and the four sides of the board. */
-export const edgeShape = (land: Land) => {
+/** The banks along the water, the sides of the board, and the plinth it stands on. */
+export const edgeShape = (land: Land, streets: Streets) => {
   const { map, side, heightAt, waterAt, isWet, isOn, onBoard } = land;
   const panels = new Panels();
   for (const rings of map.water) {
     for (const ring of rings) {
-      const spots = onBoard(ring);
-      for (let i = 0; i < spots.length; i += 1) {
-        const [ax, az] = spots[i];
-        const [bx, bz] = spots[(i + 1) % spots.length];
+      const spots = onBoard(ring).filter(([x, z], i, all) => Math.hypot(x - all[(i + 1) % all.length][0], z - all[(i + 1) % all.length][1]) > 0.001);
+      const count = spots.length;
+      if (count < 3) continue;
+      const normals = spots.map(([ax, az], i): Spot => {
+        const [bx, bz] = spots[(i + 1) % count];
         const length = Math.hypot(bx - ax, bz - az);
-        if (length < 0.001) continue;
-        const [nx, nz] = [(bz - az) / length, (ax - bx) / length];
-        const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
-        // Between two pieces of the same water, or along the board's edge, there is no bank.
-        if (!isOn(mx, mz, 0.05) || isWet(mx + nx * 0.09, mz + nz * 0.09) === isWet(mx - nx * 0.09, mz - nz * 0.09)) continue;
-        const pieces = Math.max(1, Math.ceil(length / 0.5));
+        return [(bz - az) / length, (ax - bx) / length];
+      });
+      /** Halfway between the two sides of a corner, so that no gap opens there. */
+      const corner = (i: number): Spot => {
+        const [[ax, az], [bx, bz]] = [normals[(i + count - 1) % count], normals[i % count]];
+        const [x, z] = [ax + bx, az + bz];
+        const length = Math.hypot(x, z);
+        return length < 0.12 ? [az, -ax] : [x / length, z / length];
+      };
+      const sides = spots.map(([ax, az], i) => {
+        const [bx, bz] = spots[(i + 1) % count];
+        return { x: (ax + bx) / 2, z: (az + bz) / 2, length: Math.hypot(bx - ax, bz - az) };
+      });
+      const isWetBeside = (i: number, out: number) => isWet(sides[i].x + normals[i][0] * out, sides[i].z + normals[i][1] * out);
+      /** Which way the water lies, the same all the way round. */
+      const way = sides.reduce((sum, { length }, i) => sum + length * (Number(isWetBeside(i, 0.07)) - Number(isWetBeside(i, -0.07))), 0) >= 0 ? 1 : -1;
+      // Between two pieces of the same water, or along the board's edge, there is no bank.
+      const hasBank = sides.map(({ x, z }, i) => isOn(x, z, 0.05) && !(isWetBeside(i, -way * 0.05) && isWetBeside(i, -way * 0.1)));
+      sides.forEach(({ x, z, length }, i) => {
+        if (!hasBank[i] && length < 0.2 && isOn(x, z, 0.05) && hasBank[(i + count - 1) % count] && hasBank[(i + 1) % count]) hasBank[i] = true;
+      });
+      /** How far a bank can reach out before it would meet the other side. */
+      const roomAt = (x: number, z: number, ox: number, oz: number) => {
+        let room = 0;
+        while (room < 0.26 && isWet(x + ox * (room + 0.03), z + oz * (room + 0.03))) room += 0.02;
+        return Math.max(0.012, Math.min(0.11, room * 0.42));
+      };
+      // Cut stone where a street runs near or the water is narrow; elsewhere grass, down to the water. No short bits of either.
+      const isQuay = sides.map(({ x, z }, i) => streets.offRoad(x, z, undefined, 0.26) < 0.24 || roomAt(x, z, normals[i][0] * way, normals[i][1] * way) < 0.04);
+      for (let i = 0; i < count; i += 1) {
+        if (isQuay[i] === isQuay[(i + count - 1) % count]) continue;
+        let [to, length] = [i, 0];
+        while (to < i + count && isQuay[to % count] === isQuay[i]) length += sides[to++ % count].length;
+        if (length < 0.45) for (let j = i; j < to; j += 1) isQuay[j % count] = !isQuay[j % count];
+      }
+      for (let i = 0; i < count; i += 1) {
+        if (!hasBank[i]) continue;
+        const [ax, az] = spots[i];
+        const [bx, bz] = spots[(i + 1) % count];
+        const [nx, nz] = normals[i];
+        const [from, to] = [corner(i), corner(i + 1)];
+        const pieces = Math.max(1, Math.ceil(sides[i].length / 0.35));
+        const ribs = Array.from({ length: pieces + 1 }, (_, piece) => {
+          const t = piece / pieces;
+          const [x, z] = [ax + (bx - ax) * t, az + (bz - az) * t];
+          const [ox, oz] = [(from[0] + (to[0] - from[0]) * t) * way, (from[1] + (to[1] - from[1]) * t) * way];
+          const y = heightAt(x, z);
+          return { y, low: Math.min(y, waterAt(x, z)), wide: isQuay[i] ? 0 : roomAt(x, z, ox, oz), at: (out: number, height: number) => [x + ox * out, height, z + oz * out] };
+        });
+        const face = [nx * way, 0, nz * way];
         for (let piece = 0; piece < pieces; piece += 1) {
-          const [px, pz] = [ax + ((bx - ax) * piece) / pieces, az + ((bz - az) * piece) / pieces];
-          const [qx, qz] = [ax + ((bx - ax) * (piece + 1)) / pieces, az + ((bz - az) * (piece + 1)) / pieces];
-          const [py, qy] = [heightAt(px, pz), heightAt(qx, qz)];
-          panels.add([px, Math.min(py, waterAt(px, pz)) - 0.05, pz], [qx, Math.min(qy, waterAt(qx, qz)) - 0.05, qz], [qx, qy, qz], [px, py, pz], [nx, 0, nz]);
+          const [p, q] = [ribs[piece], ribs[piece + 1]];
+          if (isQuay[i]) {
+            const [lip, thick, wide] = [0.005, 0.011, 0.02];
+            panels.add(p.at(0, p.low - 0.05), q.at(0, q.low - 0.05), q.at(0, q.y), p.at(0, p.y), face, QUAY);
+            panels.add(p.at(lip, p.y - thick * 0.5), q.at(lip, q.y - thick * 0.5), q.at(lip, q.y + thick * 0.6), p.at(lip, p.y + thick * 0.6), face, BASE);
+            panels.add(p.at(lip, p.y + thick * 0.6), q.at(lip, q.y + thick * 0.6), q.at(-wide, q.y + thick * 0.6), p.at(-wide, p.y + thick * 0.6), [0, 1, 0], BASE);
+            panels.add(p.at(-wide, p.y + thick * 0.6), q.at(-wide, q.y + thick * 0.6), q.at(-wide, q.y - 0.01), p.at(-wide, p.y - 0.01), face.map((part) => -part), BASE);
+          } else {
+            panels.add(p.at(p.wide, p.low - 0.03), q.at(q.wide, q.low - 0.03), q.at(-0.004, q.y + 0.001), p.at(-0.004, p.y + 0.001), [face[0] * 0.62, 0.78, face[2] * 0.62], SLOPE);
+          }
+        }
+        if (isQuay[i]) continue;
+        // Where the grass ends against stone, its side is closed.
+        const along = [bx - ax, 0, bz - az].map((part) => part / sides[i].length);
+        for (const [rib, beside, turn] of [[ribs[0], (i + count - 1) % count, -1], [ribs[pieces], (i + 1) % count, 1]] as const) {
+          if (hasBank[beside] && !isQuay[beside]) continue;
+          panels.add(rib.at(0, rib.low - 0.05), rib.at(rib.wide, rib.low - 0.03), rib.at(0, rib.y), rib.at(-0.004, rib.y), along.map((part) => part * turn), SLOPE);
         }
       }
     }
   }
-  if (land.isRound) {
+  const isRound = land.isRound;
+  const steps = isRound ? SPOKES : (GROUND - 1) * 2;
+  /** A piece of the side: down through the land, or through the water and the bed under it. */
+  const wall = (px: number, pz: number, qx: number, qz: number, normal: number[], inside: Spot) => {
+    const isWater = isWet(...inside);
+    const topAt = isWater ? waterAt : heightAt;
+    const [py, qy] = [topAt(px, pz), topAt(qx, qz)];
+    const deep = isWater ? 0.12 : 0;
+    if (deep) panels.add([px, py - deep, pz], [qx, qy - deep, qz], [qx, qy, qz], [px, py, pz], normal, WATER, isRound);
+    panels.add([px, FLOOR, pz], [qx, FLOOR, qz], [qx, qy - deep, qz], [px, py - deep, pz], normal, EARTH, isRound);
+  };
+  /** The plinth, with its upper edge taken off. */
+  const plinth = (at: (out: number, y: number, isTo: boolean) => number[], normal: number[]) => {
+    const slope = [normal[0] * 0.6, 0.8, normal[2] * 0.6];
+    const band = (a: [number, number], b: [number, number], way: number[]) => panels.add(at(...a, false), at(...a, true), at(...b, true), at(...b, false), way, BASE, isRound);
+    band([PLINTH - 0.03, FLOOR], [-0.02, FLOOR], [0, 1, 0]);
+    band([PLINTH, FLOOR - 0.025], [PLINTH - 0.03, FLOOR], slope);
+    band([PLINTH, FOOT], [PLINTH, FLOOR - 0.025], normal);
+  };
+  if (isRound) {
     for (let i = 0; i < SPOKES; i += 1) {
       const [from, to] = [(i / SPOKES) * Math.PI * 2, ((i + 1) / SPOKES) * Math.PI * 2];
-      const [px, pz, qx, qz] = [Math.cos(from) * side, Math.sin(from) * side, Math.cos(to) * side, Math.sin(to) * side];
       const [nx, nz] = [Math.cos((from + to) / 2), Math.sin((from + to) / 2)];
-      const drop = isWet(nx * (side - 0.04), nz * (side - 0.04)) ? BANK : 0;
-      panels.add([px, FLOOR, pz], [qx, FLOOR, qz], [qx, heightAt(qx, qz) - drop, qz], [px, heightAt(px, pz) - drop, pz], [nx, 0, nz], true);
+      wall(Math.cos(from) * side, Math.sin(from) * side, Math.cos(to) * side, Math.sin(to) * side, [nx, 0, nz], [nx * (side - 0.04), nz * (side - 0.04)]);
+      plinth((out, y, isTo) => [Math.cos(isTo ? to : from) * (side + out), y, Math.sin(isTo ? to : from) * (side + out)], [nx, 0, nz]);
     }
     return panels.done();
   }
-  const steps = (GROUND - 1) * 2;
   for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
     for (let i = 0; i < steps; i += 1) {
       const [from, to] = [(i / steps) * side * 2 - side, ((i + 1) / steps) * side * 2 - side];
       const [px, pz, qx, qz] = dx ? [dx * side, from, dx * side, to] : [from, dz * side, to, dz * side];
-      const inset = 0.04;
-      const topAt = isWet((px + qx) / 2 - dx * inset, (pz + qz) / 2 - dz * inset) ? waterAt : heightAt;
-      panels.add([px, FLOOR, pz], [qx, FLOOR, qz], [qx, topAt(qx, qz), qz], [px, topAt(px, pz), pz], [dx, 0, dz]);
+      wall(px, pz, qx, qz, [dx, 0, dz], [(px + qx) / 2 - dx * 0.04, (pz + qz) / 2 - dz * 0.04]);
     }
+    plinth((out, y, isTo) => { const far = side + out; const along = (isTo ? 1 : -1) * far; return dx ? [dx * far, y, along] : [along, y, dz * far]; }, [dx, 0, dz]);
   }
   return panels.done();
 };
@@ -272,7 +369,7 @@ export interface Patch { x: number; z: number; half: number }
  * below them, water in the blue. Drawn for a small patch it is sharp enough
  * to look at from close by, with kerbs and lines on the roads.
  */
-export const paintGround = ({ map, side, metres }: Land, streets: Streets, canvas: HTMLCanvasElement, patch: Patch = { x: 0, z: 0, half: side }) => {
+export const paintGround = ({ map, side, metres, heightAt }: Land, streets: Streets, canvas: HTMLCanvasElement, patch: Patch = { x: 0, z: 0, half: side }) => {
   const pen = canvas.getContext('2d');
   if (!pen) return;
   const size = canvas.width;
@@ -340,8 +437,26 @@ export const paintGround = ({ map, side, metres }: Land, streets: Streets, canva
     runways.filter(isIn).forEach((line) => stroke([line], '#00004c', wide(12, 1.6), [wide(110, 9), wide(80, 7)]));
     pen.setLineDash([]);
   }
-  pen.globalCompositeOperation = 'lighter';
+  // Water puts out what lies under it, and red over blue is a hole: a ramp that leads under ground.
+  pen.globalCompositeOperation = 'source-over';
   fill(map.water, '#00f');
+  pen.fillStyle = '#f0f';
+  for (const { rows, half } of streets.cuts) {
+    const wide = half + 0.007;
+    // Only from where it is lower than the ground beside it.
+    const first = Math.max(1, rows.findIndex(({ x, y, z }) => y < heightAt(x, z) - 0.004));
+    const ribs = rows.slice(first - 1).map((row, n) => {
+      if (n) return row;
+      const { x, z, nx, nz } = rows[first];
+      return { ...row, x: row.x + (x - row.x) * 0.2, z: row.z + (z - row.z) * 0.2, nx, nz };
+    });
+    const line = [...ribs.map(({ x, z, nx, nz }) => [x - nx * wide, z - nz * wide]), ...ribs.reverse().map(({ x, z, nx, nz }) => [x + nx * wide, z + nz * wide])].flatMap(([x, z]) => [toMap(x), toMap(z)]);
+    if (!isIn(line)) continue;
+    pen.beginPath();
+    trace(line);
+    pen.closePath();
+    pen.fill();
+  }
 };
 
 /** Roads with their kerbs, their lanes, and the crossings at the junctions. Bridges are built, not painted: only their shade lies on the ground. */
@@ -507,9 +622,6 @@ export const squareCanvas = (size: number) => Object.assign(document.createEleme
 /* ---------- Ways: what drives, and what it drives over ---------- */
 
 export type Way = [x: number, y: number, z: number][];
-/** Pieces of a way that lie over water. */
-interface Crossing { points: Way; width: number }
-
 /** Lays a line over the land and, where it meets water, over a bridge. */
 const drape = ({ heightAt, isWet, isOn }: Land, spots: Spot[], lift: number): Way => {
   const way: Way = [];
@@ -534,7 +646,7 @@ const drape = ({ heightAt, isWet, isOn }: Land, spots: Spot[], lift: number): Wa
     const [start, stop] = [way[from][1], way[to][1]];
     for (let at = from; at <= to; at += 1) {
       const t = (at - from) / Math.max(1, to - from);
-      way[at][1] = Math.max(way[at][1], start + (stop - start) * t + Math.sin(t * Math.PI) * Math.min(0.24, length * 0.07) + 0.02);
+      way[at][1] = Math.max(way[at][1], start + (stop - start) * t + Math.sin(t * Math.PI) * archOf(length) + 0.02);
     }
     i = end;
   }
@@ -542,22 +654,138 @@ const drape = ({ heightAt, isWet, isOn }: Land, spots: Spot[], lift: number): Wa
 };
 
 type InTheWay = (x: number, z: number) => boolean;
-/** The pieces of a way that nothing stands on. */
-const clearOf = (way: Way, isInTheWay: InTheWay, least = 2): Way[] => {
-  const pieces: Way[] = [[]];
-  for (const spot of way) {
-    if (isInTheWay(spot[0], spot[2])) pieces.push([]);
-    else pieces[pieces.length - 1].push(spot);
+/** A railway: its way, how far along it the piece in the open runs, and how far the piece that is level enough for a station. */
+export interface Rail { way: Way; open: [number, number]; level: [number, number]; cuts: Cut[]; sheds: Shed[] }
+/** A house over the end of a line that has no room to go under ground. Without a foot it stands on the piers of the line, over the street. */
+export interface Shed { x: number; y: number; z: number; foot: number | null; turn: number }
+export const TRACK_WIDE = 0.07;
+export const SHED = { long: 0.4, wide: 0.17 };
+/** How far a ramp for trains takes to go under ground, and how much steeper they come down to it than they usually do. */
+const [DIVE, DROP] = [0.42, 0.28];
+
+const lengthOf = (way: Way) => way.slice(1).reduce((sum, [x, , z], i) => sum + Math.hypot(x - way[i][0], z - way[i][2]), 0);
+
+/** Lines that the map only breaks for a moment go on. */
+const joined = (lines: Spot[][], isAtRim: (spot: Spot) => boolean): Spot[][] => {
+  const all = lines.map((line) => [...line]);
+  const way = (line: Spot[]) => { const [[ax, az], [bx, bz]] = [line[Math.max(0, line.length - 3)], line[line.length - 1]]; const length = Math.hypot(bx - ax, bz - az) || 1; return [(bx - ax) / length, (bz - az) / length]; };
+  for (let isChanged = true; isChanged; ) {
+    isChanged = false;
+    for (let i = 0; i < all.length && !isChanged; i += 1) {
+      for (let j = 0; j < all.length && !isChanged; j += 1) {
+        if (i === j) continue;
+        for (const [one, other] of [[all[i], all[j]], [[...all[i]].reverse(), all[j]], [all[i], [...all[j]].reverse()]]) {
+          const [end, start] = [one[one.length - 1], other[0]];
+          const gap = Math.hypot(end[0] - start[0], end[1] - start[1]);
+          if (gap > 0.6 || isAtRim(end)) continue;
+          const [[ax, az], [bx, bz]] = [way(one), way([...other].reverse())];
+          if (ax * -bx + az * -bz < 0.86 || (gap > 0.05 && ((start[0] - end[0]) * ax + (start[1] - end[1]) * az) / gap < 0.8)) continue;
+          all[i] = [...one, ...other];
+          all.splice(j, 1);
+          isChanged = true;
+          break;
+        }
+      }
+    }
   }
-  return pieces.filter((piece) => piece.length >= least);
+  return all;
 };
 
-/** The railways, over every road they cross and up to the landmarks in their way. `lift` takes one up to a station high above the street. */
-export const layRails = (land: Land, streets: Streets, isInTheWay: InTheWay = () => false, lift?: (x: number, z: number, y: number) => number): Way[] =>
-  land.map.rails.flatMap((line) => {
-    const way = streets.liftOver(drape(land, land.onBoard(line), 0.05));
-    return clearOf(lift ? way.map(([x, y, z]) => [x, lift(x, z, y), z]) : way, isInTheWay, 20);
+/**
+ * The end of a line, where it does not run off the board: it comes down to the
+ * ground and goes under it, as near to where the map loses it as there is room
+ * between the roads. Without any, it ends in a house of its own.
+ */
+const endOf = (land: Land, streets: Streets, way: Way, need: number[], isInTheWay: InTheWay): { way: Way; open: number; level: number; cut?: Cut; shed?: Shed } => {
+  const last = way.length - 1;
+  const far = new Array<number>(way.length).fill(0);
+  for (let i = last - 1; i >= 0; i -= 1) far[i] = far[i + 1] + Math.hypot(way[i][0] - way[i + 1][0], way[i][2] - way[i + 1][2]);
+  /** The spot this far from the end; before nothing it goes straight on. */
+  const at = (distance: number): Spot => {
+    let i = last;
+    while (i > 1 && far[i - 1] < distance) i -= 1;
+    const t = (distance - far[i]) / (far[i - 1] - far[i] || 1);
+    return [way[i][0] + (way[i - 1][0] - way[i][0]) * t, way[i][2] + (way[i - 1][2] - way[i][2]) * t];
+  };
+  const isClear = ([x, z]: Spot, room: number) => land.isOn(x, z, room) && !isInTheWay(x, z) && streets.offRoad(x, z, undefined, room + 0.05) > room
+    && [[0, 0], [room, 0], [-room, 0], [0, room], [0, -room]].every(([dx, dz]) => !land.isWet(x + dx, z + dz));
+  const most = Math.min(6, far[0] * 0.55);
+  const half = TRACK_WIDE / 2;
+  for (let mouth = 0; mouth < most; mouth += 0.08) {
+    const start = mouth + DIVE;
+    if (far[0] - start < 2.4) break;
+    const spots = Array.from({ length: 7 }, (_, n) => at(start - (DIVE * n) / 6));
+    if (!spots.every((spot) => isClear(spot, half + 0.028)) || [0.08, 0.17].some((more) => { const [x, z] = at(mouth - more); return [[0, 0], [0.06, 0], [-0.06, 0], [0, 0.06], [0, -0.06]].some(([dx, dz]) => land.isWet(x + dx, z + dz)); })) continue;
+    if (way.some((_, i) => far[i] > start - 0.2 && far[i] < start + 1.2 && need[i] > Math.max(0, far[i] - start) * DROP)) continue;
+    const kept = way.filter((_, i) => far[i] > start + 0.03).map(([x, y, z], i): Way[number] => [x, Math.min(y, land.heightAt(x, z) + 0.012 + (far[i] - start) * DROP), z]);
+    const rows = spots.map(([x, z], n) => {
+      const [[ax, az], [bx, bz]] = [spots[Math.max(0, n - 1)], spots[Math.min(6, n + 1)]];
+      const length = Math.hypot(bx - ax, bz - az) || 1;
+      const t = n / 6;
+      return { x, z, y: land.heightAt(x, z) + 0.012 - (SUNK + 0.012) * (t * 0.35 + t * t * (3 - 2 * t) * 0.65), nx: (bz - az) / length, nz: (ax - bx) / length };
+    });
+    const under = [0.16, 0.32, 0.5].map((more, n): Way[number] => {
+      const [x, z] = at(mouth - more);
+      return [x, rows[6].y - [0.02, 0.06, 0.09][n], z];
+    });
+    return { way: [...kept, ...rows.map(({ x, y, z }): Way[number] => [x, y, z]), ...under], open: 0.5 + DIVE, level: 0.5 + DIVE + 0.55, cut: { rows, half, isTrack: true } };
+  }
+  for (let end = 0; end < most * 1.4; end += 0.08) {
+    if (far[0] - end < 2.4) break;
+    const spots = [0, 0.33, 0.66, 1].map((t) => at(end + SHED.long * t));
+    const isHigh = way.every(([x, y, z], i) => far[i] < end - 0.2 || far[i] > end + SHED.long + 0.2 || (!isInTheWay(x, z) && land.isOn(x, z, 0.1) && y > land.surfaceAt(x, z) + 0.15 && spots.every(([px, pz]) => land.heightAt(px, pz) < y - 0.13)));
+    if (!isHigh && !spots.every((spot) => isClear(spot, SHED.wide / 2 + 0.012))) continue;
+    const kept = way.filter((_, i) => far[i] > end + 0.02);
+    const [x, z] = at(end + 0.02);
+    const y = kept[kept.length - 1][1];
+    const [mx, mz] = at(end + SHED.long / 2);
+    const [[ax, az], [bx, bz]] = [spots[0], spots[3]];
+    return { way: [...kept, [x, y, z]], open: 0, level: SHED.long + 0.1, shed: { x: mx, y, z: mz, foot: isHigh ? null : Math.min(...spots.map(([px, pz]) => land.heightAt(px, pz))), turn: -Math.atan2(bz - az, bx - ax) } };
+  }
+  return { way, open: 0, level: 0 };
+};
+
+/** The railways, over every road they cross, and at their ends under ground. `lift` takes one up to a station high above the street. */
+export const layRails = (land: Land, streets: Streets, isInTheWay: InTheWay = () => false, lift?: (x: number, z: number, y: number) => number): Rail[] => {
+  const isAtRim = ([x, z]: Spot) => !land.isOn(x, z, 0.25);
+  /** Lines that end side by side share one house. */
+  const sheds: Shed[] = [];
+  return joined(land.map.rails.map(land.onBoard), isAtRim).flatMap((line) => {
+    const low = drape(land, line, 0.05);
+    const raise = (way: Way) => (lift ? way.map(([x, y, z]): Way[number] => [x, lift(x, z, y), z]) : way);
+    const [way, least] = [raise(streets.liftOver(low)), raise(streets.liftOver(low, undefined, 99))];
+    const need = least.map(([x, y, z]) => (land.isWet(x, z) ? 1 : y - land.heightAt(x, z) - 0.05));
+    // The pieces that nothing stands on.
+    const pieces: [number, number][] = [];
+    for (let i = 0, from = 0; i <= way.length; i += 1) {
+      if (i < way.length && !isInTheWay(way[i][0], way[i][2])) continue;
+      if (i - from >= 20) pieces.push([from, i]);
+      from = i + 1;
+    }
+    return pieces.map(([from, to]): Rail => {
+      const rail: Rail = { way: way.slice(from, to), open: [0, 0], level: [0, 0], cuts: [], sheds: [] };
+      let own = need.slice(from, to);
+      for (const isEnd of [true, false]) {
+        const forward = isEnd ? rail.way : [...rail.way].reverse();
+        const [x, , z] = forward[forward.length - 1];
+        if (isAtRim([x, z])) continue;
+        const end = endOf(land, streets, forward, isEnd ? own : [...own].reverse(), isInTheWay);
+        // What was cut off or put on has no say in the other end any more.
+        own = isEnd ? [...own.slice(0, end.way.length), ...new Array<number>(Math.max(0, end.way.length - own.length)).fill(0)] : own;
+        rail.way = isEnd ? end.way : [...end.way].reverse();
+        rail.open[isEnd ? 1 : 0] = end.open;
+        rail.level[isEnd ? 1 : 0] = end.level;
+        if (end.cut) rail.cuts.push(end.cut);
+        const { shed } = end;
+        if (!shed || sheds.some((other) => Math.hypot(other.x - shed.x, other.z - shed.z) < 0.25)) continue;
+        sheds.push(shed);
+        rail.sheds.push(shed);
+      }
+      const length = lengthOf(rail.way);
+      return { ...rail, open: [rail.open[0], length - rail.open[1]], level: [rail.level[0], length - rail.level[1]] };
+    });
   });
+};
 const ROOM = 0.13;
 export const layBoats = (land: Land, isInTheWay: InTheWay): Way[] =>
   land.map.boats.flatMap((line) => {
@@ -581,12 +809,19 @@ export const layBoats = (land: Land, isInTheWay: InTheWay): Way[] =>
     return [...ways, way].filter((piece) => piece.length > 16);
   });
 
-/** A thin road or rail standing clear of the ground, with its piers. */
-export const deckShape = (land: Land, streets: Streets, crossings: Crossing[], thick = 0.05) => {
+/** The tracks, standing clear of the ground on their piers, and the ramps at their ends. */
+export const trackShape = (land: Land, streets: Streets, rails: Rail[], thick = 0.03) => {
   const slabs = new Slabs();
+  for (const { cuts } of rails) for (const cut of cuts) buildCut(slabs, land, cut);
   const flat: Spot[] = [[0, 0], [0, 0], [0, 0], [0, 0]];
-  for (const { points, width } of crossings) {
-    const half = width / 2;
+  const width = TRACK_WIDE;
+  const half = width / 2;
+  for (const { way, open: [start, stop] } of rails) {
+    let gone = 0;
+    const points = way.filter(([x, , z], i) => {
+      if (i) gone += Math.hypot(x - way[i - 1][0], z - way[i - 1][2]);
+      return gone > start - 0.01 && gone < stop + 0.01;
+    });
     // Across the line at each point, halfway between the pieces before and after it, so that no gap opens in a bend.
     const rows = points.map(([x, y, z], i) => {
       const [[ax, , az], [bx, , bz]] = [points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]];

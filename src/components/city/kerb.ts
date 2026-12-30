@@ -80,7 +80,7 @@ export const busStopsOf = (land: Land, streets: Streets, spots: Spot[], isTaken:
       const along = i * street.gap + way * 0.13;
       const step = Math.round(along / street.gap);
       const at = way > 0 ? along : long - along;
-      if ([-2, 0, 2].some((more) => street.level[step + more] !== 0 || street.deck[step + more]) || found.some((other) => other.street === street && other.way === way && Math.abs(other.at - at) < 1)) continue;
+      if ([-2, 0, 2].some((more) => street.level[step + more] !== 0 || street.deck[step + more] || street.sunk[step + more]) || found.some((other) => other.street === street && other.way === way && Math.abs(other.at - at) < 1)) continue;
       const side = way * (streets.isLeft ? -1 : 1);
       const [px, pz] = besideStreet(street, along, side, 0.034);
       if (isTaken(px, pz) || land.isWet(px, pz) || !land.isOn(px, pz) || streets.offRoad(px, pz, street, 0.1) < 0.04) continue;
@@ -98,7 +98,7 @@ export const entrancesOf = (land: Land, streets: Streets, spots: Spot[], isTaken
     let best: { away: number; street: Street; i: number } | null = null;
     streets.around(x, z, 0.4, (street, i) => {
       const away = Math.hypot(street.x[i] - x, street.z[i] - z);
-      if (street.kind > 0 && !street.deck[i] && !street.level[i] && (!best || away < best.away)) best = { away, street, i };
+      if (street.kind > 0 && !street.deck[i] && !street.level[i] && !street.sunk[i] && (!best || away < best.away)) best = { away, street, i };
     });
     if (!best) continue;
     const { street, i } = best as { street: Street; i: number };

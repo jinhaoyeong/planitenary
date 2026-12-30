@@ -182,6 +182,7 @@ export const startDrivers = ({ land, streets, meshes: [cars, buses], isLeft, ran
     const low = Math.floor(step);
     const own = street.y[low] + (street.y[low + 1] - street.y[low]) * (step - low);
     if (street.deck[low] && street.deck[low + 1]) return own + 0.011;
+    if (street.sunk[low] || street.sunk[low + 1]) return own + 0.007;
     if (street.level[low] < 0 || street.level[low + 1] < 0 || land.isWet(x, z)) return own + 0.004;
     const ground = land.heightAt(x, z) + 0.004;
     return street.deck[low] || street.deck[low + 1] ? Math.max(own + 0.011, ground) : ground;

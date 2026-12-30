@@ -81,7 +81,7 @@ export const startWalkers = ({ group, land, streets, stops, drivers, isTaken, ma
     let both = known.get(street);
     if (!both) {
       both = ([-1, 1] as const).map((own) => Uint8Array.from(street.x, (_, i) => {
-        if (street.level[i] || street.deck[i] || street.isTaken) return 0;
+        if (street.level[i] || street.deck[i] || street.sunk[i] || street.isTaken) return 0;
         const [x, z] = besideStreet(street, i * street.gap, own, 0.012);
         // On the inside of a hairpin the other arm of the same road can lie there.
         for (let j = 0; j < street.x.length; j += 1) if (Math.abs(j - i) * street.gap > 0.12 && Math.hypot(street.x[j] - x, street.z[j] - z) < street.half + 0.008) return 0;

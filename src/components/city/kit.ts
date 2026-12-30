@@ -15,6 +15,8 @@ export type Stuff = keyof typeof STUFF;
 
 export type P2 = [number, number];
 export type P3 = [number, number, number];
+/** How wide and how high one window is on its wall, and one pane of a wall of glass: see materials.ts. */
+const BAYS: Partial<Record<number, P2>> = { [STUFF.windows]: [0.125, 0.165], [STUFF.glass]: [0.1, 0.13] };
 export const TAU = Math.PI * 2;
 export const vec = (x: number, y: number, z: number) => new Vector3(x, y, z);
 export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -143,9 +145,21 @@ export class Kit {
     // Across and up the face, so that courses and floors run level.
     const [ax, az] = level < 0.02 ? [1, 0] : [z / level, -x / level];
     const up: P3 = level < 0.02 ? [0, 0, -1] : [-y * az * 0 - (x / level) * y, level, -(z / level) * y];
-    const put = ([px, py, pz]: P3) => this.point(px, py, pz, x, y, z, px * ax + pz * az, px * up[0] + py * up[1] + pz * up[2]);
-    for (let i = 2; i < spots.length; i += 1) [a, spots[i - 1], spots[i]].forEach(put);
+    const flat = spots.map(([px, py, pz]): P2 => [px * ax + pz * az, px * up[0] + py * up[1] + pz * up[2]]);
+    this.fit(flat);
+    for (let i = 2; i < spots.length; i += 1) for (const each of [0, i - 1, i]) this.point(...spots[each], x, y, z, ...flat[each]);
     return this;
+  }
+  /** Whole windows and panes on every wall, none cut by a corner; what is too narrow for one has none. */
+  private fit(flat: P2[]) {
+    const bay = BAYS[this.stuff];
+    if (!bay) return;
+    for (const axis of [0, 1] as const) {
+      const from = Math.min(...flat.map((at) => at[axis]));
+      const long = Math.max(...flat.map((at) => at[axis])) - from;
+      const share = long < bay[axis] * 0.7 ? 0 : (Math.round(long / bay[axis]) * bay[axis]) / long;
+      flat.forEach((at) => { at[axis] = (at[axis] - from) * share; });
+    }
   }
 
   /** A curved surface: `spot` gives each point of a grid, across and up. Its normals are worked out. */
@@ -265,7 +279,9 @@ export class Kit {
   lathe(x: number, z: number, profile: [radius: number, y: number][], sides = 24) {
     let up = 0;
     const lengths = profile.map(([r, y], i) => { up += i ? Math.hypot(r - profile[i - 1][0], y - profile[i - 1][1]) : 0; return up; });
-    const wide = Math.max(...profile.map(([r]) => r));
+    const bay = BAYS[this.stuff]?.[0];
+    const widest = Math.max(...profile.map(([r]) => r));
+    const wide = bay ? (Math.max(1, Math.round((widest * TAU) / bay)) * bay) / TAU : widest;
     // Sharp where the outline turns sharply, smooth elsewhere.
     let start = 0;
     const turnAt = (i: number) => {
