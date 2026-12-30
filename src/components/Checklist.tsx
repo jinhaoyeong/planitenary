@@ -171,8 +171,11 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
   const [isTyping, setIsTyping] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
 
+  /** The last thing ticked or unticked here: the model shows its plot. */
+  const [lastPressed, setLastPressed] = useState<string>();
   const toggleItem = (id: string) => {
     hapticTap();
+    setLastPressed(id);
     setItems(items.map(item =>
       item.id === id ? { ...item, completed: !item.completed } : item
     ));
@@ -240,7 +243,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
   const { home, destinations } = tripPlaces(itinerary);
   const country = destinations.find((code) => code !== home) ?? destinations[0];
   const plots = JSON.stringify(items.map(({ id, completed }) => ({ key: id, done: completed })));
-  const scene = useMemo((): ModelScene => ({ kind: 'checklist', plots: JSON.parse(plots), country }), [plots, country]);
+  const scene = useMemo((): ModelScene => ({ kind: 'checklist', plots: JSON.parse(plots), country, last: lastPressed }), [plots, country, lastPressed]);
   /** The thing whose plot was tapped. */
   const [pickedItem, setPickedItem] = useState<string | null>(null);
   const showItem = (id: string) => {

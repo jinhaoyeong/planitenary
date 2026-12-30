@@ -216,6 +216,10 @@ export interface CityEngine {
 
 const FIELD_OF_VIEW = 24;
 const HALF_VIEW = Math.tan(((FIELD_OF_VIEW / 2) * Math.PI) / 180);
+/** The side the checklist's town is seen from. */
+const TOWN_TURN = 0.55;
+/** How wide one plot of it is at least to be on the low stage of a phone, in pixels. */
+const PLOT_ACROSS = 78;
 /** The most dots one picture is drawn with. */
 const MOST_DOTS = 4.2e6;
 /** How near one can go while looking around. */
@@ -1470,8 +1474,8 @@ const createEngine = (): CityEngine => {
     site.mesh.setMatrixAt(site.no, placer.matrix);
     site.mesh.instanceMatrix.needsUpdate = true;
   };
-  /** The side to watch a plot from: its front, turned to where no crane or tower stands before it. */
-  const openSide = ({ mark: { mesh: { position: at } } }: Plot) => {
+  /** The side to watch a plot from: its front, turned to where no crane or tower stands before it, and no further round than need be. */
+  const openSide = ({ mark: { mesh: { position: at } } }: Plot, facing: number) => {
     const tall = plots.filter(({ grown, shape: { high }, site }) => (grown > 0.5 ? high > 1.5 : site.isTall));
     const inTheWay = (turn: number) => tall.reduce((sum, { mark: { mesh: { position } }, grown }) => {
       // The crane stands at the back of its plot, on the right.
@@ -1479,12 +1483,15 @@ const createEngine = (): CityEngine => {
       const [ahead, aside] = [dx * Math.sin(turn) + dz * Math.cos(turn), Math.abs(dx * Math.cos(turn) - dz * Math.sin(turn))];
       return ahead > 0.7 && ahead < 6 ? sum + Math.max(0, 1.5 - aside) : sum;
     }, 0);
-    return [0.55, 0.3, 0.75, 0.05, 0.95, -0.2, -0.45, 1.1].reduce((best, turn) => (inTheWay(turn) < inTheWay(best) - 0.05 ? turn : best));
+    const against = (turn: number) => inTheWay(turn) + Math.abs(turn - facing) * 0.5;
+    return [facing, 0.55, 0.3, 0.75, 0.05, 0.95, -0.2, -0.45, 1.1].reduce((best, turn) => (against(turn) < against(best) - 0.05 ? turn : best));
   };
-  /** The plots the camera has gone to, to watch them being built, and for how much longer once they stand. */
-  let visit: { plots: Plot[]; left: number; turn: number } | null = null;
+  /** The plot the camera has gone to, to watch it being built, and for how much longer once it stands. The others are built without it. */
+  let visit: { key: string; left: number } | null = null;
+  /** The plot that was last gone to, and from which side: where there is no room for the whole town, the camera stays there. */
+  const nearby = { key: null as string | null, turn: TOWN_TURN };
   let townRegion: Region | null = null;
-  const syncChecklist = ({ plots: items, country }: Extract<ModelScene, { kind: 'checklist' }>) => {
+  const syncChecklist = ({ plots: items, country, last }: Extract<ModelScene, { kind: 'checklist' }>) => {
     const region = country ? regionOf(country) : (townRegion ?? homeRegion);
     const before = new Map(plots.map((plot) => [plot.key, plot]));
     const isFirst = plots.length === 0;
@@ -1547,31 +1554,29 @@ const createEngine = (): CityEngine => {
         // Already ticked things are standing when the page opens.
         const known = before.get(item.key);
         const grown = known?.grown ?? (isFirst && item.done ? 1 : 0);
-        const plot: Plot = { key: item.key, mark, grown, to: known?.to ?? (item.done ? 1 : 0), wait: known?.wait ?? 0, site, kind, shape, top, own: null };
-        if (known && visit) visit.plots = visit.plots.map((each) => (each === known ? plot : each));
-        return plot;
+        return { key: item.key, mark, grown, to: known?.to ?? (item.done ? 1 : 0), wait: known?.wait ?? 0, site, kind, shape, top, own: null };
       });
       plots.forEach(layPlot);
     }
     const started: Plot[] = [];
+    let isPressed = false;
     items.forEach((item, i) => {
       const plot = plots[i];
       const to = item.done ? 1 : 0;
       if (to === plot.to && (to === plot.grown || !isFirst)) return;
       plot.to = to;
+      if (item.key === last) isPressed = true;
       if (to && plot.grown < 1) {
         plot.wait = Math.min(1.6, started.length * 0.2);
         started.push(plot);
       } else plot.wait = 0;
     });
-    // The camera goes up to what is being built, as close as it can with all of it in view.
-    const watched: Plot[] = [...(visit?.plots.filter(({ grown, to }) => to && grown < 1) ?? []), ...started];
-    if (calm.matches || watched.length > 8) visit = null;
-    else if (started.length) visit = { plots: watched, left: 1.1, turn: visit && watched.length > 1 ? visit.turn : openSide(started[0]) };
-    else if (visit) {
-      visit.plots = visit.plots.filter(({ to }) => to);
-      if (!visit.plots.length) visit = null;
-    }
+    // The camera goes to what was pressed last. What the other phone ticks is only gone to while nothing else is being watched.
+    const next = started.find(({ key }) => key === last) ?? (visit ? undefined : started[started.length - 1]);
+    if (next) Object.assign(nearby, { key: next.key, turn: openSide(next, nearby.turn) });
+    else if (isPressed) nearby.key = last ?? null;
+    if (next && !calm.matches) visit = { key: next.key, left: 1.1 };
+    else if (isPressed || !plots.some(({ key, to }) => key === visit?.key && to)) visit = null;
   };
   let shadowsWait = 0;
   const growPlots = (elapsed: number) => {
@@ -1585,7 +1590,7 @@ const createEngine = (): CityEngine => {
       layPlot(plot);
     }
     builders.show(plots.filter(({ grown }) => grown > 0 && grown < 1).map(({ mark: { mesh: { position: { x, z } } }, grown, kind, shape: { high } }) => ({ x, z, share: grown, kind, high })));
-    if (visit && visit.plots.every(({ grown }) => grown >= 1)) {
+    if (visit && plots.some(({ key, grown }) => key === visit?.key && grown >= 1)) {
       visit.left -= elapsed;
       if (visit.left < 0) {
         visit = null;
@@ -1692,17 +1697,22 @@ const createEngine = (): CityEngine => {
   let covered = 0;
   let coveredNow = 0;
   const clearShare = () => 1 - Math.min(0.6, covered / Math.max(1, root.clientHeight));
+  const isInTown = () => framed === 'checklist';
+  /** How fast each part of the view is moving. In the checklist's town the camera is sent on before it has arrived: it bends its way there, with no jerk. */
+  const speed = { x: 0, y: 0, z: 0, away: 0, turn: 0, tilt: 0 };
   /** Shadows are only worked out for what is looked at, so they stay sharp up close. */
   const lit = { x: 0, z: 0, size: 0 };
   const aimSun = () => {
     sharpen();
     if (path.length && Math.abs(goal.away / (dotsFor || 1) - 1) > 0.15) layDots();
-    const size = Math.max(7, Math.min(42, goal.away * Math.max(0.36, HALF_VIEW * (camera.aspect || 1) * 1.05)));
-    if (Math.abs(size / (lit.size || 1) - 1) < 0.2 && Math.hypot(goal.x - lit.x, goal.z - lit.z) < size * 0.2) return;
-    Object.assign(lit, { x: goal.x, z: goal.z, size });
-    sun.target.position.set(goal.x, 0, goal.z);
+    // On its way over the checklist's town the camera takes them along: nothing in the picture loses its shadow.
+    const { x, z } = isInTown() ? now : goal;
+    const size = Math.max(7, Math.min(42, (isInTown() ? Math.max(now.away, goal.away) : goal.away) * Math.max(0.36, HALF_VIEW * (camera.aspect || 1) * 1.05)));
+    if (Math.abs(size / (lit.size || 1) - 1) < 0.2 && Math.hypot(x - lit.x, z - lit.z) < size * 0.2) return;
+    Object.assign(lit, { x, z, size });
+    sun.target.position.set(x, 0, z);
     sun.target.updateMatrixWorld();
-    sun.position.set(goal.x + 24, 41, goal.z + 19);
+    sun.position.set(x + 24, 41, z + 19);
     Object.assign(sun.shadow.camera, { left: -size, right: size, top: size, bottom: -size });
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.normalBias = size * 0.0012;
@@ -1751,6 +1761,7 @@ const createEngine = (): CityEngine => {
     framed = scene;
     if (isFirstView || isNewScene || calm.matches) {
       Object.assign(now, goal);
+      Object.assign(speed, { x: 0, y: 0, z: 0, away: 0, turn: 0, tilt: 0 });
       if (!isFirstView && !calm.matches) {
         now.away *= 1.12;
         now.turn -= 0.14;
@@ -1922,7 +1933,7 @@ const createEngine = (): CityEngine => {
     }
     if (current.kind === 'checklist') {
       // As close as the whole town still fits, and more from above where there is height to spare.
-      const [turn, tilt] = [0.55, (camera.aspect || 1) < 1.15 ? 0.8 : 0.66];
+      const [turn, tilt] = [TOWN_TURN, (camera.aspect || 1) < 1.15 ? 0.8 : 0.66];
       const [sin, cos, sinTilt, cosTilt] = [Math.sin(turn), Math.cos(turn), Math.sin(tilt), Math.cos(tilt)];
       const [w, d] = checklistSize;
       let away = 0;
@@ -1932,17 +1943,41 @@ const createEngine = (): CityEngine => {
         away = Math.max(away, near + Math.max(Math.abs(side) / (0.95 * (camera.aspect || 1)), Math.abs(up) / 0.9) / HALF_VIEW);
       }
       const town = { x: 0, y: 0.6, z: 0, turn, tilt, away };
-      if (!visit) {
-        aimAt(town);
-        return;
+      const plot = plots.find(({ key }) => key === (visit?.key ?? nearby.key));
+      const at = plot?.mark.mesh.position;
+      if (visit && plot && at) {
+        const { high } = plot.shape;
+        aimAt({ x: at.x, y: 0.5 + high * 0.42, z: at.z, turn: nearby.turn, tilt: 0.54, away: Math.min(away, awayFor(1.4 + high * 0.4)) });
+        // Unhurried right across the town, or it would only be a blur.
+        haste = 5.5 - 2 * Math.min(1, Math.hypot(goal.x - now.x, goal.z - now.z) / 14);
+      } else {
+        // On the low stage of a phone the whole town would be a few dots: there it shows the streets around the last plot.
+        const { clientHeight } = root;
+        const close = clientHeight < 360 ? (STEP * clientHeight) / (2 * HALF_VIEW * PLOT_ACROSS) : Infinity;
+        if (close >= away) aimAt(town);
+        else {
+          const side = at ? nearby.turn : turn;
+          const [sinSide, cosSide] = [Math.sin(side), Math.cos(side)];
+          const [halfAcross, halfAlong] = [close * HALF_VIEW * (camera.aspect || 1), (close * HALF_VIEW) / sinTilt];
+          /** How much of the picture lies beyond the edge of the town. */
+          const beyond = (x: number, z: number) => [-0.9, -0.3, 0.3, 0.9].reduce((sum, a) => sum + [-0.8, 0, 0.9].reduce((some, b) => {
+            const [across, along] = [a * halfAcross, b * halfAlong];
+            const [px, pz] = [x + across * cosSide - along * sinSide, z - across * sinSide - along * cosSide];
+            return some + (Math.abs(px) > w / 2 || Math.abs(pz) > d / 2 ? 1 : 0);
+          }, 0), 0);
+          // From a plot at the edge towards the middle, for as long as the plot itself stays well in the picture.
+          let [x, z] = [at?.x ?? 0, at?.z ?? 0];
+          for (let i = 0; at && i < 24 && beyond(x, z) > 0; i += 1) {
+            const [nextX, nextZ] = [x * 0.93, z * 0.93];
+            const [dx, dz] = [at.x - nextX, at.z - nextZ];
+            const [across, up] = [(dx * cosSide - dz * sinSide) / halfAcross, -(dx * sinSide + dz * cosSide) / halfAlong];
+            if (Math.abs(across) > 0.62 || up > 0.42 || up < -0.3) break;
+            [x, z] = [nextX, nextZ];
+          }
+          aimAt({ ...town, x, z, turn: side, away: close });
+        }
       }
-      const [xs, zs] = (['x', 'z'] as const).map((side) => visit!.plots.map(({ mark: { mesh } }) => mesh.position[side]));
-      const [west, east, north, south] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
-      const high = Math.max(...visit.plots.map(({ shape }) => shape.high));
-      const reach = Math.hypot(east - west, south - north) / 2 + 1.4 + high * 0.4;
-      aimAt({ x: (west + east) / 2, y: 0.5 + high * 0.42, z: (north + south) / 2, turn: visit.turn, tilt: 0.54, away: Math.min(away, awayFor(reach)) });
-      haste = 5.5;
-      // Zooming out by hand still leads back to the whole town.
+      // Zooming out by hand leads to the whole town.
       Object.assign(home, town);
       return;
     }
@@ -2316,11 +2351,23 @@ const createEngine = (): CityEngine => {
     last = time;
     const follow = calm.matches ? 1 : 1 - Math.exp(-elapsed * haste);
     let moving = isLifting;
+    // By hand it goes along at once.
+    const bends = isInTown() && !calm.matches && !fingers.size && haste < 9;
+    const pull = haste * 1.25;
+    const slower = Math.exp(-pull * elapsed);
     for (const part of Object.keys(now) as (keyof typeof now)[]) {
       const step = goal[part] - now[part];
       if (Math.abs(step) > 0.002) moving = true;
-      now[part] += step * follow;
+      if (bends) {
+        const push = (speed[part] - pull * step) * elapsed;
+        speed[part] = (speed[part] - pull * push) * slower;
+        now[part] = goal[part] + (push - step) * slower;
+      } else {
+        speed[part] = 0;
+        now[part] += step * follow;
+      }
     }
+    if (moving && isInTown()) aimSun();
     const dark = isNight ? 1 : 0;
     if (Math.abs(dark - night.value) > 0.002) {
       night.value += (dark - night.value) * (1 - Math.exp(-elapsed * 4));

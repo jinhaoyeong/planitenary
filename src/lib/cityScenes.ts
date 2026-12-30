@@ -51,7 +51,7 @@ export interface ModelMark {
 export type ModelScene =
   | { kind: 'city'; city: ModelCity; marks: ModelMark[]; /** Joins the marks in order. */ route: boolean; focus: string | null; /** Seen whole, or only around its marks. */ whole: boolean; /** How many sights that are not in the plan to point out. */ offers: number }
   | { kind: 'budget'; towers: { key: string; label: string; min: number; max: number }[]; focus: string | null }
-  | { kind: 'checklist'; plots: { key: string; done: boolean }[]; /** Where the trip goes: the houses are built as they are there. */ country?: string };
+  | { kind: 'checklist'; plots: { key: string; done: boolean }[]; /** Where the trip goes: the houses are built as they are there. */ country?: string; /** What was ticked or unticked last, here on this device: the camera goes there. */ last?: string };
 
 export const stopKey = (day: number, index: number) => `${day}:${index}`;
 export const ideaKey = (id: string) => `idea:${id}`;
