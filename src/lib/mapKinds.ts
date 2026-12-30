@@ -11,21 +11,21 @@ export interface MapThing {
 
 const KINDS: Record<string, Record<string, ModelName>> = {
   tourism: {
-    museum: 'museum', gallery: 'museum', zoo: 'zoo', aquarium: 'zoo', theme_park: 'themePark', viewpoint: 'lookout', artwork: 'monument',
+    museum: 'museum', gallery: 'museum', zoo: 'zoo', aquarium: 'aquarium', theme_park: 'themePark', viewpoint: 'lookout', artwork: 'monument',
     hotel: 'hotel', hostel: 'hotel', guest_house: 'hotel', motel: 'hotel', apartment: 'hotel', chalet: 'hotel',
     camp_site: 'campsite', caravan_site: 'campsite', wilderness_hut: 'campsite', alpine_hut: 'campsite', picnic_site: 'park',
   },
   historic: {
     castle: 'castle', fort: 'castle', fortress: 'castle', citywalls: 'castle', city_gate: 'arch', ruins: 'ruins', archaeological_site: 'ruins', monument: 'monument', memorial: 'monument', statue: 'monument',
-    palace: 'palace', church: 'church', monastery: 'temple', temple: 'temple', mosque: 'mosque', pyramid: 'pyramids', tomb: 'monument', ship: 'jetty', railway_station: 'station',
+    palace: 'palace', church: 'church', monastery: 'temple', temple: 'temple', mosque: 'mosque', pyramid: 'pyramids', tomb: 'monument', ship: 'museumShip', railway_station: 'station',
   },
   amenity: {
     restaurant: 'restaurant', fast_food: 'restaurant', food_court: 'market', cafe: 'cafe', ice_cream: 'cafe', bar: 'club', pub: 'club', biergarten: 'cafe', nightclub: 'club', casino: 'club', karaoke_box: 'club',
     theatre: 'theatre', arts_centre: 'museum', cinema: 'theatre', concert_hall: 'theatre', marketplace: 'market', university: 'civic', college: 'civic', library: 'civic', townhall: 'civic', courthouse: 'civic',
-    ferry_terminal: 'jetty', monastery: 'temple', bus_station: 'station', fountain: 'fountain', public_bath: 'hotSpring', spa: 'hotSpring', planetarium: 'museum',
+    ferry_terminal: 'pier', monastery: 'temple', bus_station: 'station', fountain: 'fountain', public_bath: 'hotSpring', spa: 'hotSpring', planetarium: 'museum',
   },
   leisure: {
-    park: 'park', garden: 'park', nature_reserve: 'park', dog_park: 'park', playground: 'park', stadium: 'stadium', sports_centre: 'stadium', ice_rink: 'stadium', marina: 'jetty', slipway: 'jetty', beach_resort: 'beach',
+    park: 'park', garden: 'park', nature_reserve: 'park', dog_park: 'park', playground: 'park', stadium: 'stadium', sports_centre: 'stadium', ice_rink: 'stadium', marina: 'pier', slipway: 'pier', beach_resort: 'beach',
     water_park: 'themePark', amusement_arcade: 'themePark', swimming_pool: 'hotSpring', sauna: 'hotSpring', golf_course: 'park', resort: 'hotel',
   },
   natural: {
@@ -37,7 +37,7 @@ const KINDS: Record<string, Record<string, ModelName>> = {
   waterway: { waterfall: 'waterfall', river: 'lake', canal: 'lake', dam: 'waterfall' },
   boundary: { national_park: 'park', protected_area: 'park' },
   landuse: { forest: 'park', vineyard: 'terraces', winter_sports: 'skiSlope', recreation_ground: 'park', cemetery: 'park', retail: 'mall' },
-  man_made: { lighthouse: 'lighthouse', tower: 'tower', communications_tower: 'tower', bridge: 'bridge', pier: 'jetty', observatory: 'lookout', windmill: 'windmill', obelisk: 'monument', campanile: 'tower' },
+  man_made: { lighthouse: 'lighthouse', tower: 'tower', communications_tower: 'tower', bridge: 'bridge', pier: 'pier', observatory: 'lookout', windmill: 'windmill', obelisk: 'monument', campanile: 'tower' },
   shop: { mall: 'mall', department_store: 'mall', bakery: 'cafe', coffee: 'cafe', confectionery: 'cafe', pastry: 'cafe', tea: 'cafe', supermarket: 'mall' },
   building: {
     church: 'church', cathedral: 'church', chapel: 'church', basilica: 'church', mosque: 'mosque', temple: 'temple', shrine: 'temple', pagoda: 'pagoda', palace: 'palace', castle: 'castle', hotel: 'hotel',

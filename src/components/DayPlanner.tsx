@@ -276,7 +276,7 @@ export function DayPlanner({ mode, firstDayNumber, defaultStart, firstCities, kn
 
   const label = 'text-xs font-bold uppercase tracking-wider';
   const muted = { color: 'var(--ink-muted)' };
-  const stepper = 'w-9 h-9 rounded-full inline-flex items-center justify-center disabled:opacity-40';
+  const stepper = 'w-10 h-10 rounded-full inline-flex items-center justify-center disabled:opacity-40';
   const stepperStyle = { border: '1px solid var(--outline)', color: 'var(--ink)', backgroundColor: 'var(--bg-elevated)' };
 
   return (

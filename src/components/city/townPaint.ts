@@ -82,10 +82,7 @@ Front flats(vec3 wall, vec3 trim, vec2 at, vec2 size, float own, float salt){
   vec3 frame = mix(vec3(.8, .8, .78), vec3(.22, .24, .26), step(.5, fract(own * 6.7))); vec3 light = mix(wall, vec3(.84, .82, .78), .5);
   // The floors show in the wall, and in some houses each bay has a pier.
   f.tone *= 1. - .16 * box(p, vec4(-1., -.012, cell.x + 1., .018));
-  if (isDoor > .5) {
-    // The way in: two glazed leaves under a canopy.
-    window(f, p, vec4(mid - .34, 0., mid + .34, .78 * cell.y), cell, wall, vec3(.24, .25, .27), .2, 2., .82, chance, uWindow * .8 * litAt(chance, own, b));
-  } else if (kind < .5 && isGround < .5) {
+  if (isDoor < .5 && kind < .5 && isGround < .5) {
     vec4 r = vec4(.07, .06, cell.x - .07, .9 * cell.y); float hole = box(p, r);
     if (hole > 0.) {
       // Behind the opening the wall of the flat, with a window down to the floor.
@@ -104,17 +101,21 @@ Front flats(vec3 wall, vec3 trim, vec2 at, vec2 size, float own, float salt){
       vec3 rail = style < .42 ? mix(light, trim * .8, step(.24, style)) : style < .7 ? vec3(.46, .58, .6) : vec3(.24, .25, .27);
       f.tone = mix(f.tone, rail * (1. - .22 * box(p, vec4(0., .3, 9., .33))), front * bars); f.glow *= 1. - front * bars * .85; f.shine = mix(f.shine, style > .42 && style < .7 ? .7 : 0., front * bars);
     }
-  } else if (kind < .78 || isGround > .5) {
-    float hw = min(.42, cell.x * .3); vec4 r = vec4(mid - hw - .1, .3 * cell.y, mid + hw - .1, .82 * cell.y);
-    ledge(f, vec4(r.x - .05, r.y - .055, r.z + .05, r.y), p, light);
-    window(f, p, r, cell, wall, frame, .1, 2. + step(.38, hw), .7, chance, lamp * lit);
-    if (isGround > .5) f.tone = mix(f.tone, vec3(.3, .31, .33), box(p, r + vec4(-.02, -.02, .02, .02)) * lines(p.x, .1, .02, DOT.x) * .9); // bars on the ground floor
   } else {
+    bool isTall = isDoor < .5 && kind > .78 && isGround < .5;
+    float hw = min(.42, cell.x * .3); vec4 r = vec4(mid - hw - .1, .3 * cell.y, mid + hw - .1, .82 * cell.y);
+    float deep = .1; float panes = 2. + step(.38, hw); float bar = .7; vec3 inside = lamp * lit;
+    // The way in: two glazed leaves under a canopy.
+    if (isDoor > .5) { r = vec4(mid - .34, 0., mid + .34, .78 * cell.y); frame = vec3(.24, .25, .27); deep = .2; panes = 2.; bar = .82; inside = uWindow * .8 * litAt(chance, own, b); }
     // A pair of tall windows with a coloured panel between them.
-    vec4 r = vec4(mid - cell.x * .36, .1 * cell.y, mid + cell.x * .36, .84 * cell.y);
-    window(f, p, r, cell, wall, frame, .12, 3., 0., chance, lamp * lit);
-    float third = (r.z - r.x) / 3.; f.tone = mix(f.tone, trim * .72, box(p, vec4(r.x + third, r.y, r.x + third * 2., r.w)) * step(.5, fract(own * 21.)));
-    f.tone = mix(f.tone, vec3(.22, .23, .25), max(box(p, vec4(r.x, .36, r.z, .4)), box(p, vec4(r.x, .0, r.z, .38)) * lines(p.x, .085, .02, DOT.x)));
+    else if (isTall) { r = vec4(mid - cell.x * .36, .1 * cell.y, mid + cell.x * .36, .84 * cell.y); deep = .12; panes = 3.; bar = 0.; }
+    else ledge(f, vec4(r.x - .05, r.y - .055, r.z + .05, r.y), p, light);
+    window(f, p, r, cell, wall, frame, deep, panes, bar, chance, inside);
+    if (isDoor < .5 && isGround > .5) f.tone = mix(f.tone, vec3(.3, .31, .33), box(p, r + vec4(-.02, -.02, .02, .02)) * lines(p.x, .1, .02, DOT.x) * .9); // bars on the ground floor
+    if (isTall) {
+      float third = (r.z - r.x) / 3.; f.tone = mix(f.tone, trim * .72, box(p, vec4(r.x + third, r.y, r.x + third * 2., r.w)) * step(.5, fract(own * 21.)));
+      f.tone = mix(f.tone, vec3(.22, .23, .25), max(box(p, vec4(r.x, .36, r.z, .4)), box(p, vec4(r.x, .0, r.z, .38)) * lines(p.x, .085, .02, DOT.x)));
+    }
   }
   f.tone = mix(f.tone, mix(wall * .97, vec3(.3, .33, .37), .2), b); if (b > 0.) f.glow = mix(f.glow, mix(uWindow, vec3(.75, .84, .95), .2) * glimmer(at, own * 40. + salt) * litAt(chance, own, b), b); f.shine *= 1. - b;
   return f;

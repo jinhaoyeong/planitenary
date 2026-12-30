@@ -12,6 +12,7 @@ import type { Region } from './regions';
 import * as streets from './streets';
 import * as towers from './towers';
 import * as wonders from './wonders';
+import * as world from './worldSights';
 
 /** Every model by name. Most are one real place; the local ones look the way they would in that part of the world. */
 
@@ -88,14 +89,14 @@ const plans = {
   cave: one(nature.cave, { size: 1.15 }),
   karst: one(nature.karst, { size: 1.3, sea: 1 }),
   terraces: local((region) => nature.terraces(isEastern(region) ? 'tea' : 'rice'), { size: 1.2 }),
-  ruins: local((region) => (region === 'latin' ? nature.stepPyramid : region === 'tropics' ? asia.rootTemple : europe.forum)),
+  ruins: local((region) => (region === 'latin' ? nature.stepPyramid : region === 'tropics' ? asia.rootTemple : isEastern(region) ? world.digSite : europe.forum)),
   monument: local((region) => (region === 'south' || region === 'north' || region === 'america' || region === 'latin' ? europe.obelisk() : streets.plaza(region))),
   arch: one(europe.arcDeTriomphe),
   civic: one(europe.domedMuseum),
   fountain: one(europe.parkFountain),
   lighthouse: one(towers.lighthouse, { sea: 1 }),
   lookout: one(towers.lookout),
-  jetty: one(asia.jetty, { sea: 1 }),
+  jetty: one(asia.jetty, { sea: 1 }), pier: one(world.pier, { sea: 0.55 }), boats: one(world.boats, { size: 0.8, sea: 1 }),
   roundTower: one(towers.roundTower(), { size: 0.8 }),
 
   /* Japan */
@@ -145,6 +146,11 @@ const plans = {
   marinaBay: one(towers.marinaBay, { size: 1.1, sea: 0.19 }), supertrees: one(towers.supertrees), merlionPark: one(asia.merlionPark, { sea: 1 }), petronas: one(towers.petronas), klTower: one(towers.klTower), batuCaves: one(asia.batuCaves, { size: 1.2 }), merdeka118: one(towers.merdeka118), nationalMosque: one(asia.nationalMosque), kekLokSi: one(asia.kekLokSi, { size: 1.1 }), redSquare: one(europe.redSquare), oldGate: one(europe.romanArch), straitsMosque: one(asia.straitsMosque, { sea: 1 }), eagleSquare: one(asia.eagleSquare, { sea: 1 }), graniteMountain: big(nature.graniteMountain, 1.5), blueDomeMosque: one(asia.blueDomeMosque, { sea: 1 }),
   grandPalace: one(asia.grandPalace, { size: 1.1 }), watArun: one(asia.watArun, { sea: 0.11 }), lyingBuddha: one(asia.lyingBuddha), doiSuthep: one(asia.doiSuthep), thaiGate: one(asia.thaiGate), thaiTemple: one(asia.thaiTemple), marbleBuddha: one(asia.marbleBuddha, { size: 1.15 }), literature: one(china.chineseTemple('vn', 1)), greyMausoleum: one(europe.greyMausoleum), brickCathedral: one(europe.brickCathedral), landmark81: one(towers.landmark81), dragonBridge: spanning(europe.dragonBridge), ladyBuddha: one(asia.ladyBuddha),
   seaTemple: one(asia.seaTemple, { sea: 1 }), baliTemple: one(asia.baliTemple), rice: one(nature.terraces('rice'), { size: 1.2 }), batur: big(nature.batur), monas: one(europe.monas), istiqlal: one(asia.istiqlal), spanishFort: one(asia.spanishFort), angkorWat: one(asia.angkorWat, { size: 1.15 }), bayon: one(asia.bayon), rootTemple: one(asia.rootTemple),
+
+  /* Known by one country or city */
+  chineseMosque: one(world.chineseMosque), lotusTemple: one(world.lotusTemple), northTemple: one(world.northTemple), gurdwara: one(world.gurdwara), templeMountain: one(world.templeMountain), hillMonastery: one(world.hillMonastery),
+  museumShip: one(world.museumShip, { sea: 0.75 }), tallShip: one(world.tallShip, { sea: 0.75 }), villaGarden: one(world.villaGarden), funicular: one(world.funicular, { size: 0.9 }),
+  chrysler: one(world.chrysler), pyramidTower: one(world.pyramidTower), shard: one(world.shard), oneWorld: one(world.oneWorld),
 
   /* India, the Middle East and Africa */
   indiaGate: one(europe.indiaGate), redFort: one(asia.redFort, { size: 1.1 }), humayun: one(asia.humayun), qutub: one(asia.qutub, { size: 0.78 }), tajMahal: one(asia.tajMahal, { size: 1.15 }), gopuram: one(asia.gopuram),

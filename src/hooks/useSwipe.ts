@@ -27,7 +27,7 @@ export function useSwipe({
     startRef.current = { x: touch.clientX, y: touch.clientY, time: Date.now() };
   }, []);
 
-  const onTouchMove = useCallback((_e: React.TouchEvent) => {
+  const onTouchMove = useCallback(() => {
     // Only used to prevent default scrolling if we want, but not needed here strictly
   }, []);
 

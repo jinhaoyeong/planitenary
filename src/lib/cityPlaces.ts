@@ -102,11 +102,11 @@ interface Look {
 /** What a place found on the map looks like, and what kind of plan it makes. */
 const SIGHT_LOOKS: Record<SightKind, Look> = {
   sight: { what: 'Sight', type: 'sight', usual: [] },
-  museum: { what: 'Museum', type: 'culture', usual: ['museum', 'domedMuseum', 'greatMuseum', 'crescentMuseum', 'whiteMuseum'], there: { japan: ['museum', 'brickHall', 'dingMuseum', 'crescentMuseum', 'redMuseum'], china: ['museum', 'dingMuseum', 'whiteMuseum', 'crescentMuseum', 'wingHall'], korea: ['museum', 'crescentMuseum', 'dingMuseum'] } },
-  castle: { what: 'Castle', type: 'culture', usual: ['castle', 'cragCastle', 'fairyCastle'], there: { japan: ['whiteCastle', 'blackCastle', 'stoneCastle'], china: ['cityGate'], korea: ['koreanPalace'], india: ['castle', 'redFort'] } },
+  museum: { what: 'Museum', type: 'culture', usual: ['museum', 'domedMuseum', 'greatMuseum', 'crescentMuseum', 'redMuseum'], there: { japan: ['museum', 'brickHall', 'dingMuseum', 'crescentMuseum', 'redMuseum'], china: ['museum', 'dingMuseum', 'whiteMuseum', 'crescentMuseum', 'wingHall'], korea: ['museum', 'crescentMuseum', 'dingMuseum'] } },
+  castle: { what: 'Castle', type: 'culture', usual: ['castle', 'cragCastle', 'fairyCastle'], there: { japan: ['whiteCastle', 'blackCastle', 'stoneCastle'], china: ['cityGate'], korea: ['gateTower', 'koreanPalace'], india: ['castle', 'redFort'] } },
   church: { what: 'Church', type: 'culture', usual: ['church', 'paleCathedral', 'brickCathedral'] },
-  mosque: { what: 'Mosque', type: 'culture', usual: ['mosque', 'blueDomeMosque', 'citadelMosque', 'sandMosque'] },
-  temple: { what: 'Temple', type: 'culture', usual: ['temple'], there: { japan: ['temple', 'nanzenji', 'longHall', 'mapleTemple', 'zenGarden'], china: ['temple', 'longshan', 'wenshu', 'lingyin', 'lamaTemple'], tropics: ['temple', 'thaiTemple', 'longshan', 'doiSuthep'] } },
+  mosque: { what: 'Mosque', type: 'culture', usual: ['mosque', 'citadelMosque', 'sandMosque', 'goldenMosque'], there: { china: ['chineseMosque'], tropics: ['mosque', 'goldenMosque', 'nationalMosque', 'sandMosque'], desert: ['citadelMosque', 'mosque', 'blueMosque', 'sandMosque'] } },
+  temple: { what: 'Temple', type: 'culture', usual: ['temple'], there: { japan: ['temple', 'nanzenji', 'longHall', 'mapleTemple', 'zenGarden'], china: ['temple', 'longshan', 'wenshu', 'lingyin', 'lamaTemple'], tropics: ['temple', 'longshan'] } },
   park: { what: 'Park', type: 'nature', usual: ['park', 'lake'], there: { japan: ['park', 'strollGarden', 'lake'], china: ['park', 'peoplesPark', 'chineseGarden', 'lake'] } },
   market: { what: 'Market', type: 'food', usual: ['market'], there: { japan: ['arcadeStreet', 'market'] } },
   station: { what: 'Station', type: 'travel', usual: ['station'] },
@@ -118,8 +118,8 @@ const SIGHT_LOOKS: Record<SightKind, Look> = {
   themePark: { what: 'Theme park', type: 'sight', usual: ['themePark'] },
   wheel: { what: 'Big wheel', type: 'sight', usual: ['wheel'] },
   pagoda: { what: 'Pagoda', type: 'culture', usual: ['pagoda'], there: { china: ['pagoda', 'smallGoose'], japan: ['pagoda', 'yasaka'], india: ['stupa'] } },
-  fort: { what: 'Fortress', type: 'culture', usual: ['castle', 'cragCastle'], there: { japan: ['stoneCastle'], china: ['cityGate', 'guiaFort'], tropics: ['spanishFort'], latin: ['spanishFort'], pacific: ['spanishFort'], america: ['spanishFort'], india: ['redFort'] } },
-  gate: { what: 'Gate', type: 'culture', usual: ['arch', 'oldGate'], there: { china: ['gateTower', 'cityGate', 'eastGate'], japan: ['nanzenji'], korea: ['oldGate'], tropics: ['oldGate'] } },
+  fort: { what: 'Fortress', type: 'culture', usual: ['castle', 'cragCastle'], there: { japan: ['stoneCastle'], korea: ['gateTower'], china: ['cityGate', 'guiaFort'], tropics: ['spanishFort'], latin: ['spanishFort'], pacific: ['spanishFort'], america: ['spanishFort'], india: ['redFort'] } },
+  gate: { what: 'Gate', type: 'culture', usual: ['arch', 'oldGate'], there: { china: ['gateTower', 'cityGate', 'eastGate'], japan: ['nanzenji'], korea: ['gateTower'], tropics: ['oldGate'] } },
   arch: { what: 'Arch', type: 'sight', usual: ['arch'], there: { india: ['indiaGate'] } },
   palace: { what: 'Palace', type: 'culture', usual: ['palace', 'buckingham'], there: { china: ['palace', 'greatHall'], japan: ['palace', 'heianShrine'], korea: ['koreanPalace'] } },
   synagogue: { what: 'Synagogue', type: 'culture', usual: ['civic'] },
@@ -133,15 +133,15 @@ const SIGHT_LOOKS: Record<SightKind, Look> = {
   lighthouse: { what: 'Lighthouse', type: 'sight', usual: ['lighthouse'] },
   windmill: { what: 'Windmill', type: 'sight', usual: ['windmill'] },
   fountain: { what: 'Fountain', type: 'sight', usual: ['fountain'] },
-  mausoleum: { what: 'Mausoleum', type: 'culture', usual: ['greyMausoleum'], there: { china: ['sunMausoleum'], india: ['humayun'], desert: ['blueDomeMosque'] } },
+  mausoleum: { what: 'Mausoleum', type: 'culture', usual: ['greyMausoleum'], there: { china: ['sunMausoleum'], japan: ['temple'], india: ['humayun'], desert: ['sandMosque'] } },
   ruins: { what: 'Ancient site', type: 'culture', usual: ['ruins'] },
   observatory: { what: 'Observatory', type: 'culture', usual: ['observatory'] },
   monument: { what: 'Monument', type: 'sight', usual: ['monument'] },
   botanic: { what: 'Botanical garden', type: 'nature', usual: ['glassHouse'] },
-  garden: { what: 'Garden', type: 'nature', usual: ['park', 'glassHouse'], there: { japan: ['strollGarden', 'zenGarden'], china: ['chineseGarden'], korea: ['chineseGarden'] } },
+  garden: { what: 'Garden', type: 'nature', usual: ['park', 'villaGarden'], there: { japan: ['strollGarden', 'zenGarden'], china: ['chineseGarden'], korea: ['chineseGarden'] } },
   square: { what: 'Square', type: 'walk', usual: ['square'] },
   mall: { what: 'Shopping centre', type: 'shop', usual: ['mall'], there: { japan: ['mall', 'arcadeStreet'] } },
-  townHall: { what: 'Historic building', type: 'culture', usual: ['civic', 'whiteMuseum'], there: { japan: ['brickHall', 'civic'], china: ['greatHall', 'civic'] } },
+  townHall: { what: 'Historic building', type: 'culture', usual: ['civic', 'capitol'], there: { japan: ['brickHall', 'civic'], china: ['greatHall', 'civic'] } },
   library: { what: 'Library', type: 'culture', usual: ['civic', 'crescentMuseum'] },
   waterfall: { what: 'Waterfall', type: 'nature', usual: ['waterfall'] },
   cave: { what: 'Cave', type: 'nature', usual: ['cave'] },
@@ -151,9 +151,33 @@ const SIGHT_LOOKS: Record<SightKind, Look> = {
   skyscraper: { what: 'Skyscraper', type: 'sight', usual: ['tallGlass', 'highRises', 'office'], there: { america: ['empireState', 'tallGlass', 'highRises'] } },
   quarter: { what: 'Old quarter', type: 'walk', usual: ['street', 'shophouses'], there: { japan: ['samuraiLane', 'gion', 'lanternAlley'], china: ['hutong', 'shikumen', 'jinli'], korea: ['hanok'], north: ['street', 'canalHouses'], south: ['street', 'colourHouses'] } },
   street: { what: 'Street', type: 'walk', usual: ['street', 'shophouses'], there: { japan: ['arcadeStreet', 'neon', 'street'], china: ['kuanzhai', 'hutong', 'shikumen', 'street'] } },
-  mansion: { what: 'Historic house', type: 'culture', usual: ['gloverHouse', 'whiteMuseum'], there: { china: ['clanHall', 'gloverHouse'], korea: ['hanok', 'gloverHouse'] } },
+  mansion: { what: 'Historic house', type: 'culture', usual: ['villaGarden', 'gloverHouse'], there: { china: ['clanHall', 'gloverHouse'], korea: ['hanok', 'gloverHouse'] } },
   hotel: { what: 'Hotel', type: 'sight', usual: ['hotel'] },
 };
+/** What one country builds its own way, or what is said about a place tells better than its kind: whatever fits first. */
+const TOLD: { kinds: RegExp; country?: RegExp; words?: RegExp; looks: ModelName[] }[] = [
+  { kinds: /^(temple|ruins|mausoleum)$/, words: /ancient greek|(greek|roman) temple/i, looks: ['greekTemple', 'ruins'] },
+  { kinds: /^temple$/, words: /tibet|lhasa|gelug|sakya|kagyu|nyingma|tengyeling/i, looks: ['hillMonastery', 'goldTibet'] },
+  { kinds: /^(temple|hindu|ruins)$/, country: /^KH$/, looks: ['templeMountain', 'rootTemple', 'bayon'] },
+  { kinds: /^temple$/, words: /\bsikh|gurdwara/i, looks: ['gurdwara'] },
+  { kinds: /^temple$/, words: /bah[aá].?[ií]/i, looks: ['lotusTemple'] },
+  { kinds: /^temple$/, words: /theravada|siamese|\bthai\b/i, looks: ['thaiTemple', 'doiSuthep'] },
+  { kinds: /^(temple|hindu)$/, country: /^(TH|LA|MM)$/, looks: ['thaiTemple', 'temple', 'doiSuthep'] },
+  { kinds: /^(temple|hindu)$/, country: /^ID$/, words: /bali|hindu/i, looks: ['baliTemple'] },
+  { kinds: /^temple$/, country: /^ID$/, looks: ['longshan', 'clanHall'] },
+  { kinds: /^temple$/, country: /^IN$/, words: /buddhis|stupa/i, looks: ['stupa'] },
+  { kinds: /^(temple|hindu)$/, country: /^IN$/, looks: ['northTemple', 'gopuram'] },
+  { kinds: /^mosque$/, country: /^(HK|MO|TW|SG|JP|KR)$/, looks: ['mosque', 'goldenMosque'] },
+  { kinds: /^(fort|castle)$/, country: /^VN$/, looks: ['cityGate'] },
+  { kinds: /^gate$/, country: /^TH$/, looks: ['thaiGate'] },
+  { kinds: /^(garden|park|botanic)$/, words: /chinese garden|garden of friendship/i, looks: ['chineseGarden'] },
+  { kinds: /^(garden|park|botanic)$/, words: /japanese (tea )?garden/i, looks: ['strollGarden'] },
+  { kinds: /^monument$/, words: /buddha/i, looks: ['buddha'] },
+  { kinds: /^(museum|sight|monument)$/, words: /barque|sailing ship|clipper|tall ship|galleon|masted/i, looks: ['tallShip'] },
+  { kinds: /^(museum|sight|monument)$/, words: /-class |warship|battleship|aircraft carrier|submarine|museum ship/i, looks: ['museumShip'] },
+  { kinds: /^zoo$/, words: /oceanarium|aquarium/i, looks: ['aquarium'] },
+  { kinds: /^sight$/, words: /funicular|cable ?(car|way)|gondola lift/i, looks: ['funicular'] },
+];
 /** Churches with onion domes. */
 const ONION = /^(RU|UA|BY|BG|KZ|GE|MD|RS)$/;
 
@@ -173,12 +197,22 @@ export const placesOnMap = (map: CityMap, region: Region, country?: string, take
   const used = new Map<ModelName, number>();
   for (const name of taken) if (name) used.set(name, 1);
   // A bridge without a model of its own is already there, drawn from the map where it really crosses.
-  return map.sights.filter(({ isListed, kind, name }) => !isListed && !LEFT_OUT[region]?.includes(name) && (kind !== 'bridge' || famousModel(name))).map(({ kind, name, x, y, about, title, fame }) => {
+  const mosques = map.sights.filter(({ kind }) => kind === 'mosque');
+  return map.sights.filter((sight) => {
+    const { isListed, kind, name } = sight;
+    if (isListed || LEFT_OUT[region]?.includes(name) || (kind === 'bridge' && !famousModel(name))) return false;
+    // The best known one is enough where they are few and far between.
+    return kind !== 'mosque' || country !== 'CN' || sight === mosques[0];
+  }).map(({ kind, name, x, y, about, title, fame }) => {
     const { what, type, usual, there } = SIGHT_LOOKS[kind];
     // A name often says more than the map's own kind: a tower, a bridge, a volcano. Maps file palaces under castles, so there the name decides.
-    const named = famousModel(name) ?? (kind === 'sight' || kind === 'viewpoint' || kind === 'park' || (kind === 'castle' && modelNamed(name) === 'palace') ? modelNamed(name) : undefined);
+    const famous = famousModel(name);
+    const named = famous ?? (kind === 'sight' || kind === 'viewpoint' || (kind === 'park' && !/\b(park|gardens?)$/i.test(name)) || (kind === 'castle' && modelNamed(name) === 'palace') ? modelNamed(name) : undefined);
     const told = kind === 'sight' && about ? modelNamed(about) : undefined;
-    const looks = named ? [named]
+    const own = TOLD.find(({ kinds, country: where, words }) => kinds.test(kind) && (!where || (country && where.test(country))) && (!words || words.test(`${name} ${about ?? ''}`)))?.looks;
+    const looks = famous ? [famous]
+      : own ? own
+      : named ? [named]
       : /^(church|cathedral)$/.test(kind) && country && ONION.test(country) ? ['onionCathedral' as const, ...usual]
         : kind === 'tower' && /television|observation|radio|telecom|transmi/i.test(about ?? '') ? ['tvTower' as const, 'needle' as const]
           : told ? [told] : there?.[region] ?? usual;
@@ -188,7 +222,7 @@ export const placesOnMap = (map: CityMap, region: Region, country?: string, take
     const words = wordsOf(name);
     return {
       id: `map-${plainText(name).replace(/ /g, '-') || name}`,
-      name,
+      name: name[0].toUpperCase() + name.slice(1),
       type,
       shape,
       what,

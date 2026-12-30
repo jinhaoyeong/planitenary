@@ -452,7 +452,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
                   </button>
                 )}
                 <button
-                  onClick={(e) => { e.stopPropagation(); deleteItem(item.id); }}
+                  onClick={(e) => { e.stopPropagation(); if (window.confirm(`Delete “${item.text}”?`)) deleteItem(item.id); }}
                   aria-label={`Delete ${item.text}`}
                   className="w-10 h-10 flex items-center justify-center rounded-xl transition-colors text-slate-400 hover:text-rose-500"
                 >

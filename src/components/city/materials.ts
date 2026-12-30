@@ -119,6 +119,24 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
       float turn = streetAt(vSpot);
       float mottle = grain(vOwn * 9.);
       tone *= .9 + .2 * mottle;
+      // Every stuff says which noise it needs, and only then is it worked out, once for all of them. Worked out in each
+      // place by itself this grew so long that some devices needed many seconds to prepare it.
+      vec3 fineAt = vec3(0.); vec4 bumpAt = vec4(0.); vec4 swellAt = vec4(0.); vec3 loneAt = vec3(0.);
+      if (stuff > 3.5 && stuff < 4.5) { fineAt = vOwn * 26.; bumpAt = vec4(vOwn * 34., .34); } // cut stone
+      else if (stuff > 4.5 && stuff < 5.5) fineAt = vec3(vFlat.x * 46., vFlat.y * 5., 2.); // timber
+      else if (stuff > 5.5 && stuff < 6.5) bumpAt = vec4(vOwn * 20., .12); // metal
+      else if (stuff > 6.5 && stuff < 7.5) { fineAt = vOwn * 21.; bumpAt = vec4(vOwn * 30., 1.3); swellAt = vec4(vOwn * 9. + 3., .9); } // leaves
+      else if (stuff > 8.5 && stuff < 9.5) bumpAt = vec4(vOwn.xz * 7., uTime * .5, .22); // a pond
+      else if (stuff > 11.5 && stuff < 12.5) { loneAt = vOwn * 3.; fineAt = vOwn * 5.; } // marble
+      else if (stuff > 12.5 && stuff < 13.5) { fineAt = vOwn * 40.; bumpAt = vec4(vOwn * 60., .4); } // paving
+      else if (stuff > 13.5 && stuff < 14.5) loneAt = vec3(vFlat / .18, floor(uTime * .7 + hash21(floor(vFlat * 1.3)) * 9.) * 3.7); // a screen
+      else if (stuff > 14.5 && stuff < 15.5) fineAt = vec3(vFlat.x * 60., vFlat.y * 7., vOwn.z * 4.); // thatch
+      else if (stuff > 15.5 && stuff < 16.5) { loneAt = vOwn * 4.; fineAt = vOwn * vec3(7., 15., 7.); bumpAt = vec4(vOwn * 24., .8); swellAt = vec4(vOwn * vec3(9., 6., 9.) + 3., .7); } // rock
+      else if (stuff > 16.5) loneAt = vec3(vFlat * 5., 2.); // a lit room
+      float lone = .5; if (loneAt != vec3(0.)) lone = noise3(loneAt);
+      float fine = .5; if (fineAt != vec3(0.)) fine = grain(fineAt + (stuff > 15.5 ? lone * 2.2 : stuff > 11.5 && stuff < 12.5 ? lone * 2. : 0.));
+      vec2 bump = vec2(0.); if (bumpAt.w > 0.) bump = (vec2(noise3(bumpAt.xyz), noise3(bumpAt.xyz + 7.)) - .5) * bumpAt.w;
+      vec2 swell = vec2(0.); if (swellAt.w > 0.) swell = vec2(noise3(swellAt.xyz), noise3(swellAt.xyz + 5.)) - .5;
       if (stuff < .5 || stuff > 17.5) { // paint, and cloth
         rough = .86;
       } else if (stuff < 1.5) { // a wall with windows set into it
@@ -154,30 +172,28 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
         vec2 g = vec2(vFlat.x / .2, vFlat.y / .1); g.x += step(.5, fract(g.y * .5)) * .5; vec2 c = fract(g); float b = fadeOf(g);
         float joint = max(step(.95, c.x), step(.9, c.y));
         tone *= mix(mix(.84 + .3 * hash21(floor(g)), .62, joint), .97, b);
-        tone *= .82 + .36 * grain(vOwn * 26.);
-        slope = vec2(step(.95, c.x), step(.9, c.y)) * .5 * (1. - b) + (vec2(noise3(vOwn * 34.), noise3(vOwn * 34. + 9.)) - .5) * .34;
+        tone *= .82 + .36 * fine;
+        slope = vec2(step(.95, c.x), step(.9, c.y)) * .5 * (1. - b) + bump;
         rough = .93;
       } else if (stuff < 5.5) { // timber and lacquer
-        float line = grain(vec3(vFlat.x * 46., vFlat.y * 5., 2.));
-        tone *= .84 + .32 * line;
-        slope = vec2((line - .5) * .3, 0.);
+        tone *= .84 + .32 * fine;
+        slope = vec2((fine - .5) * .3, 0.);
         rough = .55;
       } else if (stuff < 6.5) { // metal and gilding
         rough = .26 + .22 * mottle; shine = 1.; mirror = 1.5;
-        slope = (vec2(noise3(vOwn * 20.), noise3(vOwn * 20. + 7.)) - .5) * .12;
+        slope = bump;
         glow = tone * .1;
       } else if (stuff < 7.5) { // leaves and blossom, which let the light through
-        float leaf = grain(vOwn * 21.); float tufts = noise3(vOwn * 9. + 3.); vec3 sky = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz);
+        float leaf = fine; float tufts = swell.x + .5; vec3 sky = normalize((vec4(normalize(vNormal), 0.) * viewMatrix).xyz);
         // Dark in the hollows and underneath, light and a little yellow on top.
         float lit2 = smoothstep(-.7, .9, sky.y + (tufts - .5) * 1.1);
         tone *= vec3(.84, .86, .8) * (.52 + .66 * leaf) * mix(vec3(.62, .7, .74), vec3(1.2, 1.13, .92), lit2);
-        slope = (vec2(noise3(vOwn * 30.), noise3(vOwn * 30. + 5.)) - .5) * 1.3 + (vec2(tufts, noise3(vOwn * 9. + 8.)) - .5) * .9;
+        slope = bump + swell * swellAt.w;
         rough = .95; through = .36; mirror = .3;
       } else if (stuff < 8.5) { // lanterns and lamps
         glow = tone * (.9 + .6 * smoothstep(.2, .8, mottle)) * 1.5; through = .5; tone *= 1.05;
       } else if (stuff < 9.5) { // a pond
-        vec2 w = vOwn.xz * 7.;
-        slope = (vec2(noise3(vec3(w, uTime * .5)), noise3(vec3(w + 11., uTime * .5))) - .5) * .22;
+        slope = bump;
         rough = .06; shine = .1; mirror = 2.2;
       } else if (stuff < 10.5) { // brick
         vec2 g = vec2(vFlat.x / .085, vFlat.y / .034); g.x += step(.5, fract(g.y * .5)) * .5; vec2 c = fract(g); float b = fadeOf(g);
@@ -192,26 +208,25 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
         slope = vec2(step(.76, c.x), step(.76, c.y)) * .3 * (1. - b);
         glow = uWindow * mix(1. - bar, .6, b) * .85;
       } else if (stuff < 12.5) { // marble and porcelain: light goes a little way in
-        tone *= .93 + .14 * grain(vOwn * 5. + grain(vOwn * 3.) * 2.); rough = .4; through = .22;
+        tone *= .93 + .14 * fine; rough = .4; through = .22;
       } else if (stuff < 13.5) { // paving, sand, gravel
-        tone *= .8 + .4 * grain(vOwn * 40.); rough = .97;
-        slope = (vec2(noise3(vOwn * 60.), noise3(vOwn * 60. + 4.)) - .5) * .4;
+        tone *= .8 + .4 * fine; rough = .97;
+        slope = bump;
       } else if (stuff < 14.5) { // a lit sign or a screen
-        vec2 g = vFlat / .09; float beat = floor(uTime * .7 + hash21(floor(vFlat * 1.3)) * 9.);
+        float beat = floor(uTime * .7 + hash21(floor(vFlat * 1.3)) * 9.);
         vec3 other = mix(tone.gbr, tone.brg, hash21(vec2(beat, 3.)));
-        float shape = smoothstep(.36, .5, noise3(vec3(g * .5, beat * 3.7)));
+        float shape = smoothstep(.36, .5, lone);
         tone = mix(tone, mix(other, vec3(1.), .25), shape * .75);
         tone *= .9 + .1 * step(.2, fract(vFlat.y / .02));
         glow = tone * 1.35; rough = .3;
       } else if (stuff < 15.5) { // thatch and bark
-        float straw = grain(vec3(vFlat.x * 60., vFlat.y * 7., vOwn.z * 4.));
-        tone *= .66 + .62 * straw; slope = vec2((straw - .5) * 1.1, .12); rough = .96;
+        tone *= .66 + .62 * fine; slope = vec2((fine - .5) * 1.1, .12); rough = .96;
       } else if (stuff > 16.5) { // a lit room behind a shop window
-        glow = tone * vec3(1., .86, .66) * (.34 + .14 * noise3(vec3(vFlat * 5., 2.))); rough = .5;
+        glow = tone * vec3(1., .86, .66) * (.34 + .14 * lone); rough = .5;
       } else { // living rock: layers, cracks and weathering
-        float worn = grain(vOwn * vec3(7., 15., 7.) + noise3(vOwn * 4.) * 2.2); float crack = abs(noise3(vOwn * vec3(9., 4., 9.) + 20.) - .5);
-        tone *= (.68 + .56 * worn) * (.86 + .14 * smoothstep(0., .06, crack));
-        slope = (vec2(noise3(vOwn * 24.), noise3(vOwn * 24. + 8.)) - .5) * .8 + (vec2(noise3(vOwn * 9. + 3.), noise3(vOwn * vec3(6., 14., 6.))) - .5) * .7;
+        float crack = abs(noise3(vOwn * vec3(9., 4., 9.) + 20.) - .5);
+        tone *= (.68 + .56 * fine) * (.86 + .14 * smoothstep(0., .06, crack));
+        slope = bump + swell * swellAt.w;
         rough = .96;
       }
       // Not in the plan yet: a little paler, so that the plan stands out.

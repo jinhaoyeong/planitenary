@@ -13,6 +13,7 @@ import {
   Folder,
   Edit2,
 } from 'lucide-react';
+import { Picture } from './Picture';
 import { motion, AnimatePresence } from 'framer-motion';
 import { clsx } from 'clsx';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -86,7 +87,7 @@ export interface DocumentData {
 }
 
 export function parseDocumentData(row: TripDocumentRow): DocumentData {
-  let category = 'General';
+  const category = 'General';
   let files: ParsedFile[] = [];
 
   try {
@@ -101,7 +102,7 @@ export function parseDocumentData(row: TripDocumentRow): DocumentData {
         files = parsed;
       }
     }
-  } catch (e) {
+  } catch {
     // ignore
   }
 
@@ -462,10 +463,10 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
         style={{ borderColor: 'var(--outline)', backgroundColor: 'var(--bg-elevated)' }}
       >
         <div>
-          <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--ink)' }}>
+          <label htmlFor="doc-title" className="block text-sm font-bold mb-1.5" style={{ color: 'var(--ink)' }}>
             Title
           </label>
-          <input
+          <input id="doc-title"
             required
             value={title}
             onChange={(e) => setTitle(e.target.value)}
@@ -552,10 +553,10 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
           )}
         </div>
         <div>
-          <label className="block text-sm font-bold mb-1.5" style={{ color: 'var(--ink)' }}>
+          <label htmlFor="doc-notes" className="block text-sm font-bold mb-1.5" style={{ color: 'var(--ink)' }}>
             Notes
           </label>
-          <textarea
+          <textarea id="doc-notes"
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Notes, confirmation numbers, anything helpful…"
@@ -812,7 +813,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                       e.stopPropagation();
                       handleDeleteCategory(cat);
                     }}
-                    className="ml-2 w-9 h-9 flex items-center justify-center rounded-lg shrink-0 text-red-500"
+                    className="ml-2 w-10 h-10 flex items-center justify-center rounded-lg shrink-0 text-red-500"
                     aria-label={`Delete ${cat} category`}
                   >
                     <Trash2 className="w-4 h-4" />
@@ -882,18 +883,18 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                 aria-label={firstFile && firstFile.path ? `Open attachment: ${row.title}` : `No attachment for: ${row.title}`}
                               >
                                 {isImg && firstFile && firstFile.path ? (
-                                  <img src={thumbUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
+                                  <Picture src={thumbUrl} alt="" className="w-full h-full object-cover" loading="lazy" />
                                 ) : (
                                   <div className="flex flex-col items-center gap-2 p-4">
                                     <FileText className="w-10 h-10" style={{ color: 'var(--accent)' }} />
-                                    <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
-                                      {firstFile && firstFile.path ? 'PDF' : 'NO FILE'}
+                                    <span className="text-[13px] font-semibold" style={{ color: 'var(--ink-muted)' }}>
+                                      {firstFile && firstFile.path ? 'PDF' : 'No file'}
                                     </span>
                                   </div>
                                 )}
                                 {hasMultiple && firstFile && firstFile.path && (
                                   <span
-                                    className="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-full shadow-sm"
+                                    className="absolute top-2 right-2 text-[13px] font-semibold px-2 py-0.5 rounded-full shadow-sm"
                                     style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '1px solid var(--outline)' }}
                                   >
                                     1/{parsedFiles.length}
@@ -901,7 +902,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                 )}
                                 {firstFile && firstFile.path && (
                                   <span
-                                    className="absolute bottom-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-full sm:hidden"
+                                    className="absolute bottom-2 right-2 text-[13px] font-semibold px-2.5 py-0.5 rounded-full sm:hidden"
                                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
                                   >
                                     Tap to view
@@ -918,7 +919,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                       type="button"
                                       onClick={() => handleEditClick(row)}
                                       disabled={deletingId === row.id}
-                                      className="p-2 rounded-xl transition-colors hover:opacity-80 disabled:opacity-40"
+                                      className="w-10 h-10 flex items-center justify-center rounded-xl transition-colors hover:opacity-80 disabled:opacity-40"
                                       style={{ color: 'var(--ink-muted)', border: '1px solid var(--outline)' }}
                                       aria-label="Edit document"
                                     >
@@ -928,7 +929,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                       type="button"
                                       onClick={() => void handleDelete(row)}
                                       disabled={deletingId === row.id}
-                                      className="p-2 rounded-xl transition-colors hover:opacity-80 disabled:opacity-40"
+                                      className="w-10 h-10 flex items-center justify-center rounded-xl transition-colors hover:opacity-80 disabled:opacity-40"
                                       style={{ color: 'var(--ink-muted)', border: '1px solid var(--outline)' }}
                                       aria-label="Delete document"
                                     >
@@ -971,7 +972,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                       <button
                                         type="button"
                                         onClick={() => setViewer({ row, fileIndex: 0 })}
-                                        className="mt-3 inline-flex items-center gap-2 text-sm font-semibold self-start"
+                                        className="mt-1 py-2.5 inline-flex items-center gap-2 text-[15px] font-semibold self-start"
                                         style={{ color: 'var(--accent)' }}
                                       >
                                         <FileImage className="w-4 h-4" />
@@ -984,7 +985,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                                       </div>
                                     )}
                                     {firstFile && firstFile.path && (
-                                      <p className="mt-2 text-[11px] truncate" style={{ color: 'var(--ink-muted)' }}>
+                                      <p className="text-[13px] truncate" style={{ color: 'var(--ink-muted)' }}>
                                         {firstFile.name}
                                       </p>
                                     )}
@@ -1111,7 +1112,8 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
                 </>
               )}
               {isImageMime(viewerFile.type) ? (
-                <img
+                <Picture
+                  isLarge
                   key={viewerUrl}
                   src={viewerUrl}
                   alt={viewer.row.title}

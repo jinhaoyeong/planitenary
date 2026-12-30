@@ -304,7 +304,7 @@ const BudgetCard = ({
                   className="editorial-input is-compact w-full sm:w-20" style={{ textAlign: 'right' }}
                   placeholder={costPrefix?.(detail) ?? currencySymbol}
                 />
-                <button onClick={() => onDeleteItem(detail.id!)} className="text-red-400 hover:text-red-600 p-1.5 flex-shrink-0">
+                <button onClick={() => { if (window.confirm(`Remove “${detail.label}” from the budget?`)) onDeleteItem(detail.id!); }} aria-label={`Remove ${detail.label}`} className="text-red-500 dark:text-red-400 w-10 h-10 grid place-items-center flex-shrink-0">
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -320,9 +320,9 @@ const BudgetCard = ({
         {isEditing && (
           <button 
             onClick={() => onAddItem(categoryKey)}
-            className="w-full py-1.5 text-xs bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl flex items-center justify-center gap-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-medium mt-2"
+            className="w-full min-h-10 text-[13px] bg-emerald-50 dark:bg-emerald-900/30 text-emerald-600 dark:text-emerald-400 rounded-xl flex items-center justify-center gap-1 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 font-medium mt-2"
           >
-            <Plus className="w-3 h-3" /> Add item
+            <Plus className="w-4 h-4" /> Add item
           </button>
         )}
       </div>
@@ -618,7 +618,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
     });
   };
 
-  const deleteExpense = (id: string) => {
+  const deleteExpense = ({ id, description }: ExpenseRecord) => {
+    if (!window.confirm(`Delete “${description}”?`)) return;
     setCustomBudget(prev => ({
       ...prev,
       expenses: (prev.expenses || []).filter(e => e.id !== id)
@@ -808,7 +809,7 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
               <button
                 type="button"
                 onClick={() => setShowPlaces(true)}
-                className="font-semibold underline underline-offset-4"
+                className="px-1 py-2.5 -my-2 font-semibold underline underline-offset-4"
                 style={{ color: 'var(--accent)' }}
               >
                 Change
@@ -931,9 +932,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
                       </div>
                     </div>
                     <button 
-                      onClick={() => deleteExpense(expense.id)}
-                      className="p-2 text-slate-300 hover:text-red-500 dark:text-slate-600 dark:hover:text-red-400 transition-colors"
-                      title="Delete expense"
+                      onClick={() => deleteExpense(expense)}
+                      aria-label={`Delete ${expense.description}`}
+                      className="w-10 h-10 -mr-2 grid place-items-center text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 transition-colors"
                     >
                       <X className="w-4 h-4 sm:w-5 sm:h-5" />
                     </button>
@@ -1141,7 +1142,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             >
               <button
                 onClick={() => setShowAddItemModal(false)}
-                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+                aria-label="Close"
+                className="absolute top-2.5 right-2.5 w-11 h-11 grid place-items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1152,8 +1154,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
 
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Item Name</label>
-                  <input
+                  <label htmlFor="item-name" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Name</label>
+                  <input id="item-name"
                     value={draftItem.label}
                     onChange={(e) => setDraftItem(prev => ({ ...prev, label: e.target.value }))}
                     placeholder="Example: Metro top-up"
@@ -1162,8 +1164,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Cost ({currencySymbol})</label>
-                  <input
+                  <label htmlFor="item-cost" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Cost ({currencySymbol})</label>
+                  <input id="item-cost"
                     value={draftItem.cost}
                     onChange={(e) => setDraftItem(prev => ({ ...prev, cost: e.target.value }))}
                     placeholder={`Amount in ${display}`}
@@ -1202,7 +1204,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             >
               <button
                 onClick={() => setShowAddExpenseModal(false)}
-                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+                aria-label="Close"
+                className="absolute top-2.5 right-2.5 w-11 h-11 grid place-items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1213,8 +1216,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
 
               <div className="space-y-4">
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Description</label>
-                  <input
+                  <label htmlFor="expense-what" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Description</label>
+                  <input id="expense-what"
                     value={expenseDraft.description || ''}
                     onChange={(e) => setExpenseDraft(prev => ({ ...prev, description: e.target.value }))}
             placeholder="e.g., Dinner reservation"
@@ -1223,8 +1226,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Amount ({currencySymbol})</label>
-                  <input
+                  <label htmlFor="expense-amount" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Amount ({currencySymbol})</label>
+                  <input id="expense-amount"
                     type="number"
                     value={expenseDraft.amount || ''}
                     onChange={(e) => {

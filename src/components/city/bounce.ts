@@ -102,6 +102,16 @@ export const createBounce = (renderer: WebGLRenderer) => {
   };
   return {
     seen,
+    /** Has the graphics code for it made, without drawing anything yet. */
+    prepare() {
+      const before = renderer.getRenderTarget();
+      renderer.setRenderTarget(one);
+      for (const material of [pack, blur]) {
+        flat.material = material;
+        renderer.compile(stage, plain);
+      }
+      renderer.setRenderTarget(before);
+    },
     /** Draws the city from above, around a spot. */
     draw(scene: Scene, x: number, z: number, half: number) {
       Object.assign(eye, { left: -half, right: half, top: half, bottom: -half });

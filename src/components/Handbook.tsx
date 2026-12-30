@@ -907,9 +907,10 @@ export const Draft = ({
                   <img src={url} alt={`Screenshot ${index + 1}`} referrerPolicy="no-referrer" className="w-full h-20 object-cover" />
                   <button
                     onClick={() => setScreenshots((prev) => prev.filter((_, i) => i !== index))}
-                    className="absolute top-1 right-1 p-1 rounded bg-black/60 text-white"
+                    aria-label={`Remove picture ${index + 1}`}
+                    className="absolute top-1 right-1 w-9 h-9 grid place-items-center rounded-lg bg-black/60 text-white"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
               ))}
@@ -1019,9 +1020,10 @@ export const Draft = ({
                                 return { ...prev, screenshotUrls: (prev.screenshotUrls || []).filter((_, i) => i !== index) };
                               })
                             }
-                            className="absolute top-1 right-1 p-1 rounded bg-black/60 text-white"
+                            aria-label={`Remove picture ${index + 1}`}
+                    className="absolute top-1 right-1 w-9 h-9 grid place-items-center rounded-lg bg-black/60 text-white"
                           >
-                            <X className="w-3 h-3" />
+                            <X className="w-4 h-4" />
                           </button>
                         </div>
                       ))}
@@ -1051,7 +1053,7 @@ export const Draft = ({
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="text-lg font-bold leading-snug" style={{ color: 'var(--ink)', letterSpacing: '-0.02em' }}>
-                      <button type="button" onClick={() => lookAtIdea(item)} className="text-left" aria-pressed={pickedIdea === ideaKey(item.id)}>{item.name}</button>
+                      <button type="button" onClick={() => lookAtIdea(item)} className="py-2 -my-2 text-left" aria-pressed={pickedIdea === ideaKey(item.id)}>{item.name}</button>
                     </h3>
                     <p className="text-[15px] mt-0.5" style={{ color: 'var(--ink-muted)' }}>
                       {itinerary.days.length ? <>Might fit day {item.day}{item.time ? ` at ${item.time}` : ''}{cityOfIdea(item.day) ? `, ${cityOfIdea(item.day)?.name}` : ''}</> : 'It can go into the plan once your trip has days'}
@@ -1062,7 +1064,7 @@ export const Draft = ({
                       </p>
                     )}
                     {item.isRedNote && (
-                      <span className="inline-flex mt-2 px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-[10px] font-semibold text-rose-600 dark:text-rose-300">
+                      <span className="inline-flex mt-2 px-2 py-1 rounded-lg bg-rose-50 dark:bg-rose-900/30 text-[13px] font-semibold text-rose-600 dark:text-rose-300">
                         RedNote
                       </span>
                     )}
@@ -1071,14 +1073,14 @@ export const Draft = ({
                     <button
                       onClick={() => startEditDraft(item)}
                       aria-label={`Edit ${item.name}`}
-                      className="p-2.5 rounded-lg text-slate-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
+                      className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-400 hover:text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors"
                     >
                       <Edit2 className="w-4 h-4" />
                     </button>
                     <button
                       onClick={() => removeDraft(item.id)}
                       aria-label={`Delete ${item.name}`}
-                      className="p-2.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
+                      className="w-10 h-10 flex items-center justify-center rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -1174,7 +1176,8 @@ export const Draft = ({
               </h3>
               <button
                 onClick={closeReader}
-                className="p-2 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                aria-label="Close"
+                className="w-11 h-11 -my-1.5 -mr-2 shrink-0 grid place-items-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
               >
                 <X className="w-4 h-4" />
               </button>

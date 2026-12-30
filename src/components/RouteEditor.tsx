@@ -48,7 +48,7 @@ export function RouteSentence({ days, places, onOpenDay }: {
             <button
               type="button"
               onClick={() => onOpenDay(days[leg.start].day)}
-              className="inline-flex items-center gap-1 rounded-full hover:underline decoration-2 underline-offset-4"
+              className="inline-flex items-center gap-1 min-h-9 rounded-full hover:underline decoration-2 underline-offset-4"
               title={`Days ${days[leg.start].day}–${days[leg.start + leg.count - 1].day}`}
             >
               <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: colourOf(leg.city) }} aria-hidden />

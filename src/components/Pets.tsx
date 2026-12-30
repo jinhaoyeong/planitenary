@@ -112,11 +112,9 @@ const Pet = ({ sprite, name, initialX, initialY, speed = 1, spriteFilter = "cont
 };
 
 export const Pets = () => {
-  const [dimensions, setDimensions] = useState({ w: 0, h: 0 });
+  const [dimensions, setDimensions] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
 
   useEffect(() => {
-    setDimensions({ w: window.innerWidth, h: window.innerHeight });
-    
     const handleResize = () => setDimensions({ w: window.innerWidth, h: window.innerHeight });
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);

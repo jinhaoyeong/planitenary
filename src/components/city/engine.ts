@@ -50,8 +50,9 @@ import { setUpShade } from './shade';
 import { townMaterial, townShadow } from './townPaint';
 import { lookOf, type TownLook } from './townLooks';
 import { paintedMaterial, world } from './materials';
-import { HOME } from './models';
+import { HOME, type ModelName } from './models';
 import { keepsLeft, regionOf, type Region } from './models/regions';
+import { firstView } from './firstView';
 import { footingOf, isOnSite, offSite, reachOfSite, settle, sitesAlong, spotsOn, type Footing, type Site, type Wish } from './placing';
 import { woodsOf, yardTreesOf } from './models/small';
 import { BUILDING_AT, budgetGround, budgetPart, lotAt } from './models/budget';
@@ -65,6 +66,8 @@ import { cityNow, deckMaterial, earthMaterial, ghostMaterials, groundMaterial, m
 import { greenOf, makeDressing, type Dressed } from './dressing';
 import { Streets, buildRoads } from './streets';
 import { makeTextures } from './textures';
+import { noteFailed, noteFine } from './lastStart';
+import { allReady, nextFrame } from './ready';
 import { startTraffic, type Traffic } from './traffic';
 import { railwaysOf, stationShape, stationSpots, type Railway } from './trains';
 import { placeAlong } from './lanes';
@@ -106,6 +109,10 @@ interface Mark {
   /** Counts down from 1 as it gives a jump: it was just put into the plan. */
   hop: number;
 }
+
+/** Models that are mostly water, and are not needed where the map has that water itself. */
+const AFLOAT = new Set<ModelName>(['lake', 'colourLakes', 'fountain', 'boats']);
+const isOpenWater = (land: Land, [x, z]: Spot) => Array.from({ length: 13 }, (_, i): Spot => (i ? [x + Math.cos(i * 0.5236) * (i % 2 ? 0.35 : 0.7), z + Math.sin(i * 0.5236) * (i % 2 ? 0.35 : 0.7)] : [x, z])).filter((spot) => land.isWet(...spot)).length > 9;
 
 interface View { x: number; z: number; /** How much of the scene fits, from its middle. */ reach: number; /** Which side it is seen from, in radians from the south. */ turn: number; tilt: number }
 
@@ -244,6 +251,12 @@ const createEngine = (): CityEngine => {
   root.append(canvas, labelBox);
 
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
+  const chip = chipOf(renderer);
+  if (/swiftshader|llvmpipe|softpipe|basic render|software/i.test(chip)) {
+    renderer.dispose();
+    renderer.forceContextLoss();
+    throw new NoChipError();
+  }
   setUpShade(renderer);
   /** Whether what bounces off the city has changed, and how many frames ago it was last drawn. */
   const rebound = { isDue: true, since: 0 };
@@ -251,23 +264,35 @@ const createEngine = (): CityEngine => {
     renderer.shadowMap.needsUpdate = true;
     rebound.isDue = true;
   };
-  // After sleep, or when another page crashed the graphics, all that was drawn once is gone: it is built anew.
-  canvas.addEventListener('webglcontextlost', () => {
-    // Phones also take the drawing away while another app is in front. That says nothing about what this one can carry.
-    if (!document.hidden && performance.now() - backSince > 3000) losses += 1;
+  /** A phone or a tablet, which gets fewer houses and plants. */
+  const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+  let isOver = false;
+  /** Whether it has been drawn for a while without trouble. */
+  let isSteady = false;
+  const end = () => {
+    isOver = true;
     engine = null;
     renderer.dispose();
     onLost?.();
+  };
+  // After sleep, or when another page crashed the graphics, all that was drawn once is gone: it is built anew.
+  canvas.addEventListener('webglcontextlost', () => {
+    if (isOver) return;
+    // Phones also take the drawing away while another app is in front. That says nothing about what this one can carry.
+    if (!document.hidden && performance.now() - backSince > 3000) {
+      // Lost while it was starting, the start was too much: on a computer the next one could take the whole browser down.
+      losses += isSteady ? 1 : isCoarse ? 2 : MOST_LOSSES + 1;
+      if (!isSteady) noteFailed();
+    }
+    end();
   });
   const finish = createFinish(renderer);
   const bouncing = createBounce(renderer);
-  /** A phone or a tablet, which gets fewer houses and plants. */
-  const isCoarse = window.matchMedia('(pointer: coarse)').matches;
   const mostDots = isCoarse && Math.min(window.screen.width, window.screen.height) < 600 ? MOST_ON_PHONE / (1 + losses) : MOST_DOTS;
   /** On a large sharp screen a little less than every dot is drawn; nobody sees it, and it keeps the picture moving. */
   const ratioAt = (share: number) => Math.max(1, Math.min(window.devicePixelRatio || 1, Math.sqrt(mostDots / Math.max(1, root.clientWidth * root.clientHeight))) * share);
   /** How much is drawn, by how well the device keeps up. */
-  const pace = makePace((isCoarse ? 1 : 0) + losses, (level) => ratioAt(LEVELS[level].share), () => setDots());
+  const pace = makePace((isCoarse ? 1 : 0) + losses, (level) => ratioAt(LEVELS[level].share), () => setDots(), /direct3d|d3d/i.test(chip) ? 2 : 0);
   const qualityNow = () => LEVELS[pace.level].quality;
   const ratioNow = () => ratioAt(LEVELS[pace.dots].share);
 
@@ -287,7 +312,8 @@ const createEngine = (): CityEngine => {
   sun.shadow.radius = 2.4;
   scene.add(sun, sun.target);
   const skies = makeSkies(renderer);
-  world.detail.value = makeTextures(renderer).texture;
+  const textures = makeTextures(renderer);
+  world.detail.value = textures.texture;
 
   /* ---------- Materials ---------- */
 
@@ -430,17 +456,31 @@ const createEngine = (): CityEngine => {
   /** Lets the page draw between the heavy steps of building a city. */
   const breathe = () => new Promise<void>((go) => { setTimeout(go, 0); });
 
-  /** Lets the page draw between heavy steps, however long the last one took. */
-  const nextFrame = () => new Promise<void>((go) => { setTimeout(go, 16); });
+  let painted: Promise<void> | null = null;
+  let skiesPainted: Promise<void> | null = null;
   /**
    * Has the graphics code made for all that is in the scene, beside the page:
    * a phone needs seconds for it, and drawing right away would hold everything up.
+   * Where it can't be made there is no model.
    */
   const compile = async () => {
-    finish.prepare(scene, camera);
-    const latest = performance.now() + 12000;
-    do await nextFrame();
-    while (performance.now() < latest && renderer.info.programs?.some((program) => !(program as unknown as { isReady: () => boolean }).isReady()));
+    try {
+      await (skiesPainted ??= skies.paint());
+      // What reflects a sky needs other code than what doesn't.
+      scene.environment ??= skies.day;
+      await Promise.all([painted ??= textures.paint(), allReady(renderer, () => {
+        finish.prepare(scene, camera);
+        bouncing.prepare();
+      })]);
+    } catch (error) {
+      if (!isOver) {
+        console.error('The model could not be made ready:', error);
+        losses = MOST_LOSSES + 1;
+        noteFailed();
+        end();
+      }
+      throw error;
+    }
   };
   /** Only for the first drawing of one thing by itself. */
   const FIRST = 30;
@@ -480,12 +520,15 @@ const createEngine = (): CityEngine => {
   };
   /** Nothing is drawn while the code for it is being made. */
   let isHeld = 0;
+  /** Ready, but on a page without a model: then nothing more can go wrong with the start. */
+  const restIfAlone = () => { if (!host && !isHeld && !asked.size) noteFine(); };
   const hold = () => {
     isHeld += 1;
-    void compile().finally(() => {
+    compile().then(() => {
       isHeld -= 1;
       wake();
-    });
+      restIfAlone();
+    }, () => { /* It stays held: the streets stand in for it. */ });
   };
 
   /** How far the town has come up at a spot; the shader works it out the same way. */
@@ -810,7 +853,9 @@ const createEngine = (): CityEngine => {
       const own = known ? HOME[known][place.id] : undefined;
       const spot = land.spotOf(place.coords as [number, number]);
       const building = own || place.shape ? undefined : buildingAt(map, place.coords as [number, number]);
-      const shape = takeShape(own?.[0] ?? place.shape ?? building ?? 'plaza', region, country);
+      const look = own?.[0] ?? place.shape ?? building ?? 'plaza';
+      // A lake or a bay is there already, drawn from the map: only its boats are missing.
+      const shape = takeShape(!own && typeof look === 'string' && AFLOAT.has(look) && isOpenWater(land, spot) ? 'boats' : look, region, country);
       plans.push({ place, own, isReal: Boolean(building), spot, shape, radius: reachOf(shape), isFar: !land.isOn(...spot, 0.3) });
       await breathe();
     }
@@ -830,7 +875,9 @@ const createEngine = (): CityEngine => {
       if (!isFar) {
         for (const other of plans) {
           if (other === plan || other.isFar) continue;
-          size = Math.min(size, (Math.hypot(other.spot[0] - spot[0], other.spot[1] - spot[1]) / (radius + other.radius)) * 1.02);
+          const room = (Math.hypot(other.spot[0] - spot[0], other.spot[1] - spot[1]) / (radius + other.radius)) * 1.02;
+          // What the city is known for makes way for its like, not for every sight the map names beside it.
+          size = Math.min(size, !place.id.startsWith('map-') && other.place.id.startsWith('map-') ? Math.max(room, size * 0.92) : room);
         }
       }
       size = Math.max(SMALLEST, size);
@@ -899,12 +946,9 @@ const createEngine = (): CityEngine => {
     const little = plant(group, region, asTrees(streetTrees(land, streets, town.around, isCoarse ? 1500 : 5200, random), 0.034), random, true);
     const [woods, trees] = [[...large.woods, ...little.woods], [...large.trees, ...little.trees]];
 
-    const heart = middleOf(landmarks.filter(({ mark }) => !mark.far && !mark.shared).map(({ mark }) => mark.at));
-    const away = landmarks.filter(({ mark }) => !mark.far).map(({ mark }) => Math.hypot(mark.at[0] - heart[0], mark.at[1] - heart[1])).sort((a, b) => a - b);
-    const reach = Math.max(7.5, Math.min(land.side * 0.8, (away[Math.floor(away.length * 0.62)] ?? 6) + 2.6));
-    // Held in from the board's edges, so the city fills the picture.
-    const [limit, limitSouth] = [Math.max(0, land.side - reach * 0.95), Math.max(0, land.side - reach * 1.25)];
-    const view: View = { x: Math.max(-limit, Math.min(limit, heart[0])), z: Math.max(-limit, Math.min(limitSouth, heart[1])), reach, turn: facing, tilt: 0.7 };
+    const near = landmarks.filter(({ mark }) => !mark.far);
+    const { heart, reach } = firstView(land, near.map(({ mark }) => mark.at), near.filter(({ mark }) => !mark.shared).map(({ mark }) => mark.at));
+    const view: View = { x: heart[0], z: heart[1], reach, turn: facing, tilt: 0.7 };
 
     const built: BuiltCity = {
       id, land, streets, group, canvas, picture, painted: '', landmarks, town, cover: coverOf(land, town), trees, woods, region, look, country, view, laid, laidFor: '', traffic: null, dressed: null, waterAt: waterNear(land, view),
@@ -1065,7 +1109,7 @@ const createEngine = (): CityEngine => {
       }
       for (const [x, y, z] of halls) {
         const foot = land.surfaceAt(x, z) - 0.12;
-        kit.use('plain', '#e9e3d8').block(x, foot, z, 0.34, y - foot - 0.36, 0.34).use('glass', '#86a8b8').block(x, y - 0.36, z, 0.3, 0.42, 0.3).use('plain', '#c8433b').block(x, y + 0.06, z, 0.42, 0.045, 0.42);
+        kit.use('plain', '#e9e3d8').block(x, foot, z, 0.34, y - foot - 0.36, 0.34).use('glass', '#86a8b8').block(x, y - 0.36, z, 0.3, 0.42, 0.3).use('metal', '#7f8c91').hip(x, y + 0.06, z, 0.42, 0.1, 0.42, 0.06);
       }
     }
     relay(laid.ropes, kit.build());
@@ -1122,10 +1166,6 @@ const createEngine = (): CityEngine => {
       if (land.isOn(px, pz) && land.isWet(px, pz)) heights.push(land.waterAt(px, pz));
     }
     return heights.length < 9 ? null : heights.sort((a, b) => a - b)[Math.floor(heights.length / 2)];
-  };
-  const middleOf = (spots: Spot[]): Spot => {
-    const middle = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
-    return [middle(spots.map(([x]) => x)), middle(spots.map(([, z]) => z))];
   };
   /** Stands the town up as far as it has come: from the middle outwards. */
   const raiseTown = (built: BuiltCity) => {
@@ -1282,7 +1322,7 @@ const createEngine = (): CityEngine => {
     cityNow.reach.value = built.reach;
     cityNow.rise.value = built.risen;
     homeRegion = built.region;
-    wearRegion(built.region, built.look);
+    wearRegion(built.region, built.country, built.look);
     drift.uniforms.uTone.value.set(built.region === 'japan' || built.region === 'korea' ? '#f59fba' : built.region === 'snow' ? '#ffffff' : built.region === 'desert' ? '#f3d9a8' : '#f4b3c2');
   };
   /** The city's model, or null while its map is on the way. */
@@ -1323,10 +1363,14 @@ const createEngine = (): CityEngine => {
         wake();
       })
       .catch((error) => {
+        if (isOver) return;
         console.error(`The map of ${city.name} could not be read:`, error);
         if (wants()) say(error instanceof NowhereError ? 'nowhere' : 'failed');
       })
-      .finally(() => asked.delete(id));
+      .finally(() => {
+        asked.delete(id);
+        restIfAlone();
+      });
     return null;
   };
 
@@ -1890,6 +1934,7 @@ const createEngine = (): CityEngine => {
   let tints = new Map<Mark, number>();
   let onShow: BuiltCity | null = null;
   let labels: Label[] = [];
+  let steadyFrames = 0;
   let settledFor = 0;
   let onPick: AttachOptions['onPick'] = () => {};
   let tilts = false;
@@ -2330,7 +2375,7 @@ const createEngine = (): CityEngine => {
   let last = 0;
   const draw = (time: number) => {
     frame = 0;
-    if (!host || !isInView || isHeld || document.hidden) return;
+    if (!host || !isInView || isHeld || isOver || document.hidden) return;
     frame = requestAnimationFrame(draw);
     // Once everything has arrived, only the small movements are left: half the frames will do.
     if (settledFor > 20 && time - last < 30) return;
@@ -2467,6 +2512,13 @@ const createEngine = (): CityEngine => {
     cityNow.wakeDot.value.z = onShow?.traffic && !calm.matches && wakes.draw(onShow.traffic.wakes, camera) ? 1 : 0;
     finish.draw(scene, camera, { quality: qualityNow(), night: night.value, away: now.away, reach: Math.max(0.1, Math.min(0.9, now.away * 0.03)), haze, time: world.time.value });
     placeLabels();
+    if (!isSteady && !asked.size && (onShow?.risen ?? 1) >= 1) {
+      steadyFrames += 1;
+      if (steadyFrames > 40) {
+        isSteady = true;
+        noteFine();
+      }
+    }
     rebound.since += 1;
     if (!onShow || qualityNow() < 1) {
       bouncing.off();
@@ -2763,6 +2815,7 @@ const createEngine = (): CityEngine => {
         isInView = true;
         fingers.clear();
         root.remove();
+        restIfAlone();
       };
     },
     show(next) {
@@ -2812,6 +2865,15 @@ const createEngine = (): CityEngine => {
   };
 };
 
+/** What draws, as the browser names it; empty where it won't say. */
+const chipOf = (renderer: WebGLRenderer) => {
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+};
+/** The browser draws without the computer's graphics chip. A whole city that way would keep everything on the computer waiting. */
+export class NoChipError extends Error {}
+
 let engine: CityEngine | null = null;
 /** How often the device let go of the drawing. Each time it starts a little lighter. */
 let losses = 0;
@@ -2820,8 +2882,10 @@ let backSince = -Infinity;
 document.addEventListener('visibilitychange', () => { if (!document.hidden) backSince = performance.now(); });
 const MOST_LOSSES = 3;
 
+export const isRunning = () => engine !== null;
 /** The one model of the app: every page borrows it, so it is built once and glides from page to page. Throws where 3D can't be drawn. */
-export const cityEngine = (): CityEngine => {
+export const cityEngine = (isLight = false, isAskedFor = false): CityEngine => {
+  if (isLight) losses = Math.max(isAskedFor ? 0 : losses, window.matchMedia('(pointer: coarse)').matches ? 1 : MOST_LOSSES);
   if (losses > MOST_LOSSES) throw new Error('The device keeps letting go of the 3D model');
   engine ??= createEngine();
   return engine;

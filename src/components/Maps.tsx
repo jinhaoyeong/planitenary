@@ -13,6 +13,7 @@ import { PageHeader } from './ui/PageHeader';
 import { dayPlaces } from '../lib/dayRoute';
 import { cityCenters, knownCoordinates } from '../lib/placeCoordinates';
 import { tripPin } from '../lib/tripPin';
+import type { SearchResult } from '../lib/askMap';
 import { daysWithPlace, isListed, stopKey, wholeCityScene, type ModelCity, type NewPlace } from '../lib/cityScenes';
 import { useModelCities } from '../hooks/useModelCities';
 import { CityStage, CitySwitch } from './city/CityStage';
@@ -86,13 +87,13 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   const [selectedCity, setSelectedCity] = useState<string>('All Cities');
   const [selectedType, setSelectedType] = useState<string>('All Locations');
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   /** What to say when a search brought nothing. */
   const [searchNote, setSearchNote] = useState('');
   const [editSearchNote, setEditSearchNote] = useState('');
   const [editLocationQuery, setEditLocationQuery] = useState('');
-  const [editLocationResults, setEditLocationResults] = useState<any[]>([]);
+  const [editLocationResults, setEditLocationResults] = useState<SearchResult[]>([]);
   const [isEditSearching, setIsEditSearching] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -196,7 +197,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
     }
   };
 
-  const selectEditLocation = (place: any) => {
+  const selectEditLocation = (place: SearchResult) => {
     setEditActivity(prev => ({
       ...prev,
       name: !prev.name || prev.name === 'New Activity' ? place.display_name.split(',')[0] : prev.name,
@@ -207,7 +208,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
     setEditLocationQuery('');
   };
 
-  const openAddModal = (place: any) => {
+  const openAddModal = (place: SearchResult) => {
     // With no days to put it on, it stands on the model until there are some.
     if (blankCities && onWish && modelCity) {
       onWish({ name: place.display_name.split(',')[0], type: 'sight', coords: [parseFloat(place.lat), parseFloat(place.lon)] }, null, modelCity.name);
@@ -450,7 +451,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
             />
             <MapUpdater center={mapCenter} />
             {filteredLocations.map((item) => (
-              <Marker key={keyOf(item)} position={item.coords}>
+              <Marker key={keyOf(item)} position={item.coords} alt={item.activity.name} title={item.activity.name}>
                 <Popup>
                   <div className="min-w-[200px]">
                     <h3 className="font-bold text-[15px] mb-1" style={{ color: 'var(--ink)' }}>{item.activity.name}</h3>
@@ -537,7 +538,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
           <button 
             type="submit"
             aria-label="Search"
-            className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg"
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-lg"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '1px solid var(--outline)' }}
             disabled={isSearching}
           >
@@ -735,7 +736,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Location</label>
+                  <label htmlFor="edit-address" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Location</label>
                   <form onSubmit={handleEditLocationSearch} className="relative">
                     <input
                       type="text"
@@ -748,7 +749,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                     <button
                       type="submit"
                       aria-label="Search"
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg"
                       style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '1px solid var(--outline)' }}
                       disabled={isEditSearching}
                     >
@@ -771,16 +772,17 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                     </div>
                   )}
                   <input
+                    id="edit-address"
                     type="text"
-                    value={editActivity.location}
+                    value={(editActivity.location ?? '').trimStart()}
                     onChange={(e) => setEditActivity({ ...editActivity, location: e.target.value })}
                     className="editorial-input"
                   />
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Notes</label>
-                  <textarea
+                  <label htmlFor="edit-notes" className="block text-[13px] font-bold text-slate-500 dark:text-slate-400">Notes</label>
+                  <textarea id="edit-notes"
                     value={editActivity.description}
                     onChange={(e) => setEditActivity({ ...editActivity, description: e.target.value })}
                     className="editorial-textarea" style={{ minHeight: '6rem', resize: 'none' }}

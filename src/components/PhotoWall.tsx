@@ -4,6 +4,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useSwipe } from '../hooks/useSwipe';
 import { X, ChevronLeft, ChevronRight, Trash2, Plus, ImagePlus, Edit3, Check, Camera } from 'lucide-react';
 import type { Itinerary, DayPhoto } from '../data';
+import { Picture } from './Picture';
 import { getAllPhotosForItinerary, savePhoto, deletePhoto, updatePhotoCaption, subscribeToPhotoChanges } from '../lib/photoStorage';
 import { clsx } from 'clsx';
 import { PageHeader } from './ui/PageHeader';
@@ -268,7 +269,7 @@ export function PhotoWall({ itinerary }: Props) {
                     style={{ border: '1px solid var(--outline)' }}
                     onClick={() => setLightboxIndex(flatIdx)}
                   >
-                    <img
+                    <Picture
                       src={photo.dataUrl}
                       alt={photo.caption || ''}
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
@@ -276,7 +277,7 @@ export function PhotoWall({ itinerary }: Props) {
                     />
                     {photo.caption && (
                       <div
-                        className="absolute inset-x-0 bottom-0 p-2 text-xs font-medium truncate"
+                        className="absolute inset-x-0 bottom-0 px-2.5 py-2 text-[13px] font-medium truncate"
                         style={{
                           backgroundColor: 'color-mix(in srgb, #1B1220 70%, transparent)',
                           color: '#FFFFFF',
@@ -324,7 +325,7 @@ export function PhotoWall({ itinerary }: Props) {
                 <h3 className="font-display text-xl" style={{ color: 'var(--ink)' }}>
                   Add a photo
                 </h3>
-                <button onClick={resetAddModal} className="p-1.5 rounded-full hover:bg-black/5 dark:hover:bg-white/5 transition-colors" style={{ color: 'var(--ink-muted)' }}>
+                <button onClick={resetAddModal} aria-label="Close" className="w-11 h-11 -my-2 -mr-2 grid place-items-center rounded-full hover:bg-black/5 dark:hover:bg-white/5 transition-colors" style={{ color: 'var(--ink-muted)' }}>
                   <X className="w-5 h-5" />
                 </button>
               </div>
@@ -350,16 +351,18 @@ export function PhotoWall({ itinerary }: Props) {
                         <img src={url} alt={`Preview ${idx + 1}`} className="w-full h-full object-cover bg-black/5 dark:bg-white/5" />
                         <button
                           onClick={() => removeSelectedFile(idx)}
-                          className="absolute top-1 right-1 p-1 rounded-full opacity-0 group-hover:opacity-100 transition-opacity backdrop-blur-md bg-black/50 hover:bg-black/70"
+                          aria-label={`Remove photo ${idx + 1}`}
+                          className="absolute top-1 right-1 w-9 h-9 grid place-items-center rounded-full opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity backdrop-blur-md bg-black/50 hover:bg-black/70"
                           style={{ color: 'white' }}
                         >
-                          <X className="w-3.5 h-3.5" />
+                          <X className="w-4 h-4" />
                         </button>
                       </div>
                     ))}
                     {previewUrls.length < 25 && (
                       <button
                         onClick={() => fileInputRef.current?.click()}
+                        aria-label="Choose more photos"
                         className="relative aspect-square rounded-xl border-2 border-dashed flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
                         style={{ borderColor: 'var(--outline)', color: 'var(--ink-muted)' }}
                       >
@@ -384,10 +387,10 @@ export function PhotoWall({ itinerary }: Props) {
 
               {/* Day selector */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
+                <label htmlFor="photo-day" className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
                   Which day?
                 </label>
-                <select
+                <select id="photo-day"
                   value={selectedDayNumber}
                   onChange={(e) => setSelectedDayNumber(Number(e.target.value))}
                   className="editorial-input w-full bg-transparent border rounded-xl px-3 py-2"
@@ -421,7 +424,7 @@ export function PhotoWall({ itinerary }: Props) {
                             }
                           }}
                           className={clsx(
-                            'px-3 py-1.5 text-xs font-medium rounded-full border transition-colors',
+                            'px-3 min-h-9 text-[13px] font-medium rounded-full border transition-colors',
                             isSelected
                               ? 'border-[var(--accent)] text-[color:var(--accent)]'
                               : 'border-[var(--border)] text-[color:var(--ink-muted)]',
@@ -441,10 +444,10 @@ export function PhotoWall({ itinerary }: Props) {
 
               {/* Caption */}
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
+                <label htmlFor="photo-caption" className="text-xs font-semibold uppercase tracking-wider" style={{ color: 'var(--ink-muted)' }}>
                   Caption
                 </label>
-                <input
+                <input id="photo-caption"
                   value={caption}
                   onChange={(e) => setCaption(e.target.value)}
                   placeholder="What's happening here?"
@@ -507,6 +510,7 @@ export function PhotoWall({ itinerary }: Props) {
             {lightboxIndex! > 0 && (
               <button
                 onClick={(e) => { e.stopPropagation(); setLightboxIndex(lightboxIndex! - 1); }}
+                aria-label="The photo before"
                 className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 p-2 sm:p-3 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-10"
               >
                 <ChevronLeft className="w-6 h-6 sm:w-8 sm:h-8" />
@@ -515,6 +519,7 @@ export function PhotoWall({ itinerary }: Props) {
             {lightboxIndex! < flatPhotos.length - 1 && (
               <button
                 onClick={(e) => { e.stopPropagation(); setLightboxIndex(lightboxIndex! + 1); }}
+                aria-label="The next photo"
                 className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 p-2 sm:p-3 rounded-full bg-white/10 hover:bg-white/20 text-white transition-colors z-10"
               >
                 <ChevronRight className="w-6 h-6 sm:w-8 sm:h-8" />
@@ -534,7 +539,8 @@ export function PhotoWall({ itinerary }: Props) {
               onTouchMove={onTouchMove}
               onTouchEnd={onTouchEnd}
             >
-              <img
+              <Picture
+                isLarge
                 src={currentLightbox.photo.dataUrl}
                 alt={currentLightbox.photo.caption || `Day ${currentLightbox.dayNumber} photo`}
                 className="max-w-full max-h-[80vh] object-contain rounded-lg drop-shadow-2xl pointer-events-auto touch-pan-x touch-pan-y"
@@ -560,7 +566,8 @@ export function PhotoWall({ itinerary }: Props) {
                     />
                     <button
                       onClick={handleSaveCaption}
-                      className="p-2 rounded-xl bg-white text-black hover:bg-white/90 transition-colors flex items-center justify-center aspect-square"
+                      aria-label="Save the caption"
+                      className="p-2 min-w-11 min-h-11 rounded-xl bg-white text-black hover:bg-white/90 transition-colors flex items-center justify-center aspect-square"
                     >
                       <Check className="w-5 h-5" />
                     </button>
@@ -575,7 +582,8 @@ export function PhotoWall({ itinerary }: Props) {
                         setCaptionDraft(currentLightbox.photo.caption || '');
                         setEditingCaption(true);
                       }}
-                      className="p-2 rounded-xl bg-white/10 hover:bg-white/20 transition-colors shrink-0"
+                      aria-label="Change the caption"
+                      className="w-11 h-11 grid place-items-center rounded-xl bg-white/10 hover:bg-white/20 transition-colors shrink-0"
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>

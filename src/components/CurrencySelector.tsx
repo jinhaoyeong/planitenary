@@ -107,7 +107,7 @@ export function CompactCurrencySelector({ money }: { money: TripMoney }) {
             key={code}
             onClick={() => money.setDisplay(code)}
             className={clsx(
-              "px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1",
+              "min-h-9 px-3 rounded-lg text-[13px] font-bold transition-all flex items-center gap-1.5",
               money.display === code
                 ? "bg-emerald-500 text-white"
                 : "text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700"
@@ -126,8 +126,8 @@ export function CompactCurrencySelector({ money }: { money: TripMoney }) {
             onClick={() => void money.refreshRates()}
             disabled={money.rates.isLoading}
             className={clsx(
-              "bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium transition-all",
-              "hover:border-emerald-300 dark:hover:border-emerald-600 flex items-center gap-1",
+              "bg-white dark:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 min-h-10 px-3 text-[13px] font-medium transition-all",
+              "hover:border-emerald-300 dark:hover:border-emerald-600 flex items-center gap-1.5",
               money.rates.isLoading && "opacity-50 cursor-not-allowed"
             )}
             title="Get today’s rate"

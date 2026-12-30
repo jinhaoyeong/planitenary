@@ -86,6 +86,18 @@ export const layLand = (map: CityMap, round?: { radius: number; level: number })
   const heightAt = (x: number, z: number) => lieAt(x, z, heights);
   const waterAt = (x: number, z: number) => lieAt(x, z, bed) - BANK;
   const isWet = (x: number, z: number) => wet.at(toMap(x), toMap(z)) === 1;
+  /** Whether a corner of the land's own squares touches the water anywhere around it. */
+  const atShore = new Map<number, boolean>();
+  const isAtShore = (i: number) => {
+    let is = atShore.get(i);
+    if (is === undefined) {
+      const [x, z] = [(i % GROUND) * step - side, Math.floor(i / GROUND) * step - side];
+      is = false;
+      for (let k = 0; k < 81 && !is; k += 1) is = isWet(x + ((k % 9) / 4 - 1) * step * 1.05, z + (Math.floor(k / 9) / 4 - 1) * step * 1.05);
+      atShore.set(i, is);
+    }
+    return is;
+  };
   const level = (pads: Pad[]) => {
     heights.set(bed);
     // A corner of the land's own squares beyond the edge, so the whole of it is flat, then down or up to what was there.
@@ -114,7 +126,8 @@ export const layLand = (map: CityMap, round?: { radius: number; level: number })
     for (const [i, { off, height, share, sum, weight, atWater }] of near) {
       const next = off <= flat ? height : bed[i] + (sum / weight - bed[i]) * share * share * (3 - 2 * share);
       // Land stays above the water, if only just: a beach may be low, but nothing is flooded.
-      heights[i] = Math.max(next, bed[i] - BANK + (atWater ? 0.014 : 0.05));
+      // On dry land the uphill side is cut away as far as it takes, or what stands there would need a table.
+      heights[i] = isAtShore(i) ? Math.max(next, bed[i] - BANK + (atWater ? 0.014 : 0.05)) : next;
     }
   };
   const place = placeOn(map);

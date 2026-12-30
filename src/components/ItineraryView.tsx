@@ -9,6 +9,7 @@ import { useDayCountries } from '../hooks/useDayCountries';
 import { setFocusedCountry } from '../hooks/useFocusedCountry';
 import { useMinuteClock } from '../hooks/useMinuteClock';
 import { activityMoment, dayAfterTrip, insertDayAfter, longDayDate, movePlan, removeDayAt, setDayCity, tripDates, tripMoment, withDays, withStarterTitles } from '../lib/tripCalendar';
+import type { SearchResult } from '../lib/askMap';
 import { TodayCard } from './TodayCard';
 import { TripHome, type TripTab } from './TripHome';
 import { DayPlanner } from './DayPlanner';
@@ -22,7 +23,7 @@ import { DayTripDialog } from './DayTripDialog';
 import { packFor, type DestinationPack } from '../lib/destinationPacks';
 import { motion, AnimatePresence } from 'framer-motion';
 import { DragDropContext, Droppable, Draggable } from '@hello-pangea/dnd';
-import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, ChevronRight, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Star, CalendarPlus, ArrowRight, Check } from 'lucide-react';
+import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronLeft, ChevronRight, Edit2, Plus, Save, Plane, Coffee, ShoppingBag, Music, RefreshCw, Loader2, ExternalLink, X, GripVertical, Image as ImageIcon, Heart, MessageSquare, AlertTriangle, Mic, Square, Trash2, Star, CalendarPlus, ArrowRight, Check, type LucideIcon } from 'lucide-react';
 import { itineraries } from '../data';
 import type { Itinerary, Activity, ActivityType, DayPhoto, DayPlan } from '../data';
 import { clsx } from 'clsx';
@@ -34,7 +35,7 @@ import { CityStage } from './city/CityStage';
 import { cityOfDay, dayOfKey, dayScene, daysWithPlace, daysWithWishes, isStillThere, isWorthAsking, stopKey, type NewPlace, type Wish } from '../lib/cityScenes';
 import { useModelCities } from '../hooks/useModelCities';
 
-const ICON_OPTIONS: { id: ActivityType, icon: any, label: string }[] = [
+const ICON_OPTIONS: { id: ActivityType, icon: LucideIcon, label: string }[] = [
   { id: 'sight', icon: Camera, label: 'Sightseeing' },
   { id: 'food', icon: Utensils, label: 'Food' },
   { id: 'culture', icon: Landmark, label: 'Culture' },
@@ -197,7 +198,7 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, spot, onPlace, isEd
   localMap?: LocalMapLink;
 }) => {
   const [editedActivity, setEditedActivity] = useState(activity);
-  const [searchResults, setSearchResults] = useState<{display_name: string, lat: string, lon: string}[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isMoodOpen, setIsMoodOpen] = useState(false);
   const [isRatingOpen, setIsRatingOpen] = useState(false);
@@ -595,7 +596,7 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, spot, onPlace, isEd
                 type="button"
                 aria-pressed={editedActivityRating === rating}
                 onClick={() => setEditedActivity({ ...editedActivity, rating })}
-                className="filter-chip !min-h-9 !px-0 w-9"
+                className="filter-chip !min-h-10 !px-0 w-10"
               >
                 {rating}
               </button>
@@ -1029,7 +1030,7 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, spot, onPlace, isEd
                 type="button"
                 onClick={() => selectMoodReaction(option.id)}
                 className={clsx(
-                  "w-9 h-9 rounded-full text-base border inline-flex items-center justify-center",
+                  "w-10 h-10 rounded-full text-base border inline-flex items-center justify-center",
                   moodDraft[activeVoter] === option.id
                     ? "border-rose-400 bg-gradient-to-br from-rose-50 to-pink-50 shadow-sm shadow-rose-200/60 dark:border-rose-500 dark:bg-rose-900/30"
                     : "border-transparent bg-transparent hover:bg-white/80 dark:hover:bg-slate-700"
@@ -1099,7 +1100,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     description: '',
     cost: ''
   });
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
@@ -2038,9 +2039,11 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                                 />
                                 <button 
                                   onClick={() => handleDateEdit(index)}
-                                  className="p-1 text-emerald-500 hover:bg-emerald-50 rounded"
+                                  aria-label="Save the date"
+                                  className="w-10 h-10 grid place-items-center rounded-xl"
+                                  style={{ color: 'var(--accent)' }}
                                 >
-                                  <Save className="w-3 h-3" />
+                                  <Save className="w-4 h-4" />
                                 </button>
                               </div>
                             ) : (isEditingMode || (!dayDates.get(day.day) && day.date)) ? (
@@ -2275,7 +2278,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   className="editorial-card w-full max-w-md p-5 sm:p-6 relative z-10 my-auto"
                   style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)' }}
                 >
-                  <button onClick={() => setIsAddingDays(false)} aria-label="Close" className="absolute top-4 right-4 p-2" style={{ color: 'var(--ink-muted)' }}>
+                  <button onClick={() => setIsAddingDays(false)} aria-label="Close" className="absolute top-2.5 right-2.5 w-11 h-11 grid place-items-center" style={{ color: 'var(--ink-muted)' }}>
                     <X className="w-5 h-5" />
                   </button>
                   <h3 id="add-days-title" className="font-display text-3xl pr-8">Add days</h3>
@@ -2409,7 +2412,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   />
                   <button 
                     onClick={() => handleTitleEdit(editedTitle)}
-                    className="p-1.5 bg-emerald-500 text-white rounded-xl hover:bg-emerald-600"
+                    aria-label="Save the title"
+                    className="w-11 h-11 shrink-0 grid place-items-center rounded-xl"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
                   >
                     <Save className="w-4 h-4" />
                   </button>
@@ -2629,7 +2634,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
             >
               <button 
                 onClick={() => setShowAddModal(false)}
-                className="absolute top-4 right-4 p-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
+                aria-label="Close"
+                className="absolute top-2.5 right-2.5 w-11 h-11 grid place-items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2650,7 +2656,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                     <button 
                       type="submit"
                       aria-label="Search"
-                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center rounded-lg"
+                      className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center rounded-lg"
                       style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)', border: '1px solid var(--outline)' }}
                       disabled={isSearching}
                     >
@@ -2686,7 +2692,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                             href={`https://www.google.com/search?q=${encodeURIComponent(place.display_name)}&tbm=isch`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex-1 py-1.5 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-600 flex items-center justify-center gap-1.5 transition-colors"
+                            className="flex-1 min-h-10 bg-white dark:bg-slate-700 text-slate-600 dark:text-slate-300 text-[13px] font-bold rounded-xl border border-slate-200 dark:border-slate-600 hover:bg-slate-50 dark:hover:bg-slate-600 flex items-center justify-center gap-1.5 transition-colors"
                           >
                             <Camera className="w-3 h-3" /> View photos
                           </a>
@@ -2702,7 +2708,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                               setSearchResults([]);
                               setSearchQuery('');
                             }}
-                            className="flex-1 py-1.5 bg-emerald-500 text-white text-[10px] font-bold rounded-xl hover:bg-emerald-600 flex items-center justify-center gap-1.5 transition-colors shadow-sm shadow-emerald-500/20"
+                            className="flex-1 min-h-10 bg-emerald-700 text-white text-[13px] font-bold rounded-xl hover:bg-emerald-800 flex items-center justify-center gap-1.5 transition-colors"
                           >
                             <Plus className="w-3 h-3" /> Add
                           </button>
@@ -2746,20 +2752,20 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               <div className="space-y-4">
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Activity Name</label>
-                    <input
+                    <label htmlFor="add-name" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Name</label>
+                    <input id="add-name"
                       type="text"
                       value={newActivity.name}
                       onChange={(e) => setNewActivity({...newActivity, name: e.target.value})}
-                      placeholder="e.g. Visit Museum"
+                      placeholder="e.g. Museum"
                       className="editorial-input w-full"
                     />
                   </div>
 
                   <div className="space-y-2">
-                    <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Time</label>
+                    <label htmlFor="add-time" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Time</label>
                     <div className="relative">
-                      <input
+                      <input id="add-time"
                         type="time"
                         value={newActivity.time}
                         onChange={(e) => setNewActivity({...newActivity, time: e.target.value})}
@@ -2770,9 +2776,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Location</label>
+                  <label htmlFor="add-address" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Location</label>
                   <div className="relative">
-                    <input
+                    <input id="add-address"
                       type="text"
                       value={newActivity.location}
                       onChange={(e) => setNewActivity({...newActivity, location: e.target.value})}
@@ -2784,9 +2790,9 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Category</label>
+                  <label htmlFor="add-kind" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Category</label>
                   <div className="relative">
-                    <select
+                    <select id="add-kind"
                       value={newActivity.type}
                       onChange={(e) => setNewActivity({...newActivity, type: e.target.value as ActivityType})}
                       className="editorial-select w-full"
@@ -2799,8 +2805,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 </div>
 
                 <div className="space-y-2">
-                  <label className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Description</label>
-                  <textarea
+                  <label htmlFor="add-notes" className="text-xs font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Description</label>
+                  <textarea id="add-notes"
                     value={newActivity.description}
                     onChange={(e) => setNewActivity({...newActivity, description: e.target.value})}
                     placeholder="Add details..."
@@ -2821,7 +2827,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                         color: 'var(--accent)',
                       }}
                     >
-                      <ExternalLink className="w-3.5 h-3.5" /> Preview Map
+                      <ExternalLink className="w-3.5 h-3.5" /> See it on Google Maps
                     </a>
                     {dayLocalMap && (
                       <a

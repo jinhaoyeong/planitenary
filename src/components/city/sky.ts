@@ -1,12 +1,16 @@
-import { BackSide, Mesh, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, type Texture, type WebGLRenderer } from 'three';
+import { BackSide, HalfFloatType, Mesh, PerspectiveCamera, PMREMGenerator, Scene, ShaderMaterial, SphereGeometry, WebGLRenderTarget, type Texture, type WebGLRenderer } from 'three';
 import { GRAIN } from './materials';
+import { allReady, nextFrame } from './ready';
+
+/** What three.js keeps to itself: the code that blurs a sky for rough things to reflect. */
+interface Inside { _setSize?: (size: number) => void; _allocateTargets?: () => WebGLRenderTarget; _ggxMaterial?: ShaderMaterial | null }
+/** How many looks at the sky make one blurred dot. Its own 256 can keep a computer busy for many seconds before the first is drawn. */
+const LOOKS = 48;
 
 /** Skies for glass, metal and water to reflect, by day and by night. Painted here, so nothing has to be fetched. */
-export const makeSkies = (renderer: WebGLRenderer): { day: Texture; dark: Texture; dispose: () => void } => {
-  const maker = new PMREMGenerator(renderer);
-  const paint = (isNight: boolean) => {
-    const scene = new Scene();
-    const shape = new SphereGeometry(50, 48, 32);
+export const makeSkies = (renderer: WebGLRenderer) => {
+  const skies: { day: Texture | null; dark: Texture | null } = { day: null, dark: null };
+  const sky = (shape: SphereGeometry, isNight: boolean) => {
     const material = new ShaderMaterial({
       side: BackSide,
       depthWrite: false,
@@ -32,13 +36,39 @@ export const makeSkies = (renderer: WebGLRenderer): { day: Texture; dark: Textur
           gl_FragColor = vec4(mix(ground, sky, smoothstep(-.06,.02,up)), 1.);
         }`,
     });
-    scene.add(new Mesh(shape, material));
-    const { texture } = maker.fromScene(scene, 0, 1, 100);
-    shape.dispose();
-    material.dispose();
-    return texture;
+    const mesh = new Mesh(shape, material);
+    return { scene: new Scene().add(mesh), mesh, material };
   };
-  const [day, dark] = [paint(false), paint(true)];
-  maker.dispose();
-  return { day, dark, dispose: () => { day.dispose(); dark.dispose(); } };
+  /** Paints them, once the code for it is ready. */
+  const paint = async () => {
+    const maker = new PMREMGenerator(renderer);
+    const shape = new SphereGeometry(50, 48, 32);
+    const both = { day: sky(shape, false), dark: sky(shape, true) };
+    const inside = maker as unknown as Inside;
+    // Made ready here with its own code; it uses the same again when it paints.
+    inside._setSize?.(256);
+    const spare = inside._allocateTargets?.() ?? new WebGLRenderTarget(4, 4, { type: HalfFloatType });
+    const blur = inside._ggxMaterial;
+    if (blur) blur.defines.GGX_SAMPLES = LOOKS;
+    const eye = new PerspectiveCamera();
+    try {
+      await allReady(renderer, () => {
+        const before = renderer.getRenderTarget();
+        renderer.setRenderTarget(spare);
+        for (const { scene } of Object.values(both)) renderer.compile(scene, eye);
+        if (blur) renderer.compile(new Scene().add(new Mesh(shape, blur)), eye);
+        renderer.setRenderTarget(before);
+      });
+      for (const time of ['day', 'dark'] as const) {
+        skies[time] = maker.fromScene(both[time].scene, 0, 1, 100).texture;
+        await nextFrame();
+      }
+    } finally {
+      spare.dispose();
+      shape.dispose();
+      Object.values(both).forEach(({ material }) => material.dispose());
+      maker.dispose();
+    }
+  };
+  return Object.assign(skies, { paint });
 };

@@ -226,7 +226,7 @@ export function SettingsPage({ tripName, theme, onToggleTheme, showPets, onToggl
                   role="radio"
                   aria-checked={theme === option}
                   onClick={() => { if (theme !== option) onToggleTheme(); }}
-                  className="px-3.5 min-h-9 rounded-lg text-sm font-bold capitalize transition-colors"
+                  className="px-3.5 min-h-10 rounded-lg text-sm font-bold capitalize transition-colors"
                   style={theme === option
                     ? { backgroundColor: 'var(--pick)', color: 'var(--pick-ink)' }
                     : { color: 'var(--ink)' }}

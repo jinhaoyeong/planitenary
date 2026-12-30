@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ChevronLeft, ChevronRight, Trash2, ImagePlus, Upload, Camera, Edit3, Check } from 'lucide-react';
+import { clsx } from 'clsx';
+import { Picture } from './Picture';
 import { useSwipe } from '../hooks/useSwipe';
 import type { DayPhoto } from '../data';
 import { savePhoto, getPhotos, deletePhoto, updatePhotoCaption, subscribeToPhotoChanges } from '../lib/photoStorage';
@@ -191,8 +193,6 @@ export const PhotoGallery = ({
     }
   }, [photos.length, selectedPhotoIndex]);
 
-  if (typeof document === 'undefined') return null;
-
   const { onTouchStart, onTouchMove, onTouchEnd } = useSwipe({
     onSwipeLeft: () => navigatePhoto('next'),
     onSwipeRight: () => navigatePhoto('prev'),
@@ -200,6 +200,8 @@ export const PhotoGallery = ({
     onSwipeUp: () => setSelectedPhotoIndex(null),
     threshold: 40
   });
+
+  if (typeof document === 'undefined') return null;
 
   return createPortal(
     <AnimatePresence>
@@ -244,7 +246,8 @@ export const PhotoGallery = ({
               </div>
               <button
                 onClick={onClose}
-                className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 transition-all flex-shrink-0 ml-2"
+                aria-label="Close"
+                className="w-11 h-11 rounded-xl sm:rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-slate-700 dark:hover:text-slate-200 transition-all flex-shrink-0 ml-2"
               >
                 <X className="w-4 h-4 sm:w-5 sm:h-5" />
               </button>
@@ -344,19 +347,19 @@ export const PhotoGallery = ({
                       className="group relative aspect-square rounded-xl sm:rounded-2xl overflow-hidden cursor-pointer border border-[var(--outline)] transition-transform duration-300 active:scale-95"
                       onClick={() => setSelectedPhotoIndex(index)}
                     >
-                      <img
+                      <Picture
                         src={photo.dataUrl}
                         alt={photo.caption || `Photo ${index + 1}`}
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                         loading="lazy"
                       />
                       {/* Overlay */}
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300" />
+                      <div className={clsx('absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300', photo.caption && '[@media(hover:none)]:opacity-100')} />
 
                       {/* Caption preview */}
                       {photo.caption && (
-                        <div className="absolute bottom-0 left-0 right-0 p-1.5 sm:p-2 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
-                          <p className="text-[10px] sm:text-xs text-white truncate">{photo.caption}</p>
+                        <div className="absolute bottom-0 left-0 right-0 p-1.5 sm:p-2 opacity-0 group-hover:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-300">
+                          <p className="text-[13px] text-white truncate">{photo.caption}</p>
                         </div>
                       )}
                     </motion.div>
@@ -389,7 +392,8 @@ export const PhotoGallery = ({
                 {/* Close button */}
                 <button
                   onClick={() => setSelectedPhotoIndex(null)}
-                  className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 sm:right-4 z-10 w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/10 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/20 active:scale-95 transition-all"
+                  aria-label="Close"
+                  className="absolute top-[max(0.75rem,env(safe-area-inset-top))] right-3 sm:right-4 z-10 w-11 h-11 rounded-full bg-white/10 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/20 active:scale-95 transition-all"
                 >
                   <X className="w-4 h-4 sm:w-5 sm:h-5" />
                 </button>
@@ -401,6 +405,7 @@ export const PhotoGallery = ({
                       e.stopPropagation();
                       navigatePhoto('prev');
                     }}
+                    aria-label="The photo before"
                     className="absolute left-2 sm:left-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/10 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/20 active:scale-95 transition-all"
                   >
                     <ChevronLeft className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -420,7 +425,8 @@ export const PhotoGallery = ({
                   onTouchMove={onTouchMove}
                   onTouchEnd={onTouchEnd}
                 >
-                  <img
+                  <Picture
+                    isLarge
                     src={selectedPhoto.dataUrl}
                     alt={selectedPhoto.caption || 'Photo'}
                     className="max-w-full max-h-[62vh] sm:max-h-[75vh] object-contain rounded-lg shadow-2xl pointer-events-auto touch-pan-x touch-pan-y"
@@ -434,6 +440,7 @@ export const PhotoGallery = ({
                       e.stopPropagation();
                       navigatePhoto('next');
                     }}
+                    aria-label="The next photo"
                     className="absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-10 w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white/10 backdrop-blur-sm flex items-center justify-center text-white hover:bg-white/20 active:scale-95 transition-all"
                   >
                     <ChevronRight className="w-5 h-5 sm:w-6 sm:h-6" />
@@ -459,7 +466,8 @@ export const PhotoGallery = ({
                         />
                         <button
                           onClick={() => handleSaveCaption(selectedPhoto.id)}
-                          className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl bg-rose-500 flex items-center justify-center text-white hover:bg-rose-600 active:scale-95 transition-all"
+                          aria-label="Save"
+                          className="w-11 h-11 rounded-lg sm:rounded-xl bg-rose-500 flex items-center justify-center text-white hover:bg-rose-600 active:scale-95 transition-all"
                         >
                           <Check className="w-4 h-4 sm:w-5 sm:h-5" />
                         </button>

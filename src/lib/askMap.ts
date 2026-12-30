@@ -32,6 +32,14 @@ const keep = (question: string, answer: FoundPlace | null) => {
   } catch { /* It is asked again next time. */ }
 };
 
+/** A place as the map's own search lists it. */
+export interface SearchResult {
+  lat: string;
+  lon: string;
+  display_name: string;
+  address?: { city?: string; town?: string; county?: string };
+}
+
 interface Row extends MapThing {
   lat: string;
   lon: string;

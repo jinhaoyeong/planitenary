@@ -55,7 +55,7 @@ export const cityNow = {
 };
 
 /** Paints ordinary buildings the way they are in that part of the world. */
-export const wearRegion = (region: Region, { walls, roofs, signs, slabs, shutters = 0, timber = 0, brick = [0, 0], brickTone = '#a3614c' }: TownLook) => {
+export const wearRegion = (region: Region, country: string | undefined, { walls, roofs, signs, slabs, shutters = 0, timber = 0, brick = [0, 0], brickTone = '#a3614c' }: TownLook) => {
   cityNow.walls.value.forEach((colour, i) => colour.set(walls[i % walls.length]));
   cityNow.roofs.value.forEach((colour, i) => colour.set(roofs[i % roofs.length]));
   cityNow.habits.value.set(shutters, timber, signs ? 1 : 0.35, slabs ? 1 : 0.6);
@@ -66,7 +66,8 @@ export const wearRegion = (region: Region, { walls, roofs, signs, slabs, shutter
   cityNow.sand.value = sand;
   cityNow.grass.value.forEach((colour, i) => colour.set(grass[i]));
   const { share, wet, crops } = FIELDS[region] ?? FIELDS.other;
-  cityNow.fields.value.set(share, wet);
+  // Nobody farms where the whole country is a city: what is open there is grass.
+  cityNow.fields.value.set(country && /^(SG|HK|MO|MC)$/.test(country) ? 0 : share, wet);
   cityNow.crops.value.forEach((colour, i) => colour.set(crops[i % crops.length]));
 };
 type Look = [soil: string, sand: number, shade: string, light: string, tips: string];

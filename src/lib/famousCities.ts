@@ -214,7 +214,7 @@ export const FAMOUS: FamousCity[] = [
     ['Dejima', 'samuraiLane', 'culture', 32.7435, 129.8729, 'dejima|出島', 'The little island that was once Japan’s only door'],
     ['Mount Inasa', 'cableMountain', 'nature', 32.7532, 129.8493, 'inasa|稲佐山', 'One of the three best night views in Japan'],
     ['Chinatown', 'chinaGate', 'food', 32.7419, 129.8757, 'shinchi|長崎新地中華街|中華街', 'Champon noodles in the oldest Chinatown in Japan'],
-    ['Sofuku-ji', 'jingAn', 'culture', 32.7425, 129.8836, 'sofukuji|崇福寺', 'A Ming dynasty temple shipped from China'],
+    ['Sofuku-ji', 'longshan', 'culture', 32.7425, 129.8836, 'sofukuji|崇福寺', 'A Ming dynasty temple shipped from China'],
   ] },
   { name: 'Seoul', country: 'KR', also: ['서울', '首尔'], places: [
     ['Gyeongbokgung Palace', 'koreanPalace', 'culture', 37.5796, 126.977, 'gyeongbokgung'],
@@ -732,7 +732,7 @@ export const FAMOUS: FamousCity[] = [
   ] },
   { name: 'Zurich', country: 'CH', also: ['Zürich', 'Switzerland', '苏黎世'], places: [
     ['Grossmünster', 'church', 'culture', 47.3701, 8.544, 'grossmunster'],
-    ['Lake Zurich', 'fountain', 'nature', 47.3655, 8.5425],
+    ['Lake Zurich', 'boats', 'nature', 47.3655, 8.5425],
     ['Bahnhofstrasse', 'northSquare', 'shop', 47.3717, 8.5387],
     ['Uetliberg', 'snowPeaks', 'nature', 47.3497, 8.4914],
   ] },
@@ -775,7 +775,7 @@ export const FAMOUS: FamousCity[] = [
   ] },
   { name: 'Auckland', country: 'NZ', also: ['奥克兰'], places: [
     ['Sky Tower', 'skyTower', 'sight', -36.8485, 174.7622],
-    ['Viaduct Harbour', 'jetty', 'food', -36.843, 174.7595, 'viaduct'],
+    ['Viaduct Harbour', 'pier', 'food', -36.843, 174.7595, 'viaduct'],
     ['Mount Eden', 'grassyCrater', 'nature', -36.8775, 174.7643],
     ['Mission Bay', 'beach', 'nature', -36.848, 174.8315],
   ] },

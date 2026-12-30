@@ -87,7 +87,7 @@ export function DayTripDialog({ open, from, endsIn, suggestions, plansBetween, o
             className="w-full sm:max-w-md p-5 sm:p-6 relative z-10 rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[90vh] overflow-y-auto"
             style={{ backgroundColor: 'var(--bg-elevated)', color: 'var(--ink)', border: '1px solid var(--outline)', paddingBottom: 'max(1.25rem, env(safe-area-inset-bottom))' }}
           >
-            <button type="button" onClick={onClose} aria-label="Close" className="absolute top-4 right-4 p-2" style={{ color: 'var(--ink-muted)' }}>
+            <button type="button" onClick={onClose} aria-label="Close" className="absolute top-2.5 right-2.5 w-11 h-11 grid place-items-center" style={{ color: 'var(--ink-muted)' }}>
               <X className="w-5 h-5" />
             </button>
             <h3 id={`${id}-title`} className="font-display text-3xl pr-8">Day trip from {from || 'here'}</h3>

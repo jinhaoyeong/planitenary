@@ -6,11 +6,19 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { dayOfKey, type ModelScene, type ModelStop, type NewPlace } from '../../lib/cityScenes';
 import { googleMapsSearchUrl } from '../../lib/destinationPacks';
 import type { CityEngine, CityState, OfferedPlace } from './engine';
+import { startEngine, TroubleError, type Trouble } from './startEngine';
 
 const FlatMap = lazy(() => import('./FlatMap'));
 
 /** Whether it was read that there is no model; the other pages don't say it again. */
 let wasTold = false;
+
+const TROUBLES: Record<Trouble, { what: string; help: string }> = {
+  code: { what: 'The 3D model didn’t load', help: '' },
+  graphics: { what: 'This browser can’t draw 3D right now', help: 'To get the model back, close the browser fully and open it again.' },
+  chip: { what: '3D is off in this browser', help: 'It isn’t using this computer’s graphics chip. Turn on graphics acceleration in the browser’s settings, under System, then open it again.' },
+  crashed: { what: 'The 3D model crashed here', help: 'You can try it again with less detail.' },
+};
 
 /** Said once, until the model has been turned. */
 const TURNED_KEY = 'model-turned';
@@ -149,9 +157,10 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
     spotWatch.current.observe(section);
   }, []);
   const [engine, setEngine] = useState<CityEngine | null>(null);
-  /** Why there is no model: its code didn't arrive, or the device can't draw it. */
-  const [trouble, setTrouble] = useState<'code' | 'graphics' | null>(null);
+  const [trouble, setTrouble] = useState<Trouble | null>(null);
   const [starts, setStarts] = useState(0);
+  /** After a crash it only starts when somebody asks for it. */
+  const isAskedFor = useRef(false);
   const [isTold, setIsTold] = useState(() => wasTold);
   const [showsHint, setShowsHint] = useState(() => !wasDone(TURNED_KEY));
   /** Looking around over the whole screen, and what dragging does there. */
@@ -203,14 +212,11 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
 
   useEffect(() => {
     let isGone = false;
-    const giveUp = (why: 'code' | 'graphics') => (error: unknown) => {
-      console.error('The 3D model could not start:', error);
+    startEngine(isAskedFor.current).then((started) => { if (!isGone) setEngine(started); }, (error) => {
+      const why = error instanceof TroubleError ? error.trouble : 'graphics';
+      if (why !== 'crashed') console.error('The 3D model could not start:', error instanceof TroubleError ? error.cause : error);
       if (!isGone) setTrouble(why);
-    };
-    import('./engine').then((module) => {
-      if (isGone) return;
-      try { setEngine(module.cityEngine()); } catch (error) { giveUp('graphics')(error); }
-    }, giveUp('code'));
+    });
     return () => { isGone = true; };
   }, [starts]);
 
@@ -276,6 +282,13 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
   }, [engine, isAiming]);
   // The card covers the lower part of the stage: what was tapped moves up, clear of it.
   useEffect(() => { engine?.inset(offer ? (cardRef.current?.offsetHeight ?? 0) + 12 : 0); }, [engine, offer]);
+
+  const tryAgain = () => {
+    if (trouble !== 'crashed') return window.location.reload();
+    isAskedFor.current = true;
+    setTrouble(null);
+    setStarts((count) => count + 1);
+  };
 
   const isCity = scene.kind === 'city';
   const name = isCity ? scene.city.name : '';
@@ -387,14 +400,14 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
         <section aria-label="About the 3D model" className={isCity ? 'city-card is-over-streets' : 'px-4 py-4'}>
           <div className="flex items-start justify-between gap-3">
             <p className="min-w-0 text-[15px] leading-snug" role="status">
-              <span className="block font-bold">{trouble === 'code' ? 'The 3D model didn’t load' : 'This browser can’t draw 3D right now'}</span>
-              <span style={{ color: 'var(--ink-muted)' }}>{isCity && 'Here is the street map instead. '}{trouble === 'graphics' && 'To get the model back, close the browser fully and open it again.'}</span>
+              <span className="block font-bold">{TROUBLES[trouble].what}</span>
+              <span style={{ color: 'var(--ink-muted)' }}>{isCity && 'Here is the street map instead. '}{TROUBLES[trouble].help}</span>
             </p>
             <button type="button" onClick={() => { wasTold = true; setIsTold(true); }} aria-label="Close" className="w-11 h-11 -m-2 grid place-items-center shrink-0" style={{ color: 'var(--ink-muted)' }}>
               <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
-          <button type="button" onClick={() => window.location.reload()} className="mt-2.5 pill-btn pill-sm pill-primary min-h-11"><RotateCw className="w-4 h-4" aria-hidden="true" /> Try again</button>
+          <button type="button" onClick={tryAgain} className="mt-2.5 pill-btn pill-sm pill-primary min-h-11"><RotateCw className="w-4 h-4" aria-hidden="true" /> {trouble === 'crashed' ? 'Try the 3D model' : 'Try again'}</button>
         </section>
       )}
 

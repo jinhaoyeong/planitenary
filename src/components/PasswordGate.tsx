@@ -6,7 +6,7 @@ import { setLockedHandler, startCloudSync } from '../lib/cloudSync';
 
 /* ─── disable React DevTools in production ─── */
 if (import.meta.env.PROD && typeof window !== 'undefined') {
-  const hook = (window as any).__REACT_DEVTOOLS_GLOBAL_HOOK__;
+  const hook = (window as Window & { __REACT_DEVTOOLS_GLOBAL_HOOK__?: Record<string, unknown> }).__REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (hook) {
     hook.inject = () => {};
     hook.onCommitFiberRoot = () => {};

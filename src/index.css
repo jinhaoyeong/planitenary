@@ -376,6 +376,7 @@ input[type='file']::file-selector-button {
 ::selection { background-color: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--ink); }
 
 /* The map at night: the same tiles turned dark, their colours calmed so the pins stand out. */
+.leaflet-container .leaflet-bar a { width: 2.5rem; height: 2.5rem; line-height: 2.5rem; font-size: 1.375rem; }
 .dark .leaflet-tile-pane {
   filter: invert(1) hue-rotate(180deg) saturate(0.5) brightness(1.05) contrast(0.82);
 }
@@ -688,6 +689,31 @@ textarea.editorial-input {
   padding-right: 2rem;
   background-position: right 0.6rem center;
 }
+/* An iPhone zooms the page in on any box with smaller text, and leaves it there. */
+@media (max-width: 47.99rem), (pointer: coarse) {
+  :is(.search-field, .editorial-input, .editorial-select, .editorial-textarea):not(.font-display),
+  :is(.editorial-input, .editorial-select).is-compact:not(.font-display) { font-size: 1rem; }
+  .is-compact:is(.editorial-input, .editorial-select) { min-height: 2.6rem; }
+}
+
+/* Where a picture can't be opened: without signal, or while it is still on its way from the other phone. */
+.picture-missing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.5rem;
+  background-color: var(--accent-soft, var(--bg));
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+.picture-missing.is-large { width: min(20rem, 80vw); height: 14rem; border-radius: 1rem; background-color: rgb(255 255 255 / 0.1); color: #fff; font-size: 0.95rem; }
 
 /* ---------- The 3D model ---------- *
  * On a phone it fills the width under the header and the page slides over its
@@ -1082,6 +1108,15 @@ textarea.editorial-input {
   font-size: 0.6875rem;
 }
 .city-credit a { text-decoration: underline; text-underline-offset: 2px; }
+/* Beside the page the city runs down to the edge, and small words are lost among its houses. */
+@media (min-width: 64rem) {
+  .city-credit {
+    padding: 0.05rem 0.4rem;
+    border-radius: 0.4rem;
+    background-color: color-mix(in srgb, var(--bg) 78%, transparent);
+    color: var(--ink);
+  }
+}
 .is-short .city-credit { right: 0.85rem; }
 @media (min-width: 64rem) {
   .is-short .city-credit { right: 4.4rem; }

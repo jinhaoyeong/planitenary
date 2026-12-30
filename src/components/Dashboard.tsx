@@ -80,8 +80,8 @@ export const Dashboard = ({ onSelectTrip }: { onSelectTrip: (id: string) => void
 
       setTrips((prev) => (append ? [...prev, ...parsedTrips] : parsedTrips));
       setHasMore((count || 0) > (currentPage + 1) * ITEMS_PER_PAGE);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load trips. Please try again later.');
+    } catch (err) {
+      setError((err instanceof Error && err.message) || 'Failed to load trips. Please try again later.');
     } finally {
       setLoading(false);
     }

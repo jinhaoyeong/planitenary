@@ -45,12 +45,12 @@ const makeMeter = () => {
   };
 };
 
-export const makePace = (first: number, /** How many dots a level has for each one of the page. */ dotsOf: (level: number) => number, /** The dots are to be counted anew. */ onDots: () => void) => {
+export const makePace = (first: number, /** How many dots a level has for each one of the page. */ dotsOf: (level: number) => number, /** The dots are to be counted anew. */ onDots: () => void, /** Where it begins. Drawing through Windows is slower on many a laptop, so there it works its way up. */ begin = 0) => {
   const least = LEVELS.length - 1;
   /** The most this device is asked for. */
   const top = Math.min(least, first);
   const [going, standing] = [makeMeter(), makeMeter()];
-  let level = top;
+  let level = Math.max(top, Math.min(least, begin));
   let isSharp = false;
   let gaps = 0;
   /** The level that is being tried out, against the one before it. */
@@ -58,7 +58,7 @@ export const makePace = (first: number, /** How many dots a level has for each o
   /** Windows to leave it alone after something was no use, and how many the next time. */
   let [rest, nextRest] = [0, 8];
   /** Easy windows in a row, and how many it takes before more is drawn again. */
-  let [easy, patience] = [0, 4];
+  let [easy, patience] = [0, begin > top ? 1 : 4];
   /** Frames for which what stands still is not made sharp, because that was too much, and how many the next time. */
   let [spared, nextSpared] = [0, 1600];
 

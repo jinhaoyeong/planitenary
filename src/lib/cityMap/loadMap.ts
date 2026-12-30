@@ -49,8 +49,11 @@ const sources: MapSources = {
 
 /** Maps read on this device, for the next time and for when there is no signal. */
 const SHELF = 'city-maps-5';
-/** Said on a kept map that came with what people write about its sights. */
+/** Said on a kept map that came with what people write about its sights, and by which rules they were chosen. */
 const HAS_SIGHTS = 'X-Sights';
+const SIGHT_RULES = '2';
+/** Goes up when the files that come with the app say something new, while they are read the same way. */
+const FILES = 2;
 const shelfName = ({ lat, lng, half }: MapFrame) => `/cities/${lat.toFixed(4)},${lng.toFixed(4)},${half}.bin`;
 
 const loading = new Map<string, Promise<CityMap>>();
@@ -66,8 +69,8 @@ const once = (key: string, load: () => Promise<CityMap>) => {
 
 /** A well-known city, which comes with the app. */
 const loadKnownCity = (file: string) => once(file, async () => {
-  // The version is in the address, so that a phone never opens a kept file it can no longer read.
-  const response = await fetch(`/cities/${file}.bin?v=${VERSION}`);
+  // The version is in the address, so that a phone never opens a kept file it can no longer read, or that knows less.
+  const response = await fetch(`/cities/${file}.bin?v=${VERSION}.${FILES}`);
   if (!response.ok) throw new Error(`The model of ${file} is missing (${response.status}).`);
   return unpackCityMap(new Uint8Array(await response.arrayBuffer()));
 });
@@ -91,9 +94,9 @@ const loadPlace = (frame: MapFrame, detail: MapDetail = { fine: 1500, most: 8000
     // What older versions kept has other roads, or knows less about its sights.
     if (shelf) for (const old of ['city-maps-2', 'city-maps-3', 'city-maps-4']) void caches.delete(old).catch(() => {});
     const kept = await shelf?.match(name);
-    const found = detail.wantsSights && !kept?.headers.has(HAS_SIGHTS) ? sightsAround(frame) : Promise.resolve(null);
-    const keep = (map: CityMap, isWhole: boolean) => shelf?.put(name, new Response(new Blob([packCityMap(map) as BlobPart]), isWhole ? { headers: { [HAS_SIGHTS]: 'yes' } } : {})).catch(() => undefined);
-    const withSights = (map: CityMap, sights: Awaited<typeof found>): CityMap => (sights ? { ...map, sights: fillSights(sights, map.sights, frame) } : map);
+    const found = detail.wantsSights && kept?.headers.get(HAS_SIGHTS) !== SIGHT_RULES ? sightsAround(frame) : Promise.resolve(null);
+    const keep = (map: CityMap, isWhole: boolean) => shelf?.put(name, new Response(new Blob([packCityMap(map) as BlobPart]), isWhole ? { headers: { [HAS_SIGHTS]: SIGHT_RULES } } : {})).catch(() => undefined);
+    const withSights = (map: CityMap, sights: Awaited<typeof found>): CityMap => (sights ? { ...map, sights: fillSights(sights, map.sights.filter(({ fame }) => !fame), frame) } : map);
     if (kept) {
       try {
         const map = unpackCityMap(new Uint8Array(await kept.arrayBuffer()));
