@@ -49,6 +49,18 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]').forEach((meta) => {
       meta.content = theme === 'dark' ? '#1B1220' : '#F7EEF0';
     });
+    // Safari on an iPhone goes by what lies along the top of the page instead, and remembers its first colour: day kept
+    // the night's strip behind the clock. Something new there, for a moment, makes it look again.
+    if (!CSS.supports('-webkit-touch-callout', 'none')) return;
+    const strip = document.createElement('div');
+    strip.style.cssText = 'position:fixed;inset:0 0 auto;height:12px;background:var(--bg);z-index:100;pointer-events:none';
+    strip.setAttribute('aria-hidden', 'true');
+    document.body.append(strip);
+    const done = setTimeout(() => strip.remove(), 120);
+    return () => {
+      clearTimeout(done);
+      strip.remove();
+    };
   }, [theme]);
 
   useEffect(() => {

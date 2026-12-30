@@ -17,6 +17,9 @@
         var look = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         document.documentElement.classList.add(look === 'dark' ? 'dark' : 'light');
       } catch (error) { /* No storage: the light look. */ }
+      // A pinch zooms the city, never the page. Safari takes no notice of user-scalable=no, so it is told here. Touch
+      // screens only: a Mac trackpad keeps its zoom.
+      if (navigator.maxTouchPoints > 0) document.addEventListener('gesturestart', function (event) { event.preventDefault(); });
       // While a new version is going out, a file of it can be missing for a moment: then the page tries again, a few
       // times. When that doesn't help, the files saved on this phone are the trouble, and all of them are fetched anew.
       // Only the app's own files: trips, photos and changes still to be sent are kept elsewhere, and stay.

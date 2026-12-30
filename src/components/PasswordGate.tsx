@@ -383,13 +383,13 @@ function PasswordGate({ onUnlock, notice }: {
   onUnlock: (code: string, alreadyConnected: boolean) => void;
   notice: string | null;
 }) {
-  const [digits, setDigits] = useState<string[]>(Array(PIN_LENGTH).fill(''));
+  const [typed, setTyped] = useState('');
   const [error, setError] = useState(false);
   const [message, setMessage] = useState<string | null>(notice);
   const [checking, setChecking] = useState(false);
   const [success, setSuccess] = useState(false);
   const [filledIndex, setFilledIndex] = useState(-1);
-  const inputRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   // Persistent attempt tracking (survives refresh)
   const attemptRef = useRef<AttemptData>(getAttemptData());
@@ -406,17 +406,16 @@ function PasswordGate({ onUnlock, notice }: {
   const progressWidth = useTransform(progress, [0, PIN_LENGTH], ['0%', '100%']);
   const progressOpacity = useTransform(progress, [0, 0.5, PIN_LENGTH], [0, 1, 1]);
 
-  // Focus first input on mount
+  // Ready to type straight away
   useEffect(() => {
-    const t = setTimeout(() => inputRefs.current[0]?.focus(), 150);
+    const t = setTimeout(() => inputRef.current?.focus(), 150);
     return () => clearTimeout(t);
   }, []);
 
   // Update progress bar
   useEffect(() => {
-    const filled = digits.filter((d) => d !== '').length;
-    animate(progress, filled, { type: 'spring', stiffness: 300, damping: 30 });
-  }, [digits, progress]);
+    animate(progress, typed.length, { type: 'spring', stiffness: 300, damping: 30 });
+  }, [typed, progress]);
 
   // Lockout countdown
   useEffect(() => {
@@ -433,9 +432,9 @@ function PasswordGate({ onUnlock, notice }: {
   const isLockedOut = lockCountdown > 0;
 
   const clearInputs = () => {
-    setDigits(Array(PIN_LENGTH).fill(''));
+    setTyped('');
     setFilledIndex(-1);
-    setTimeout(() => inputRefs.current[0]?.focus(), 60);
+    setTimeout(() => inputRef.current?.focus(), 60);
   };
 
   const verify = useCallback(
@@ -527,57 +526,20 @@ function PasswordGate({ onUnlock, notice }: {
     [checking, isLockedOut, onUnlock],
   );
 
-  const handleChange = (index: number, value: string) => {
-    if (isLockedOut || success) return;
-
-    // Handle paste
-    if (value.length > 1) {
-      const pasted = value.replace(/\D/g, '').slice(0, PIN_LENGTH).split('');
-      const next = [...digits];
-      pasted.forEach((d, i) => {
-        if (index + i < PIN_LENGTH) next[index + i] = d;
-      });
-      setDigits(next);
-      setFilledIndex(index + pasted.length - 1);
-      const focusIdx = Math.min(index + pasted.length, PIN_LENGTH - 1);
-      inputRefs.current[focusIdx]?.focus();
-      if (next.every((d) => d !== '')) verify(next.join(''));
-      return;
-    }
-
-    const digit = value.replace(/\D/g, '');
-    if (!digit) return;
-
-    const next = [...digits];
-    next[index] = digit;
-    setDigits(next);
-    setFilledIndex(index);
-
-    if (index < PIN_LENGTH - 1) inputRefs.current[index + 1]?.focus();
-    if (next.every((d) => d !== '')) verify(next.join(''));
+  // One field lies over all the boxes. With a field for each, the keyboard has to move after every digit, and on an
+  // iPhone a digit typed quickly after another came too early for that and was lost.
+  const handleChange = (value: string) => {
+    if (isLockedOut || success || checking || error) return;
+    const next = value.replace(/\D/g, '').slice(0, PIN_LENGTH);
+    if (next === typed) return;
+    setTyped(next);
+    setFilledIndex(next.length > typed.length ? next.length - 1 : -1);
+    if (next.length === PIN_LENGTH) verify(next);
   };
-
-  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (isLockedOut || success) return;
-
-    if (e.key === 'Backspace') {
-      e.preventDefault();
-      const next = [...digits];
-      if (digits[index]) {
-        next[index] = '';
-        setDigits(next);
-        setFilledIndex(-1);
-      } else if (index > 0) {
-        next[index - 1] = '';
-        setDigits(next);
-        setFilledIndex(-1);
-        inputRefs.current[index - 1]?.focus();
-      }
-    } else if (e.key === 'ArrowLeft' && index > 0) {
-      inputRefs.current[index - 1]?.focus();
-    } else if (e.key === 'ArrowRight' && index < PIN_LENGTH - 1) {
-      inputRefs.current[index + 1]?.focus();
-    }
+  /** Digits are only added and taken away at the end, wherever the boxes are tapped. */
+  const keepAtEnd = (field: HTMLInputElement) => {
+    const end = field.value.length;
+    if (field.selectionStart !== end || field.selectionEnd !== end) field.setSelectionRange(end, end);
   };
 
   return (
@@ -695,12 +657,12 @@ function PasswordGate({ onUnlock, notice }: {
 
         {/* PIN boxes */}
         <motion.div
-          className="flex justify-center gap-2 sm:gap-2.5 mb-6"
+          className="pin-field relative mx-auto mb-6 flex w-fit justify-center gap-2 sm:gap-2.5"
           variants={boxContainerVariants}
           initial="hidden"
           animate="visible"
         >
-          {digits.map((d, i) => (
+          {Array.from({ length: PIN_LENGTH }, (_, i) => typed[i] ?? '').map((d, i) => (
             <motion.div
               key={i}
               variants={boxVariants}
@@ -724,28 +686,14 @@ function PasswordGate({ onUnlock, notice }: {
               }
               className="relative"
             >
-              <input
-                ref={(el) => { inputRefs.current[i] = el; }}
-                type="text"
-                inputMode="numeric"
-                maxLength={2}
-                autoComplete="one-time-code"
-                disabled={isLockedOut || checking || success}
-                value={d ? '\u25CF' : ''}
-                onChange={(e) => handleChange(i, e.target.value)}
-                onKeyDown={(e) => handleKeyDown(i, e)}
-                onFocus={(e) => e.target.select()}
-                className="pin-box w-11 h-14 sm:w-12 sm:h-16 rounded-xl text-center text-xl sm:text-2xl font-display outline-none transition-[background-color,box-shadow] duration-200"
+              <div
+                aria-hidden="true"
+                className={`pin-box ${i === typed.length ? 'is-next' : ''} h-14 w-11 rounded-xl transition-[background-color,box-shadow] duration-200 sm:h-16 sm:w-12`}
                 style={{
                   backgroundColor: d ? 'var(--accent-soft)' : 'var(--surface)',
-                  color: 'var(--ink)',
                   borderWidth: '1.5px',
                   borderStyle: 'solid',
-                  borderColor: success
-                    ? 'var(--accent)'
-                    : error
-                      ? 'var(--accent)'
-                      : 'var(--field-line)',
+                  borderColor: success || error ? 'var(--accent)' : 'var(--field-line)',
                 }}
               />
               {/* Dot fill animation */}
@@ -756,6 +704,7 @@ function PasswordGate({ onUnlock, notice }: {
                     animate={{ scale: 1, opacity: 1 }}
                     exit={{ scale: 0, opacity: 0 }}
                     transition={{ type: 'spring', stiffness: 500, damping: 25 }}
+                    aria-hidden="true"
                     className="absolute inset-0 flex items-center justify-center text-xl sm:text-2xl font-display pointer-events-none"
                     style={{ color: success ? 'var(--accent)' : 'var(--ink)' }}
                   >
@@ -765,6 +714,20 @@ function PasswordGate({ onUnlock, notice }: {
               </AnimatePresence>
             </motion.div>
           ))}
+          <input
+            ref={inputRef}
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={PIN_LENGTH}
+            autoComplete="one-time-code"
+            aria-label={`${PIN_LENGTH}-digit passcode`}
+            disabled={isLockedOut || success}
+            value={typed}
+            onChange={(e) => handleChange(e.target.value)}
+            onSelect={(e) => keepAtEnd(e.currentTarget)}
+            className="pin-input absolute inset-0 h-full w-full"
+          />
         </motion.div>
 
         {/* Messages */}

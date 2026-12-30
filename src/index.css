@@ -425,9 +425,42 @@ input[type='file']::file-selector-button {
 }
 
 /* ---------- Passcode PIN box ---------- */
-.pin-box:focus {
+/* The passcode: one see-through field over six boxes. The next box to fill is the one marked. */
+.pin-input {
+  /* Clear rather than at no opacity: an iPhone doesn't bring a field into view above the keyboard that can't be seen at all. */
+  border: 0;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: transparent;
+  outline: none !important;
+  /* Any smaller and an iPhone zooms in on it. */
+  font-size: 16px;
+  -webkit-text-security: disc;
+}
+.pin-input::selection {
+  background: transparent;
+}
+.pin-field:focus-within .pin-box.is-next {
+  position: relative;
   border-color: var(--accent) !important;
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent);
+  outline: 3px solid color-mix(in srgb, var(--accent) 65%, transparent);
+  outline-offset: 2px;
+}
+.pin-field:focus-within .pin-box.is-next::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 2px;
+  height: 45%;
+  margin: auto;
+  border-radius: 1px;
+  background: var(--accent);
+  animation: pin-caret 1.1s steps(1) infinite;
+}
+@keyframes pin-caret {
+  50% { opacity: 0; }
 }
 
 /* ---------- Primitives ---------- */
@@ -737,6 +770,9 @@ textarea.editorial-input {
   align-items: center;
   gap: 0.4rem;
   height: 30px;
+  touch-action: inherit;
+  -webkit-touch-callout: none;
+  user-select: none;
   padding: 0 11px 0 4px;
   border-radius: 10px;
   background-color: #FFFFFF;
@@ -901,6 +937,7 @@ textarea.editorial-input {
   overflow: hidden;
   background: linear-gradient(var(--stage) 62%, var(--bg));
   overscroll-behavior: none;
+  touch-action: pan-x pan-y;
   animation: model-in 0.25s ease both;
 }
 .city-free .city-controls { top: calc(0.85rem + env(safe-area-inset-top)); }
@@ -910,7 +947,14 @@ textarea.editorial-input {
 .city-free .city-below.is-raised { bottom: calc(1.6rem + var(--spot-card, 5.3rem) + env(safe-area-inset-bottom)); }
 .city-free .city-hint { bottom: calc(4.6rem + env(safe-area-inset-bottom)); }
 .city-free .city-card { bottom: calc(0.85rem + env(safe-area-inset-bottom)); }
-.city-free .city-credit { bottom: calc(0.45rem + env(safe-area-inset-bottom)); }
+/* Over the city itself, not beside it: with something behind it, so it can be read. */
+.city-free .city-credit {
+  bottom: calc(0.3rem + env(safe-area-inset-bottom));
+  padding: 0.05rem 0.4rem;
+  border-radius: 0.4rem;
+  background-color: color-mix(in srgb, var(--bg) 72%, transparent);
+  color: var(--ink);
+}
 .city-free .city-switch button { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.6rem; }
 .coarse-pointer { display: none; }
 @media (pointer: coarse) {

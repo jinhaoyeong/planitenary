@@ -14,7 +14,6 @@ import {
   MeshBasicMaterial,
   MeshDepthMaterial,
   Object3D,
-  PCFShadowMap,
   PerspectiveCamera,
   Plane,
   PlaneGeometry,
@@ -46,6 +45,7 @@ import { FLOOR, FOOT, TRACK_WIDE, SHED, trackShape, edgeShape, landShape, layBoa
 import { atOnce, paced, type Steps } from './steps';
 import { buildTown, coverOf, type House, type Town } from './town';
 import { isInside } from './homeDetails';
+import { setUpShade } from './shade';
 import { townMaterial, townShadow } from './townPaint';
 import { lookOf, type TownLook } from './townLooks';
 import { paintedMaterial, world } from './materials';
@@ -237,9 +237,7 @@ const createEngine = (): CityEngine => {
   root.append(canvas, labelBox);
 
   const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = PCFShadowMap;
-  renderer.shadowMap.autoUpdate = false;
+  setUpShade(renderer);
   /** Whether what bounces off the city has changed, and how many frames ago it was last drawn. */
   const rebound = { isDue: true, since: 0 };
   const refreshShadows = () => {
@@ -1888,6 +1886,8 @@ const createEngine = (): CityEngine => {
   /** Places beyond the board say how far off they really are. */
   const withDistance = ({ far }: Mark, name: string) => (far ? `${shorten(name)}, ${far < 9500 ? (far / 1000).toFixed(1) : Math.round(far / 1000)} km` : shorten(name));
 
+  /** How far the fingers have gone since the first came down: a little is a tap, more is a drag. */
+  let travelled = 0;
   const setLabels = (list: { mark: Mark; text: string; numbers?: string; focused: boolean; isOffer?: boolean; isRough?: boolean; weight: number; key: string }[]) => {
     labelBox.replaceChildren();
     labels = list.map(({ mark, text, numbers, focused, isOffer = false, isRough = false, weight, key }) => {
@@ -1903,7 +1903,8 @@ const createEngine = (): CityEngine => {
       words.textContent = text;
       element.append(words);
       element.setAttribute('aria-label', numbers ? `Stop ${numbers}, ${text}` : text);
-      element.addEventListener('click', () => onPick(key));
+      // Pressed with a finger or the mouse only if it was no drag or pinch; with the keyboard, always.
+      element.addEventListener('click', (event) => { if (event.detail === 0 || travelled < 8) onPick(key); });
       labelBox.append(element);
       return { mark, element, width: element.offsetWidth, numbered: Boolean(numbers), focused, isOffer, weight };
     });
@@ -2530,22 +2531,24 @@ const createEngine = (): CityEngine => {
     isUsed();
     wake();
   };
-  let travelled = 0;
   let spread = 0;
   let between: [number, number] = [0, 0];
   let slant = 0;
   /** What two fingers have done so far while looking around, and what that turned out to mean. */
   const pinch = { apart: 0, along: 0, means: null as 'zoom' | 'tilt' | null };
-  canvas.addEventListener('pointerdown', (event) => {
+  // Followed over the names and pins too: between them there is hardly room for two fingers.
+  const nameUnder = (event: PointerEvent) => (event.target instanceof Element ? event.target.closest('.city-label') : null);
+  root.addEventListener('pointerdown', (event) => {
     fingers.set(event.pointerId, [event.clientX, event.clientY]);
-    canvas.setPointerCapture(event.pointerId);
-    if (fingers.size === 1) travelled = 0;
+    (nameUnder(event) ?? canvas).setPointerCapture(event.pointerId);
+    // Two fingers never mean a tap.
+    travelled = fingers.size === 1 ? 0 : travelled + 100;
     spread = 0;
     spin = 0;
     Object.assign(glide, { x: 0, y: 0 });
     Object.assign(pinch, { apart: 0, along: 0, means: null });
   });
-  canvas.addEventListener('pointermove', (event) => {
+  root.addEventListener('pointermove', (event) => {
     const finger = fingers.get(event.pointerId);
     if (!finger) return;
     const dx = event.clientX - finger[0];
@@ -2604,7 +2607,7 @@ const createEngine = (): CityEngine => {
     between = centre;
     slant = lies;
   });
-  canvas.addEventListener('contextmenu', (event) => { if (roams) event.preventDefault(); });
+  root.addEventListener('contextmenu', (event) => { if (roams) event.preventDefault(); });
   /** The real place under a spot on the screen: where a line from the eye first meets the ground. */
   const groundAt = (x: number, y: number): [number, number] | null => {
     if (!onShow) return null;
@@ -2650,11 +2653,11 @@ const createEngine = (): CityEngine => {
       spin = 0;
       Object.assign(glide, { x: 0, y: 0 });
     }
-    if (event.type === 'pointerup' && wasOne && travelled < 8 && event.button !== 2) pickAt(event.clientX, event.clientY);
+    if (event.type === 'pointerup' && wasOne && travelled < 8 && event.button !== 2 && !nameUnder(event)) pickAt(event.clientX, event.clientY);
     wake();
   };
-  canvas.addEventListener('pointerup', lift);
-  canvas.addEventListener('pointercancel', lift);
+  root.addEventListener('pointerup', lift);
+  root.addEventListener('pointercancel', lift);
   /** When the page was last scrolled with the wheel: a long scroll that comes over the model goes on. */
   let scrolledAt = -Infinity;
   window.addEventListener('wheel', (event) => {
@@ -2696,7 +2699,7 @@ const createEngine = (): CityEngine => {
       onLost = options.onLost;
       onState?.(state);
       covered = 0;
-      canvas.style.touchAction = options.tilts || roams ? 'none' : 'pan-y';
+      root.style.touchAction = canvas.style.touchAction = options.tilts || roams ? 'none' : 'pan-y';
       next.append(root);
       const { aspect } = camera;
       resize();

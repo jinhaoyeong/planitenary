@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Share, PlusSquare, X } from 'lucide-react';
+import { Share, X } from 'lucide-react';
 
 export const InstallPrompt = () => {
   const [showPrompt, setShowPrompt] = useState(false);
@@ -36,7 +36,7 @@ export const InstallPrompt = () => {
         >
           <button
             onClick={() => setShowPrompt(false)}
-            className="absolute top-4 right-4 p-2 rounded-full"
+            className="absolute top-3 right-3 flex h-11 w-11 items-center justify-center rounded-full"
             style={{ color: 'var(--ink-muted)', border: '1px solid var(--outline)' }}
             aria-label="Dismiss"
           >
@@ -46,25 +46,26 @@ export const InstallPrompt = () => {
           <div className="flex items-start gap-4 mb-5">
             <img src="/apple-touch-icon.png" alt="App Icon" className="w-16 h-16 rounded-3xl" style={{ border: '1px solid var(--outline)' }} />
             <div>
-              <span className="eyebrow">Install</span>
-              <h3 className="font-display text-3xl leading-none mt-2" style={{ color: 'var(--ink)' }}>
+              <h3 className="font-display text-2xl leading-tight pr-10" style={{ color: 'var(--ink)' }}>
                 Add to home screen
               </h3>
               <p className="text-sm mt-1" style={{ color: 'var(--ink-muted)' }}>
-                For the best little field-guide experience.
+                It opens full screen, like your other apps.
               </p>
             </div>
           </div>
 
           <div className="space-y-3 pt-4" style={{ borderTop: '1px solid var(--border)' }}>
-            <div className="flex items-center gap-3" style={{ color: 'var(--ink)' }}>
-              <span className="font-display text-2xl w-8 text-center" style={{ color: 'var(--accent)' }}>1</span>
-              <span className="text-sm">Tap the <Share className="w-4 h-4 inline mx-1" /> Share button below</span>
-            </div>
-            <div className="flex items-center gap-3" style={{ color: 'var(--ink)' }}>
-              <span className="font-display text-2xl w-8 text-center" style={{ color: 'var(--accent)' }}>2</span>
-              <span className="text-sm">Choose <span className="font-semibold">Add to Home Screen</span> <PlusSquare className="w-4 h-4 inline mx-1" /></span>
-            </div>
+            {/* Safari has moved Share about: older iPhones show it at the bottom, newer ones keep it in the menu by the address. */}
+            {[
+              <>Tap <Share className="mx-0.5 inline h-4 w-4 align-[-2px]" aria-hidden="true" /> <b className="font-semibold">Share</b>. If you can't see it, open the menu next to the address first.</>,
+              <>Choose <b className="font-semibold">Add to Home Screen</b>. It may be under <b className="font-semibold">View More</b>.</>,
+            ].map((step, i) => (
+              <div key={i} className="flex items-start gap-3" style={{ color: 'var(--ink)' }}>
+                <span className="w-8 shrink-0 text-center font-display text-2xl leading-6" style={{ color: 'var(--accent)' }}>{i + 1}</span>
+                <span className="text-sm leading-6">{step}</span>
+              </div>
+            ))}
           </div>
 
           <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 animate-bounce" style={{ color: 'var(--bg-elevated)' }}>
