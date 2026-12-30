@@ -1,53 +1,54 @@
 import {
-  BoxGeometry,
   BufferGeometry,
+  CanvasTexture,
   CircleGeometry,
-  CylinderGeometry,
   Color,
-  ColorManagement,
   DirectionalLight,
-  DoubleSide,
-  EdgesGeometry,
   Float32BufferAttribute,
   Group,
-  HemisphereLight,
-  IcosahedronGeometry,
+  HalfFloatType,
   InstancedMesh,
-  LinearSRGBColorSpace,
-  LineBasicMaterial,
-  LineSegments,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshDepthMaterial,
-  MeshStandardMaterial,
   Object3D,
   PCFShadowMap,
   PerspectiveCamera,
+  Plane,
   PlaneGeometry,
   QuadraticBezierCurve3,
   RGBADepthPacking,
   RingGeometry,
   Scene,
+  ShaderMaterial,
   ShadowMaterial,
   SphereGeometry,
-  Vector2,
   Vector3,
+  Vector4,
   WebGLRenderer,
+  WebGLRenderTarget,
   type Material,
   type Texture,
 } from 'three';
 import { metresBetween, type CityMap } from '../../lib/cityMap/format';
-import { NowhereError, loadCityMap, mapIdOf } from '../../lib/cityMap/loadMap';
-import { handMadeCity, placesIn, placesOnMap, type CityPlace } from '../../lib/cityPlaces';
+import { NowhereError, loadCityMap, loadGround, mapIdOf } from '../../lib/cityMap/loadMap';
+import { groundFile, handMadeCity, placesIn, placesOnMap, type CityPlace } from '../../lib/cityPlaces';
 import type { ModelCity, ModelScene, ModelStop } from '../../lib/cityScenes';
-import { Kit, LANDMARKS, buildingFor } from './buildings';
-import { BANK, FLOOR, TALLEST, buildTown, deckShape, edgeShape, groundPicture, landShape, layBoats, layLand, layRails, layRoads, treeSpots, type Land, type Spot, type Town, type Way } from './land';
-import { SHAPES, shapeNamed } from './landmarks';
+import { modelForStop } from '../../lib/placeModels';
+import { createFinish, type Quality } from './finish';
+import { Kit, soft, type P2, type P3 } from './kit';
+import { BANK, FLOOR, buildTown, bridgeNear, deckShape, edgeShape, landShape, layBoats, layLand, layRails, layRoads, paintGround, pictureOf, squareCanvas, treeSpots, type House, type Land, type Spot, type Town, type Way } from './land';
+import { paintedMaterial, world } from './materials';
+import { HOME } from './models';
+import { regionOf, type Region } from './models/regions';
+import { footingOf, isOnSite, offSite, reachOfSite, settle, sitesAlong, spotsOn, type Footing, type Site, type Wish } from './placing';
+import { HOUSE_KINDS, budgetGround, budgetTower, plotHouse, towerRoof, townGround, woodsOf } from './models/small';
 import { hashOf, randomFrom } from './random';
+import { dryOf, leaveShape, shapeOf, takeShape, type ModelShape } from './shapes';
+import { makeSkies } from './sky';
+import { cityNow, deckMaterial, earthMaterial, ghostMaterials, groundMaterial, makeDrift, pitchedIn, ringMaterial, townMaterial, townShadow, waterMaterial, wearRegion, type Slice } from './surfaces';
 import { startTraffic, type Traffic } from './traffic';
-
-// Colours are mixed exactly as they are written, as on the rest of the page.
-ColorManagement.enabled = false;
 
 /** One building that can be picked out in pink. */
 interface Mark {
@@ -56,17 +57,29 @@ interface Mark {
   shared: boolean;
   at: Spot;
   radius: number;
-  /** Its scale: landmarks close together are smaller. */
+  /** The scale its model is drawn at: landmarks close together are smaller. */
   size: number;
-  /** How many metres away, when it lies beyond the board and stands on one of its own. */
+  /** The ground it takes, and the level that is made at; a place on a board of its own has its site there. */
+  site: Site;
+  footing: Footing;
+  /** The model it is, shared with others that look the same. */
+  shape: ModelShape | null;
+  /** How many metres away, when it lies beyond the board and stands on a small one of its own. */
   far?: number;
+  /** How far that small board reaches. */
+  board?: number;
   /** The side it looks best from, in radians; worked out when missing. */
   from: number | null;
   mesh: Mesh<BufferGeometry, Material>;
-  /** Its own colour; none for a see-through one. */
-  colour: MeshStandardMaterial | null;
+  /** The glowing ring round it when it is in the plan. */
+  ring: Mesh<BufferGeometry, Material> | null;
+  /** Not in the plan yet: see-through, and standing in for the real one if there is one. */
+  isIdea: boolean;
+  instead?: Mark;
+  /** What its material is told of `on`. */
+  glow: { value: number };
   height: number;
-  /** 0 is white, 1 is pink. */
+  /** 0 is somewhere to go, 1 is in the plan. */
   on: number;
   /** How far it has come up out of the ground. */
   grown: number;
@@ -76,6 +89,9 @@ interface Mark {
 
 interface View { x: number; z: number; /** How much of the scene fits, from its middle. */ reach: number; /** Which side it is seen from, in radians from the south. */ turn: number; tilt: number }
 
+/** The small round board of a place far from the city, with the real ground around it. */
+interface Island { group: Group; clear: () => void; /** Its ground, once that is known. */ land: Land | null }
+
 interface BuiltCity {
   id: string;
   land: Land;
@@ -84,13 +100,22 @@ interface BuiltCity {
   picture: Texture;
   landmarks: { mark: Mark; place: CityPlace }[];
   town: Town;
-  trees: { x: number; y: number; z: number; size: number; gone: boolean }[];
-  wood: InstancedMesh;
+  /** What lies on the land and is laid anew when that is levelled for something. */
+  laid: Record<'ground' | 'banks' | 'decks' | 'tracks' | 'ropes', Mesh<BufferGeometry, Material>>;
+  /** What the land was last levelled for. */
+  laidFor: string;
+  trees: { x: number; y: number; z: number; size: number; gone: boolean; wood: InstancedMesh; slot: number }[];
+  woods: InstancedMesh[];
+  region: Region;
+  country?: string;
+  /** How high the water lies where one looks; none for a city without any. */
+  waterAt: number | null;
   view: View;
   /** From the middle of the view to the board's furthest corner. */
   reach: number;
   /** Buildings put up for this trip's own stops. */
   extras: Map<string, Mark>;
+  islands: Map<Mark, Island>;
   /** Which building each stop is, by the stop's key. */
   markOf: Map<string, Mark>;
   /** Stops whose exact place is not known. */
@@ -98,11 +123,11 @@ interface BuiltCity {
   stopsKey: string;
   /** The city comes up from the middle outwards the first time it is seen: 0 to 1. */
   risen: number;
-  traffic: Traffic;
+  traffic: Traffic | null;
   motion: ((seconds: number) => void) | null;
 }
 
-interface Tower { key: string; label: string; holder: Group; solid: Mesh; clear: Mesh; mark: Mark; low: number; high: number; toLow: number; toHigh: number }
+interface Tower { key: string; label: string; holder: Group; roof: Mesh; clear: Mesh; slice: Slice; mark: Mark; low: number; high: number; toLow: number; toHigh: number }
 interface Plot { key: string; mark: Mark; grown: number; to: number }
 
 interface Label { mark: Mark; element: HTMLButtonElement; width: number; numbered: boolean; focused: boolean; isOffer: boolean; weight: number }
@@ -154,169 +179,127 @@ const createEngine = (): CityEngine => {
   labelBox.className = 'city-labels';
   root.append(canvas, labelBox);
 
-  const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
-  renderer.outputColorSpace = LinearSRGBColorSpace;
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  const renderer = new WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const refreshShadows = () => { renderer.shadowMap.needsUpdate = true; };
   canvas.addEventListener('webglcontextrestored', refreshShadows);
+  const finish = createFinish(renderer);
+  /** Everything first; less of the finish, then fewer dots, on a device that cannot keep up. */
+  const STEPS: [quality: Quality, ratio: number][] = [[2, 2], [1, 2], [1, 1.5], [0, 1.5], [0, 1.1]];
+  let step = window.matchMedia('(pointer: coarse)').matches ? 1 : 0;
+  const ratioNow = () => Math.min(window.devicePixelRatio || 1, STEPS[step][1]);
 
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const scene = new Scene();
   const camera = new PerspectiveCamera(FIELD_OF_VIEW, 1, 2, 700);
-  const sky = new HemisphereLight(0xffffff, 0xe9d3da, 0.7 * Math.PI);
-  const sun = new DirectionalLight(0xffffff, 0.5 * Math.PI);
-  sun.position.set(20, 34, 16);
+  /** Seen by the camera, but not in the water. */
+  const NOT_MIRRORED = 1;
+  camera.layers.enable(NOT_MIRRORED);
+  const SUN_WAY = new Vector3(24, 41, 19).normalize();
+  const sun = new DirectionalLight(0xffffff, 3);
+  sun.position.set(24, 41, 19);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { near: 1, far: 130 });
   sun.shadow.bias = -0.0004;
-  scene.add(sky, sun, sun.target);
+  sun.shadow.radius = 2.4;
+  scene.add(sun, sun.target);
+  const skies = makeSkies(renderer);
 
   /* ---------- Materials ---------- */
 
-  const night = { value: 0 };
-  const windowLight = { value: new Color('#ffd9a0') };
-  /** Card-white, with windows drawn by the shader so they stay sharp and can light up. */
-  const card = (roughness = 0.95) => {
-    const material = new MeshStandardMaterial({ roughness, metalness: 0 });
-    material.onBeforeCompile = (shader) => {
-      shader.uniforms.uNight = night;
-      shader.uniforms.uWindow = windowLight;
-      shader.vertexShader = `attribute float lit;varying float vLit;varying vec3 vPlace;varying vec3 vFacing;\n${shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-        vec4 cityPlace = vec4(transformed, 1.);
-        vec3 cityFacing = normal;
-        #ifdef USE_INSTANCING
-          cityPlace = instanceMatrix * cityPlace;
-          cityFacing = mat3(instanceMatrix) * cityFacing;
-        #endif
-        vPlace = (modelMatrix * cityPlace).xyz;
-        vFacing = normalize(mat3(modelMatrix) * cityFacing);
-        vLit = lit;`)}`;
-      shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;varying float vLit;varying vec3 vPlace;varying vec3 vFacing;\n${shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-        if (vLit > .5 && abs(vFacing.y) < .3) {
-          vec3 facing = normalize(vFacing);
-          vec2 grid = vec2(dot(vPlace.xz, vec2(-facing.z, facing.x)) / .11, vPlace.y / .15);
-          vec2 cell = fract(grid);
-          float blur = clamp((fwidth(grid.x) + fwidth(grid.y)) * .8 - .35, 0., 1.);
-          float pane = step(.27, cell.x) * step(cell.x, .76) * step(.28, cell.y) * step(cell.y, .74);
-          float chance = fract(sin(dot(floor(grid) + floor(facing.xz * 3.), vec2(12.98, 78.23))) * 43758.5);
-          diffuseColor.rgb *= 1. - mix(pane, .22, blur) * .2 * (1. - uNight);
-          totalEmissiveRadiance += uWindow * mix(pane * step(.45, chance), .12, blur) * uNight * .95;
-        }`)}`;
-    };
-    return material;
-  };
-  /** What the shaders need to know of the city on show. */
-  const cityNow = { picture: { value: null as Texture | null }, side: { value: 20 }, rise: { value: 1 }, heart: { value: new Vector2() }, reach: { value: 30 } };
-  const parkColour = { value: new Color() };
-  const roadColour = { value: new Color() };
-  /** The land, with its roads and parks painted on and the water cut out of it. */
-  const soil = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
-  soil.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uPicture: cityNow.picture, uSide: cityNow.side, uPark: parkColour, uRoad: roadColour, uNight: night, uWindow: windowLight });
-    shader.vertexShader = `uniform float uSide;varying vec2 vMap;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vMap = position.xz / uSide * .5 + .5;`)}`;
-    shader.fragmentShader = `uniform sampler2D uPicture;uniform vec3 uPark;uniform vec3 uRoad;uniform vec3 uWindow;uniform float uNight;varying vec2 vMap;\n${shader.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      vec3 paint = texture2D(uPicture, vMap).rgb;
-      if (paint.b > .5) discard;
-      float isRoad = smoothstep(.1, .62, paint.r);
-      diffuseColor.rgb = mix(mix(diffuseColor.rgb, uPark, smoothstep(.3, .7, paint.g)), uRoad, isRoad);`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      totalEmissiveRadiance += uWindow * isRoad * paint.r * uNight * .62;`)}`;
-  };
-  /** Real buildings. They come up out of the ground, the middle of town first. */
-  const comeUp = (shader: { uniforms: Record<string, unknown>; vertexShader: string }) => {
-    Object.assign(shader.uniforms, { uRise: cityNow.rise, uHeart: cityNow.heart, uReach: cityNow.reach });
-    shader.vertexShader = `attribute vec4 kind;uniform float uRise;uniform vec2 uHeart;uniform float uReach;\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      float late = clamp(uRise * 2. - distance(position.xz, uHeart) / uReach, 0., 1.) - 1.;
-      transformed.y -= (1. - (1. + 2.4 * late * late * late + 1.4 * late * late)) * kind.x * ${TALLEST.toFixed(1)};`)}`;
-  };
-  const brick = new MeshStandardMaterial({ roughness: 0.95, metalness: 0 });
-  brick.onBeforeCompile = (shader) => {
-    comeUp(shader);
-    Object.assign(shader.uniforms, { uNight: night, uWindow: windowLight });
-    shader.vertexShader = `varying vec3 vPlace;varying vec3 vFacing;varying vec2 vKind;\n${shader.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
-      vPlace = transformed;
-      vFacing = normal;
-      vKind = kind.yz;`)}`;
-    shader.fragmentShader = `uniform float uNight;uniform vec3 uWindow;varying vec3 vPlace;varying vec3 vFacing;varying vec2 vKind;\n${shader.fragmentShader
-      .replace('#include <color_fragment>', `#include <color_fragment>
-      diffuseColor.rgb *= .92 + .08 * vKind.x;`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      if (abs(vFacing.y) < .3) {
-        vec3 facing = normalize(vFacing);
-        vec2 grid = vec2(dot(vPlace.xz, vec2(-facing.z, facing.x)) / .055, vPlace.y / .062);
-        vec2 cell = fract(grid);
-        float blur = clamp((fwidth(grid.x) + fwidth(grid.y)) * .8 - .35, 0., 1.);
-        float pane = step(.25, cell.x) * step(cell.x, .78) * step(.28, cell.y) * step(cell.y, .76);
-        float chance = fract(sin(dot(floor(grid) + floor(facing.xz * 3.), vec2(12.98, 78.23))) * 43758.5);
-        diffuseColor.rgb *= 1. - mix(pane, .25, blur) * .16 * (1. - uNight);
-        totalEmissiveRadiance += uWindow * mix(pane * step(.42, chance) * 1.15, .34, blur) * uNight * (.6 + .4 * vKind.y);
-      }`)}`;
-  };
-  const brickShadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
-  brickShadow.onBeforeCompile = comeUp;
+  const { night } = world;
+  /** Trees, traffic and whatever else belongs to no plan. */
+  const scenery = paintedMaterial({ value: -1 });
+  const water = waterMaterial();
+  const earth = earthMaterial();
+  const deck = deckMaterial();
+  const soil = groundMaterial(cityNow.ground);
+  const brick = townMaterial(true);
+  const standing = townMaterial(false);
+  const brickShadow = townShadow();
+  const ghost = ghostMaterials();
+  const dotColour = new MeshBasicMaterial();
+  /** Where the last city was, for the houses of the checklist. */
+  let homeRegion: Region = 'south';
 
   const colours = (day: string, dark: string): [Color, Color] => [new Color(day), new Color(dark)];
-  const top = card();
-  const side = card();
-  const water = card(0.35);
-  water.side = DoubleSide;
-  const paper = card();
-  const road = card();
-  /** Seen from both sides: the water's edge, bridges. */
-  const banks = card();
-  banks.side = DoubleSide;
-  const trains = card(0.6);
-  const leaves = card();
-  const cars = card(0.6);
-  const boats = card(0.6);
-  const shared: [MeshStandardMaterial, [Color, Color]][] = [
-    [top, colours('#fffafb', '#3a2c46')],
-    [side, colours('#e6d0d7', '#241830')],
-    [water, colours('#a5d5e4', '#1d4a68')],
-    [paper, colours('#ffffff', '#5a4a68')],
-    [road, colours('#ead9de', '#2a1e35')],
-    [soil, colours('#fffafb', '#33263f')],
-    [brick, colours('#ffffff', '#5b4a69')],
-    [banks, colours('#dcc3cc', '#241830')],
-    [trains, colours('#f06a9b', '#ff8fb5')],
-    [leaves, colours('#cfe0c8', '#3d5f54')],
-    [cars, colours('#ffffff', '#8d7a98')],
-    [boats, colours('#ffffff', '#b7a6c4')],
-  ];
-  const PARK = colours('#d5e8cd', '#2b4340');
-  const ROAD = colours('#e2cdd5', '#584663');
-  const PINK = colours('#dc2468', '#ff4d87');
-  const WHITE = colours('#ffffff', '#6b5a79');
-  const LINE = colours('#c9175a', '#ff8fb5');
-  const clearPink = new MeshStandardMaterial({ transparent: true, opacity: 0.3, roughness: 0.9, depthWrite: false });
-  const edges = new LineBasicMaterial();
-  const dotColour = new MeshBasicMaterial();
+  const SHEET = colours('#c98fa6', '#8a6fa6');
+  const PINK = colours('#dc2468', '#ff5c92');
+  const HAZE = colours('#f6e3e9', '#2c2140');
+  const SUN = colours('#fff0d8', '#a9b8f0');
 
   const table = new Mesh(new CircleGeometry(90, 48).rotateX(-Math.PI / 2), new ShadowMaterial({ opacity: 0.16 }));
   table.position.y = -1.02;
   table.receiveShadow = true;
   scene.add(table);
+  /** A soft shadow under a board, square or round. The real ones would fall in scraps over its edge. */
+  const softShadow = (half: number, isRound: boolean) => {
+    const blur = isRound ? 1.5 : 5;
+    const reach = half + blur;
+    const shadow = new Mesh(new PlaneGeometry(reach * 2, reach * 2).rotateX(-Math.PI / 2), new ShaderMaterial({
+      uniforms: { uHalf: { value: half - blur * 0.35 }, uBlur: { value: blur }, uNight: night },
+      vertexShader: 'varying vec2 vAt;void main(){vAt=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+      fragmentShader: `uniform float uHalf;uniform float uBlur;uniform float uNight;varying vec2 vAt;void main(){
+        float off = ${isRound ? 'length(vAt)' : 'length(max(abs(vAt)-uHalf+uBlur*.5,0.))+uHalf-uBlur*.5'} - uHalf + uBlur * .5;
+        float near = 1. - smoothstep(0., uBlur * 1.5, off);
+        gl_FragColor = vec4(mix(vec3(.15,.02,.06),vec3(.001,0.,.003),uNight), near * near * mix(.3,.6,uNight));}`,
+      transparent: true,
+      depthWrite: false,
+    }));
+    shadow.layers.set(NOT_MIRRORED);
+    shadow.renderOrder = -1;
+    shadow.position.set(-blur * 0.14, FLOOR - 0.03, -blur * 0.1);
+    return shadow;
+  };
+
+  /** The drawing the city stands on: a faint grid that fades out, so there is no empty air around the board. */
+  const sheetLine = { value: new Color() };
+  const sheet = new Mesh(new PlaneGeometry(220, 220).rotateX(-Math.PI / 2), new ShaderMaterial({
+    uniforms: { uLine: sheetLine },
+    vertexShader: 'varying vec2 vAt;void main(){vAt=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `uniform vec3 uLine;varying vec2 vAt;
+      float lines(vec2 at){vec2 off=abs(fract(at-.5)-.5)/fwidth(at);return 1.-min(min(off.x,off.y)/1.1,1.);}
+      void main(){
+        float far = 1. - smoothstep(24., 78., length(vAt));
+        gl_FragColor = vec4(uLine, far * max(lines(vAt / 8.) * .24, lines(vAt / 2.) * .11 * (1. - smoothstep(.08, .3, fwidth(vAt.x / 2.) + fwidth(vAt.y / 2.)))));}`,
+    transparent: true,
+    depthWrite: false,
+  }));
+  sheet.layers.set(NOT_MIRRORED);
+  sheet.position.y = FLOOR - 0.06;
+  sheet.renderOrder = -2;
+  scene.add(sheet);
+
+  const drift = makeDrift(150);
+  drift.points.layers.set(NOT_MIRRORED);
+  drift.points.visible = !calm.matches;
+  scene.add(drift.points);
 
   const placer = new Object3D();
-  const boxFrom0 = () => new BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
-  const outline = new EdgesGeometry(boxFrom0());
-  const withoutWindows = (geometry: BufferGeometry, lit = 0) =>
-    geometry.setAttribute('lit', new Float32BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(lit), 1));
 
-  /** Everything whose colour changes with what is picked, in the scene on show. */
-  const makeMark = (name: string, at: Spot, radius: number, geometry: BufferGeometry, from: number | null, isShared: boolean, isIdea = false, size = 1): Mark => {
-    const colour = isIdea ? null : card();
-    const mesh = new Mesh<BufferGeometry, Material>(geometry, colour ?? clearPink);
+  /** A building to pick out: a model of its own colours, or a see-through one for what is only an idea. */
+  const makeMark = (name: string, at: Spot, radius: number, shape: ModelShape, size: number, from: number | null, isShared: boolean, isIdea = false): Mark => {
+    const { wide, deep, mid } = shape.foot;
+    const glow = { value: 0 };
+    const mesh = new Mesh<BufferGeometry, Material>(shape.geometry, isIdea ? ghost.front : paintedMaterial(glow));
+    mesh.name = name;
+    if (isIdea) {
+      const depth = new Mesh(shape.geometry, ghost.depth);
+      depth.renderOrder = 1;
+      mesh.renderOrder = 2;
+      mesh.add(depth);
+    }
     mesh.castShadow = !isIdea;
     mesh.receiveShadow = !isIdea;
-    geometry.computeBoundingBox();
-    return { name, shared: isShared, at, radius, size, from, mesh, colour, height: (geometry.boundingBox?.max.y ?? 1) * size, on: 0, grown: 1, hop: 0 };
+    return {
+      name, shared: isShared, at, radius, size, shape,
+      site: { at, turn: 0, wide: wide * size, deep: deep * size, mid: [mid[0] * size, mid[1] * size] },
+      footing: { level: 0, ground: 0, atWater: false },
+      from, mesh, ring: null, isIdea, glow, height: shape.height * size, on: 0, grown: 1, hop: 0,
+    };
   };
 
   /** Pink rings that spread over the ground from something just put into the plan. */
@@ -353,6 +336,9 @@ const createEngine = (): CityEngine => {
   /** Landmarks are drawn this much of their full size on a city's board, so they stand at their own corner without covering the next. */
   const sizeOn = ({ metres, map }: Land) => (metres > 700 ? 0.95 : map.sights.length || metres > 380 ? 0.7 : 0.54);
   const SMALLEST = 0.3;
+  /** How far a landmark of the usual size reaches from its middle, at full size. */
+  const FULL = 1.72;
+  const reachOf = (shape: ModelShape) => FULL * shape.size;
   /** Lets the page draw between the heavy steps of building a city. */
   const breathe = () => new Promise<void>((go) => { setTimeout(go, 0); });
 
@@ -373,23 +359,245 @@ const createEngine = (): CityEngine => {
     }
     return at(straight);
   };
-  const stand = (built: Pick<BuiltCity, 'land' | 'group'>, mark: Mark, y?: number) => {
-    const [x, z] = mark.at;
-    const { land, group } = built;
-    mark.mesh.position.set(x, y ?? (mark.far ? 0 : land.heightAt(x, z) - (land.isWet(x, z) ? BANK * 0.5 : 0.01)), z);
-    mark.mesh.scale.setScalar(mark.size);
-    if (mark.far) {
-      const size = (mark.radius + 0.35) / mark.size;
-      const plinth = new Mesh(withoutWindows(new CylinderGeometry(size, size, 1, 40).translate(0, -0.5, 0)), side);
-      plinth.scale.y = -FLOOR / mark.size;
-      plinth.receiveShadow = true;
-      const cloth = new Mesh(withoutWindows(new CircleGeometry(size, 40).rotateX(-Math.PI / 2).translate(0, 0.004, 0)), top);
-      cloth.receiveShadow = true;
-      mark.mesh.add(plinth, cloth);
+  /** Its outline on the ground, turned the way it stands, this much further out. */
+  const outlineOf = ({ site: { wide, deep, mid, turn } }: Mark, more: number): P2[] => {
+    const [w, d, cos, sin] = [wide + more * 2, deep + more * 2, Math.cos(turn), Math.sin(turn)];
+    return soft(w, d, Math.min(w, d) * 0.16 + more * 0.7, 5).map(([x, z]) => [(x + mid[0]) * cos + (z + mid[1]) * sin, -(x + mid[0]) * sin + (z + mid[1]) * cos]);
+  };
+  /** The ring round it lies on the ground, uphill and down. */
+  const ringRound = (built: Pick<BuiltCity, 'land' | 'group' | 'islands'>, mark: Mark) => {
+    if (mark.ring) dropRing(built, mark);
+    const [inner, outer] = [outlineOf(mark, 0.02), outlineOf(mark, 0.12 + mark.radius * 0.16)];
+    const points: number[] = [];
+    const sides: number[] = [];
+    const order: number[] = [];
+    const land = mark.board ? built.islands.get(mark)?.land : built.land;
+    const [mx, mz] = mark.site.at;
+    // Level across its own width, so that no bump of the land comes through.
+    const lieAt = (x: number, z: number) => (!land ? 0 : !land.isWet(x, z) ? land.heightAt(x, z) : mark.footing.atWater ? land.waterAt(x, z) : mark.mesh.position.y - 0.03);
+    const lie = (a: P2, b: P2) => Math.max(...[0, 0.5, 1].map((t) => lieAt(mx + a[0] + (b[0] - a[0]) * t, mz + a[1] + (b[1] - a[1]) * t))) + 0.035;
+    inner.forEach((from, i) => {
+      const next = (i + 1) % inner.length;
+      const pieces = Math.max(1, Math.ceil(Math.hypot(inner[next][0] - from[0], inner[next][1] - from[1]) / 0.12));
+      for (let piece = 0; piece < pieces; piece += 1) {
+        const t = piece / pieces;
+        const [near, far] = [inner, outer].map((line): P2 => [line[i][0] + (line[next][0] - line[i][0]) * t, line[i][1] + (line[next][1] - line[i][1]) * t]);
+        const y = lie(near, far);
+        points.push(near[0], y, near[1], far[0], y, far[1]);
+        sides.push(0, 0, 1, 0);
+      }
+    });
+    const all = points.length / 6;
+    for (let i = 0; i < all; i += 1) {
+      const [a, b] = [i * 2, ((i + 1) % all) * 2];
+      order.push(a, b, a + 1, b, b + 1, a + 1);
     }
-    group.add(mark.mesh);
+    const shape = new BufferGeometry();
+    shape.setAttribute('position', new Float32BufferAttribute(points, 3));
+    shape.setAttribute('uv', new Float32BufferAttribute(sides, 2));
+    shape.setIndex(order);
+    const material = ringMaterial(mark.glow);
+    material.side = 2;
+    const ring = new Mesh<BufferGeometry, Material>(shape, material);
+    ring.renderOrder = 1;
+    ring.position.set(mark.mesh.position.x, 0, mark.mesh.position.z);
+    built.group.add(ring);
+    mark.ring = ring;
+  };
+  const dropRing = ({ group }: Pick<BuiltCity, 'group'>, mark: Mark) => {
+    if (!mark.ring) return;
+    group.remove(mark.ring);
+    mark.ring.geometry.dispose();
+    mark.ring.material.dispose();
+    mark.ring = null;
+  };
+  /** What a model needs of the ground: room for all of it, near its real spot. */
+  const wishFor = (shape: ModelShape, scale: number, spot: Spot, turns: number[]): Wish => ({ ...shape.foot, spot, turns, scale, least: Math.min(scale, (FULL * shape.size * SMALLEST) / shape.half), sea: shape.sea });
+  /** The land made level for what stands there. */
+  const padOf = ({ site, footing }: Mark) => ({ off: (x: number, z: number) => offSite(site, x, z), height: footing.ground, atWater: footing.atWater, at: site.at, reach: reachOfSite(site) });
+  const isNear = (marks: Mark[], room: number) => (x: number, z: number) => marks.some(({ site }) => Math.abs(site.at[0] - x) < 6 && Math.abs(site.at[1] - z) < 6 && offSite(site, x, z) <= room);
+  const isInTheWayOf = (marks: Mark[]) => (house: House) => marks.some(({ site }) => Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < reachOfSite(site) + house.reach + 0.05 && isOnSite(house.outline, site));
+  /** Stands it on its site. Where that reaches over the water or a neighbour's lower ground, on a stone quay that goes down to the bottom. */
+  const stand = (land: Land, group: Group, mark: Mark, [ox, oz]: Spot = [0, 0]) => {
+    const { mesh, site, footing, size, shape } = mark;
+    const grounds = spotsOn(site, 1.05, 37).map(({ x, z }) => (land.isWet(x, z) ? land.waterAt(x, z) - 0.05 : land.heightAt(x, z)));
+    const [low, high] = [Math.min(...grounds), Math.max(...grounds)];
+    const level = footing.atWater ? footing.level : Math.max(footing.level, high + 0.002);
+    mesh.position.set(site.at[0] + ox, level, site.at[1] + oz);
+    mesh.rotation.y = site.turn;
+    mesh.scale.setScalar(size);
+    // By the real water it needs none of its own.
+    if (footing.atWater && shape) mesh.traverse((part) => { if (part instanceof Mesh && part.geometry === shape.geometry) part.geometry = dryOf(shape); });
+    const old = mesh.getObjectByName('footing');
+    if (old instanceof Mesh) {
+      mesh.remove(old);
+      (old.geometry as BufferGeometry).dispose();
+    }
+    if (shape && !mark.isIdea && !shape.spans && level - low > 0.03) {
+      const { wide, deep, mid } = shape.foot;
+      const wall = (more: number) => soft(wide + more, deep + more, Math.min(wide, deep) * 0.06, 3);
+      const drop = (level - low) / size + 0.12;
+      const quay = new Mesh(shapeOf((k) => {
+        k.use('stone', '#b7aa9a').stack([[wall(0.05), -drop], [wall(0.02), -0.02]], mid[0], mid[1]);
+        if (!footing.atWater) k.use('stone', '#cfc4b4').stack([[wall(0.09), -0.055], [wall(0.09), 0.012]], mid[0], mid[1]);
+      }), scenery);
+      quay.name = 'footing';
+      quay.castShadow = true;
+      quay.receiveShadow = true;
+      mesh.add(quay);
+    }
+    if (mesh.parent !== group) group.add(mesh);
+  };
+  /** Takes a building away again; its model stays for the next one like it. */
+  const dropMark = (built: Pick<BuiltCity, 'group' | 'islands'>, mark: Mark) => {
+    built.islands.get(mark)?.clear();
+    built.group.remove(mark.mesh);
+    dropRing(built, mark);
+    const { shape } = mark;
+    mark.mesh.traverse((part) => { if (part instanceof Mesh && part.geometry !== shape?.geometry && part.geometry !== shape?.dry && part.geometry !== shape?.wheel?.geometry) (part.geometry as BufferGeometry).dispose(); });
+    if (!mark.isIdea) mark.mesh.material.dispose();
+    if (mark.instead) mark.instead.mesh.visible = true;
+    if (shape) leaveShape(shape);
   };
 
+  const treeShapes = new Map<Region, { shape: BufferGeometry; share: number }[]>();
+  /** Plants trees that grow in that part of the world, a mixture of a few kinds. */
+  const plant = (group: Group, region: Region, spots: { x: number; y: number; z: number; size: number }[], random: () => number) => {
+    let kinds = treeShapes.get(region);
+    if (!kinds) treeShapes.set(region, kinds = woodsOf(region).map(([build, share]) => ({ shape: shapeOf(build), share })));
+    const woods = kinds.map(({ shape }) => {
+      const wood = new InstancedMesh(shape, scenery, Math.max(1, spots.length));
+      wood.count = 0;
+      wood.castShadow = true;
+      wood.receiveShadow = true;
+      wood.frustumCulled = false;
+      group.add(wood);
+      return wood;
+    });
+    const tone = new Color();
+    const trees = spots.map((spot) => {
+      let pick = random();
+      const wood = woods[Math.max(0, kinds.findIndex(({ share }) => (pick -= share) <= 0))];
+      const slot = wood.count;
+      wood.count += 1;
+      wood.setColorAt(slot, tone.setScalar(0.82 + random() * 0.34));
+      return { ...spot, gone: false, wood, slot };
+    });
+    return { woods, trees };
+  };
+  const setTree = ({ x, y, z, wood, slot }: BuiltCity['trees'][number], size: number) => {
+    placer.position.set(x, y, z);
+    placer.rotation.set(0, slot * 2.4, 0);
+    placer.scale.setScalar(size * 2.9);
+    placer.updateMatrix();
+    wood.setMatrixAt(slot, placer.matrix);
+  };
+
+  /** A far place is looked at from beyond it, with the city behind. */
+  const outsideOf = ([x, z]: Spot) => Math.atan2(x, z) + 0.32;
+  /** How far the small board of a far place reaches. */
+  const boardFor = (radius: number) => Math.max(3, radius + 1.1);
+  /** The ground around far places, once read. */
+  const grounds = new Map<string, CityMap>();
+  /**
+   * Gives a far place a small round board: a lawn at first, then the real
+   * ground around it, with its own roads, water and buildings. An airport is
+   * turned along its runway.
+   */
+  const buildIsland = (built: Pick<BuiltCity, 'land' | 'group' | 'islands' | 'region'>, mark: Mark, coords: [number, number], name: string, file?: string) => {
+    const radius = mark.board ?? boardFor(mark.radius);
+    const group = new Group();
+    group.position.set(mark.at[0], 0, mark.at[1]);
+    const island: Island = { group, land: null, clear: () => {
+      isGone = true;
+      empty();
+      built.group.remove(group);
+      built.islands.delete(mark);
+    } };
+    let trash: { dispose: () => void }[] = [];
+    let isGone = false;
+    const put = (geometry: BufferGeometry, material: Material, casts = false) => {
+      const part = new Mesh(geometry, material);
+      part.castShadow = casts;
+      part.receiveShadow = true;
+      trash.push(geometry);
+      group.add(part);
+      return part;
+    };
+    const empty = () => {
+      group.clear();
+      trash.forEach((part) => part.dispose());
+      trash = [];
+    };
+    const shade = () => {
+      const shadow = softShadow(radius, true);
+      trash.push(shadow.geometry, shadow.material);
+      group.add(shadow);
+    };
+    const dress = (map: CityMap) => {
+      empty();
+      const land = layLand(map, { radius, level: mark.radius * 1.3 });
+      const { shape: model } = mark;
+      if (!model) return;
+      const [runway] = land.map.airfield.runways.map(land.onBoard).sort((a, b) => Math.hypot(b[0][0] - (b.at(-1)?.[0] ?? 0), b[0][1] - (b.at(-1)?.[1] ?? 0)) - Math.hypot(a[0][0] - (a.at(-1)?.[0] ?? 0), a[0][1] - (a.at(-1)?.[1] ?? 0)));
+      const end = runway?.at(-1);
+      const turn = end ? -Math.atan2(end[1] - runway[0][1], end[0] - runway[0][0]) : mark.site.turn;
+      const placed = settle(land, { ...wishFor(model, mark.size, [0, 0], end ? [turn] : turnsFor(model, turn, false)), least: mark.size * 0.75 }, []);
+      Object.assign(mark, { site: placed.site, size: placed.scale, radius: placed.scale * model.half, height: model.height * placed.scale, footing: footingOf(land, placed, model.sea) });
+      land.level([padOf(mark)]);
+      island.land = land;
+      // One that looks out over its river or bay is seen from there.
+      if (model.sea) mark.from = placed.site.turn + 0.35;
+      const canvas = squareCanvas(1024);
+      paintGround(land, canvas);
+      const picture = pictureOf(canvas);
+      const paint = groundMaterial({ picture: { value: picture }, side: { value: radius }, close: { value: null }, patch: { value: new Vector4(0.5, 0.5, 1, 0) } });
+      trash.push(picture, paint);
+      put(landShape(land), paint);
+      put(landShape(land, true), water).layers.set(NOT_MIRRORED);
+      put(edgeShape(land), earth);
+      put(layRoads(land, isNear([mark], 0.02)).bridges, deck, true);
+      const town = buildTown(land, pitchedIn(built.region));
+      town.clear(isInTheWayOf([mark]));
+      put(town.shape, standing, true);
+      const random = randomFrom(hashOf(name));
+      const spots = treeSpots(land, 170, random).filter(([x, z]) => offSite(mark.site, x, z) > 0.1);
+      const { woods, trees } = plant(group, built.region, spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: 0.07 * (0.8 + random() * 0.7) })), random);
+      trees.forEach((tree) => setTree(tree, tree.size));
+      trash.push(...woods);
+      shade();
+      stand(land, built.group, mark, mark.at);
+      if (mark.ring) ringRound(built, mark);
+      refreshShadows();
+    };
+    const key = file ?? `${coords.join()} ${name}`;
+    const known = grounds.get(key);
+    if (known) dress(known);
+    else {
+      const rim = soft(radius * 2, radius * 2, radius * 0.999, 18);
+      put(shapeOf((k) => k.use('ground', '#9a7c6b').stack([[rim, FLOOR], [rim, -0.02]])), earth);
+      put(shapeOf((k) => k.use('leaves', '#9fb87a').stack([[rim, -0.02], [rim, 0.004]])), scenery);
+      shade();
+      loadGround(coords, name, file)
+        .then((map) => {
+          grounds.set(key, map);
+          if (isGone) return;
+          const from = mark.from;
+          dress(map);
+          if (mark.from !== from && onShow?.islands.has(mark)) frameScene();
+          wake();
+        })
+        .catch((error) => console.warn(`The ground around ${name} could not be read:`, error));
+    }
+    built.group.add(group);
+    built.islands.set(mark, island);
+  };
+  /** The places that stand on boards of their own, and how much room those take. */
+  const boardsOf = (marks: Mark[]) => marks.flatMap(({ at, board }) => (board ? [{ at, radius: board }] : []));
+
+  /** The ways a model may face, the best first: by the water all the way round, elsewhere a little to either side. */
+  const turnsFor = (shape: ModelShape, turn: number, isOwn: boolean) =>
+    (shape.sea >= 1 ? [turn] : shape.sea ? Array.from({ length: 24 }, (_, i) => turn + Math.ceil(i / 2) * (i % 2 ? 1 : -1) * 0.262) : (isOwn ? [0, 0.15, -0.15, 0.3, -0.3] : [0, 0.26, -0.26, 0.52, -0.52, 0.79, -0.79]).map((more) => turn + more));
   /** The way a bridge crosses at a spot: the shortest way over the water there. */
   const crossingAt = (land: Land, [x, z]: Spot) => {
     let start: Spot = [x, z];
@@ -409,44 +617,56 @@ const createEngine = (): CityEngine => {
     return { at: [start[0] + Math.cos(best.angle) * shift, start[1] + Math.sin(best.angle) * shift] as Spot, length: best.length, turn: -best.angle };
   };
 
-  const buildCity = async (map: CityMap, id: string, { name }: ModelCity): Promise<BuiltCity> => {
+  const buildCity = async (map: CityMap, id: string, { name, country }: ModelCity): Promise<BuiltCity> => {
     const land = layLand(map);
+    const region = regionOf(country, [map.lat, map.lng]);
     const random = randomFrom(hashOf(id));
     const group = new Group();
+    group.name = id;
     group.visible = false;
-    const picture = groundPicture(land, renderer.capabilities.maxTextureSize);
-    const shape = landShape(land);
-    const ground = new Mesh(shape, soil);
-    ground.receiveShadow = true;
-    const lake = new Mesh(shape, water);
-    lake.position.y = -BANK;
+    const canvas = squareCanvas(Math.min(2048, renderer.capabilities.maxTextureSize));
+    paintGround(land, canvas);
+    const picture = pictureOf(canvas);
+    const part = (material: Material) => {
+      const mesh = new Mesh<BufferGeometry, Material>(new BufferGeometry(), material);
+      mesh.receiveShadow = true;
+      return mesh;
+    };
+    const laid = { ground: part(soil), banks: part(earth), decks: part(deck), tracks: part(deck), ropes: part(scenery) };
+    for (const mesh of [laid.decks, laid.tracks, laid.ropes]) mesh.castShadow = true;
+    const lake = new Mesh(landShape(land, true), water);
     lake.receiveShadow = true;
-    const edges = new Mesh(withoutWindows(edgeShape(land)), banks);
-    const base = new Mesh(new PlaneGeometry(land.side * 2, land.side * 2).rotateX(Math.PI / 2), side);
-    withoutWindows(base.geometry);
+    lake.layers.set(NOT_MIRRORED);
+    const base = new Mesh(new PlaneGeometry(land.side * 2, land.side * 2).rotateX(Math.PI / 2), earth);
     base.position.y = FLOOR;
-    // The board's shadow on the table.
-    base.castShadow = true;
-    group.add(ground, lake, edges, base);
+    group.add(...Object.values(laid), lake, base, softShadow(land.side, false));
+    const islands: BuiltCity['islands'] = new Map();
     await breathe();
 
     /* The landmarks, each at its own corner of the real city. */
     const known = handMadeCity(name);
     const places = (map.sights.length ? placesOnMap(map) : placesIn(name)).filter((place) => place.coords);
-    const plans = places.map((place) => {
-      const own = known ? LANDMARKS[known].find((landmark) => landmark.id === place.id) : undefined;
+    const plans: { place: CityPlace; own?: (typeof HOME)['chengdu'][string]; spot: Spot; shape: ModelShape; radius: number; isFar: boolean }[] = [];
+    for (const place of places) {
+      const own = known ? HOME[known][place.id] : undefined;
       const spot = land.spotOf(place.coords as [number, number]);
-      const from = own ? { build: own.build, radius: own.radius } : SHAPES[place.shape ?? 'museum'];
-      return { place, own, spot, build: from.build, radius: from.radius / 18, shape: own ? undefined : SHAPES[place.shape ?? 'museum'], isFar: !land.isOn(...spot, 0.3) };
-    });
+      const shape = takeShape(own?.[0] ?? place.shape ?? 'plaza', region, country);
+      plans.push({ place, own, spot, shape, radius: reachOf(shape), isFar: !land.isOn(...spot, 0.3) });
+      await breathe();
+    }
     const facing = 0.22;
     const landmarks: BuiltCity['landmarks'] = [];
     const wheels: Mesh[] = [];
-    const spans: { at: Spot; radius: number }[] = [];
-    for (const plan of plans) {
-      const { place, own, isFar, radius, shape: plain } = plan;
-      let { spot } = plan;
-      let size = sizeOn(land) * (isFar ? 1.15 : 1);
+    // Nothing is put under a cable car's rope, but for its stations.
+    const ropes = map.cables.map(land.onBoard);
+    const inTheAir = ropes.flatMap((line) => sitesAlong(line, 0.3));
+    const sites: Site[] = [];
+    // First what has only one place to be: bridges, and stations on their line.
+    const isFixed = ({ shape, place, isFar }: (typeof plans)[number]) => !isFar && (shape.spans || place.id === 'liziba' || place.id === 'cableway');
+    for (const plan of [...plans.filter(isFixed), ...plans.filter((other) => !isFixed(other))]) {
+      const { place, own, isFar, radius, shape, spot } = plan;
+      // An island is its own landmark: the palms on it leave its real shape in view.
+      let size = sizeOn(land) * (!isFar ? 1 : shape.isLow ? 0.7 : 1.15);
       if (!isFar) {
         for (const other of plans) {
           if (other === plan || other.isFar) continue;
@@ -454,86 +674,62 @@ const createEngine = (): CityEngine => {
         }
       }
       size = Math.max(SMALLEST, size);
-      let turn = own?.turn ?? facing + (random() - 0.5) * 0.3;
-      let from = own ? (own.from * Math.PI) / 180 : turn + 0.3;
-      let y: number | undefined;
-      if (isFar) spot = besideBoard(land, spot, radius * size, landmarks.filter(({ mark }) => mark.far).map(({ mark }) => mark));
-      else if (plain?.spans) {
-        const crossing = crossingAt(land, spot);
-        if (crossing.length < 7) {
-          ({ at: spot, turn } = crossing);
-          size = Math.max(0.16, Math.min(1.4, (crossing.length + 0.35) / 5.6));
-          y = land.heightAt(spot[0], spot[1]) - 0.3 * size;
-          from = turn + 0.5;
-          spans.push({ at: spot, radius: crossing.length / 2 + 0.3 });
-        }
-      } else if (place.id === 'liziba') {
-        // The train runs right through it, so it stands the way the line does.
-        const near = nearestOnLine(land, spot);
-        if (near) {
-          turn = -near.angle;
-          from = turn + 0.5;
-          spot = near.at;
-        }
+      const straight = own?.[1] ?? facing + (random() - 0.5) * 0.3;
+      const scale = (radius * size) / shape.half;
+      const crossing = shape.spans && !isFar ? bridgeNear(land, spot, 0.5, 6.9) ?? crossingAt(land, spot) : null;
+      let mark: Mark;
+      if (isFar) {
+        const at = besideBoard(land, spot, boardFor(radius * size), boardsOf(landmarks.map((entry) => entry.mark)));
+        mark = makeMark(place.name, at, radius * size, shape, scale, outsideOf(at), Boolean(place.shared));
+        mark.site = { ...mark.site, at: [0, 0], turn: straight };
+        mark.far = metresBetween([map.lat, map.lng], place.coords as [number, number]);
+        mark.board = boardFor(mark.radius);
+        mark.mesh.position.set(at[0], 0, at[1]);
+        mark.mesh.rotation.y = straight;
+        mark.mesh.scale.setScalar(scale);
+        group.add(mark.mesh);
+        buildIsland({ land, group, islands, region }, mark, place.coords as [number, number], place.name, groundFile(name, place.id));
+      } else if (crossing && crossing.length < 7) {
+        // From bank to bank.
+        const across = Math.max(0.9, Math.min(7.8, crossing.length + 0.35)) / shape.foot.wide;
+        mark = makeMark(place.name, crossing.at, across * shape.half, shape, across, crossing.turn + 0.5, Boolean(place.shared));
+        mark.site.turn = crossing.turn;
+        const level = Math.min(...spotsOn({ ...mark.site }).filter(({ x, z }) => land.isWet(x, z)).map(({ x, z }) => land.waterAt(x, z)), land.waterAt(...crossing.at)) - 0.022 * across - 0.003;
+        mark.footing = { level, ground: level, atWater: true };
+      } else {
+        const only = place.id === 'liziba' ? alongRails(land, spot, 1.7) : place.id === 'cableway' ? atRopeEnds(ropes, spot, scale) : undefined;
+        const placed = settle(land, { ...wishFor(shape, scale, spot, turnsFor(shape, straight, Boolean(own))), stiff: shape.sea ? 0.004 : own ? 0.03 : 0.012, only: only?.length ? only : undefined }, only?.length ? sites : [...sites, ...inTheAir]);
+        const from = own && !only?.length ? (own[2] * Math.PI) / 180 + placed.site.turn - straight : placed.site.turn + (only?.length ? 0.5 : 0.3);
+        mark = makeMark(place.name, placed.site.at, placed.scale * shape.half, shape, placed.scale, from, Boolean(place.shared));
+        Object.assign(mark, { site: placed.site, footing: footingOf(land, placed, shape.sea) });
       }
-      const kit = new Kit();
-      plan.build(kit);
-      const mark = makeMark(place.name, spot, radius * size, kit.build(), from, Boolean(place.shared), false, size);
-      if (isFar) mark.far = metresBetween([map.lat, map.lng], place.coords as [number, number]);
-      stand({ land, group }, mark, y);
-      mark.mesh.rotation.y = turn;
-      if (plain?.wheel) {
-        const turning = new Kit();
-        plain.wheel.build(turning);
-        const wheel = new Mesh<BufferGeometry, Material>(turning.build(), mark.mesh.material);
-        wheel.position.set(...plain.wheel.at);
+      if (!isFar) sites.push(mark.site);
+      if (shape.wheel) {
+        const wheel = new Mesh<BufferGeometry, Material>(shape.wheel.geometry, mark.mesh.material);
+        wheel.position.set(...shape.wheel.at);
         wheel.castShadow = true;
         mark.mesh.add(wheel);
-        mark.height = Math.max(mark.height, (plain.wheel.at[1] + 1.8) * size);
         wheels.push(wheel);
       }
       landmarks.push({ mark, place });
+      await breathe();
     }
-    await breathe();
+    // In the order of the list again: the best known come first.
+    landmarks.sort((a, b) => places.indexOf(a.place) - places.indexOf(b.place));
 
-    /* Roads are painted on the land; where they meet water there is a bridge. */
-    const roads = layRoads(land, (x, z) => spans.some(({ at, radius }) => Math.hypot(at[0] - x, at[1] - z) < radius));
-    const rails = layRails(land);
-    const decks = new Mesh(withoutWindows(roads.bridges), paper);
-    const tracks = new Mesh(withoutWindows(deckShape(land, rails.map(({ way }) => ({ points: way, width: 0.05 })), 0.03)), paper);
-    const cables = map.cables.map((line): Way => {
-      const spots = land.onBoard(line);
-      return spots.map(([x, z], i) => [x, land.heightAt(x, z) + (i && i < spots.length - 1 ? 0.62 : 0.5), z]);
-    });
-    const ropes = new Kit();
-    for (const way of cables) {
-      for (let i = 1; i < way.length; i += 1) ropes.beam(new Vector3(...way[i - 1]), new Vector3(...way[i]), 0.014);
-      for (const [x, y, z] of way) ropes.block(x, y - 0.75, z, 0.09, 0.78, 0.09);
-    }
-    for (const part of [decks, tracks, new Mesh(ropes.build(), paper)]) {
-      part.castShadow = true;
-      part.receiveShadow = true;
-      group.add(part);
-    }
-    await breathe();
-
-    const town = buildTown(land);
+    const town = buildTown(land, pitchedIn(region));
     const houses = new Mesh(town.shape, brick);
     houses.customDepthMaterial = brickShadow;
     houses.castShadow = true;
     houses.receiveShadow = true;
     houses.frustumCulled = false;
+    houses.name = 'town';
     group.add(houses);
     await breathe();
 
-    const spots = treeSpots(land, 900, random);
-    const wood = new InstancedMesh(withoutWindows(new IcosahedronGeometry(1, 1)), leaves, Math.max(1, spots.length));
-    wood.count = spots.length;
-    wood.castShadow = true;
-    wood.frustumCulled = false;
-    group.add(wood);
-    const treeSize = land.metres > 700 ? 0.13 : 0.075;
-    const trees = spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z) + treeSize * 0.8, size: treeSize * (0.8 + random() * 0.7), gone: false }));
+    const treeSize = land.metres > 700 ? 0.11 : 0.072;
+    const spots = treeSpots(land, 1000, random).map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: treeSize * (0.75 + random() * 0.7) }));
+    const { woods, trees } = plant(group, region, spots, random);
 
     const heart = middleOf(landmarks.filter(({ mark }) => !mark.far && !mark.shared).map(({ mark }) => mark.at));
     const away = landmarks.filter(({ mark }) => !mark.far).map(({ mark }) => Math.hypot(mark.at[0] - heart[0], mark.at[1] - heart[1])).sort((a, b) => a - b);
@@ -542,62 +738,183 @@ const createEngine = (): CityEngine => {
     const [limit, limitSouth] = [Math.max(0, land.side - reach * 0.95), Math.max(0, land.side - reach * 1.25)];
     const view: View = { x: Math.max(-limit, Math.min(limit, heart[0])), z: Math.max(-limit, Math.min(limitSouth, heart[1])), reach, turn: facing, tilt: 0.7 };
 
-    const traffic = startTraffic({
-      group,
-      roads: roads.lanes,
-      rails: rails.map(({ way }) => way),
-      boats: layBoats(land),
-      cables,
-      carShape: withoutWindows(boxFrom0()),
-      materials: { cars, trains, boats, plane: paper },
-      seed: hashOf(id),
-      height: Math.max(6.5, ...landmarks.map(({ mark }) => mark.mesh.position.y + mark.height + 1)),
-    });
     const built: BuiltCity = {
-      id, land, group, picture, landmarks, town, trees, wood, view, traffic,
+      id, land, group, picture, landmarks, town, trees, woods, region, country, view, laid, laidFor: '', traffic: null, waterAt: waterNear(land, view),
       reach: Math.hypot(land.side + Math.abs(view.x), land.side + Math.abs(view.z)) * 1.01,
-      extras: new Map(), markOf: new Map(), rough: new Set(), stopsKey: '',
+      extras: new Map(), islands, markOf: new Map(), rough: new Set(), stopsKey: '',
       risen: calm.matches ? 1 : 0,
       motion: wheels.length ? (seconds) => wheels.forEach((wheel) => { wheel.rotation.z = seconds * 0.16; }) : null,
     };
+    await breathe();
+    layCity(built);
     scene.add(group);
     return built;
   };
 
+  /** Where along the railways near a spot a station can stand, and which way the line runs there. */
+  const alongRails = (land: Land, [x, z]: Spot, most: number) => {
+    const spots: { at: Spot; turn: number }[] = [];
+    for (const line of land.map.rails) {
+      const corners = land.onBoard(line);
+      for (let i = 1; i < corners.length; i += 1) {
+        const [[ax, az], [bx, bz]] = [corners[i - 1], corners[i]];
+        const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.08));
+        for (let step = 0; step < steps; step += 1) {
+          const at: Spot = [ax + ((bx - ax) * step) / steps, az + ((bz - az) * step) / steps];
+          if (Math.hypot(at[0] - x, at[1] - z) < most) spots.push({ at, turn: -Math.atan2(bz - az, bx - ax) });
+        }
+      }
+    }
+    return spots;
+  };
+  /** Where the cable car's hall leaves its rope, seen from its own middle. */
+  const ROPE_OUT = [1.75, 1.7] as const;
+  /** The ends of the ropes near a spot, with the hall turned the way the cabins go. */
+  const atRopeEnds = (ropes: Spot[][], [x, z]: Spot, scale: number) =>
+    ropes.flatMap((line) => [line, [...line].reverse()]).filter(([end]) => Math.hypot(end[0] - x, end[1] - z) < 2.5).flatMap(([end, next]) => {
+      const angle = Math.atan2(next[1] - end[1], next[0] - end[0]);
+      return Array.from({ length: 9 }, (_, i) => {
+        const back = (i * 0.16 - 0.3) * scale;
+        return { at: [end[0] - Math.cos(angle) * back, end[1] - Math.sin(angle) * back] as Spot, turn: -angle };
+      });
+    });
+
+  /** A rope from station to station: straight between its towers, and clear of all that is under it. */
+  const layRope = (built: BuiltCity, line: Spot[]): { way: Way; halls: P3[]; towers: P3[] } => {
+    const { land } = built;
+    const hall = built.landmarks.find(({ place, mark }) => place.id === 'cableway' && !mark.far)?.mark;
+    const halls: P3[] = [];
+    const ends = [line[0], line[line.length - 1]].map((end): P3 => {
+      if (hall && Math.hypot(hall.site.at[0] - end[0], hall.site.at[1] - end[1]) < 2.6 * hall.size) {
+        const [cos, sin] = [Math.cos(hall.site.turn), Math.sin(hall.site.turn)];
+        return [hall.site.at[0] + cos * ROPE_OUT[0] * hall.size, hall.mesh.position.y + ROPE_OUT[1] * hall.size, hall.site.at[1] - sin * ROPE_OUT[0] * hall.size];
+      }
+      const spot: P3 = [end[0], land.surfaceAt(...end) + 0.62, end[1]];
+      halls.push(spot);
+      return spot;
+    });
+    const spots: P3[] = [];
+    line.slice(1).forEach(([bx, bz], i) => {
+      const [ax, az] = line[i];
+      const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.12));
+      for (let step = 0; step < steps; step += 1) {
+        const [x, z] = [ax + ((bx - ax) * step) / steps, az + ((bz - az) * step) / steps];
+        spots.push([x, land.surfaceAt(x, z) + 0.52, z]);
+      }
+    });
+    const nearEnd = ([x, , z]: P3) => ends.some((end) => Math.hypot(end[0] - x, end[2] - z) < 0.3);
+    const path = [ends[0], ...spots.filter((spot) => !nearEnd(spot)), ends[1]];
+    const along = path.map(() => 0);
+    for (let i = 1; i < path.length; i += 1) along[i] = along[i - 1] + Math.hypot(path[i][0] - path[i - 1][0], path[i][2] - path[i - 1][2]);
+    // Pulled tight over the tops: towers stand only where it would touch.
+    const tight: number[] = [];
+    path.forEach(([, y], i) => {
+      while (tight.length > 1) {
+        const [a, b] = [tight[tight.length - 2], tight[tight.length - 1]];
+        if ((path[b][1] - path[a][1]) * (along[i] - along[a]) >= (y - path[a][1]) * (along[b] - along[a])) break;
+        tight.pop();
+      }
+      tight.push(i);
+    });
+    const way: Way = [];
+    tight.slice(1).forEach((to, i) => {
+      const from = tight[i];
+      for (let at = from; at < to; at += 1) {
+        const t = (along[at] - along[from]) / (along[to] - along[from] || 1);
+        // It hangs a little between two towers, but never lower than it may.
+        const sag = Math.sin(t * Math.PI) * Math.min(0.1, (along[to] - along[from]) * 0.012);
+        const y = path[from][1] + (path[to][1] - path[from][1]) * t;
+        way.push([path[at][0], at === from ? y : Math.max(Math.min(y, path[at][1]), y - sag), path[at][2]]);
+      }
+    });
+    way.push(ends[1]);
+    // One tower for each hump.
+    const towers = tight.slice(1, -1).map((i) => path[i]).filter((spot, i, all) => !i || Math.hypot(spot[0] - all[i - 1][0], spot[2] - all[i - 1][2]) > 0.9);
+    return { way, halls, towers };
+  };
+
+  /** Levels the land under everything that stands on it, and lays the roads, banks, railways and ropes over the land as it is then. */
+  const layCity = (built: BuiltCity) => {
+    const { land, laid, town, group } = built;
+    const here = [...built.landmarks.map(({ mark }) => mark), ...built.extras.values()].filter(({ far, instead }) => !far && !instead);
+    const laidFor = JSON.stringify(here.map(({ site, footing, isIdea }) => [site, footing, isIdea]));
+    if (laidFor === built.laidFor) return;
+    built.laidFor = laidFor;
+    land.level(here.filter(({ shape }) => !shape?.spans).map(padOf));
+    for (const mark of here) {
+      stand(land, group, mark);
+      if (mark.ring) ringRound(built, mark);
+    }
+    const relay = (mesh: Mesh<BufferGeometry, Material>, shape: BufferGeometry) => {
+      mesh.geometry.dispose();
+      mesh.geometry = shape;
+    };
+    relay(laid.ground, landShape(land));
+    relay(laid.banks, edgeShape(land));
+    const inTheWay = isNear(here, 0.02);
+    const roads = layRoads(land, inTheWay);
+    relay(laid.decks, roads.bridges);
+    // The monorail climbs to its station in the block of flats, and goes right through.
+    const liziba = built.landmarks.find(({ place, mark }) => place.id === 'liziba' && !mark.far)?.mark;
+    const platform = liziba && { height: liziba.mesh.position.y + 1.56 * liziba.size, from: 2.3 * liziba.size };
+    const rails = layRails(land, isNear(here.filter((mark) => mark !== liziba), 0.02), liziba && platform && ((x, z, y) => {
+      const t = Math.max(0, 1 - Math.max(0, Math.hypot(x - liziba.site.at[0], z - liziba.site.at[1]) - platform.from) / 2.6);
+      return Math.max(y, y + (platform.height - y) * t * t * (3 - 2 * t));
+    }));
+    relay(laid.tracks, deckShape(land, rails.map((way) => ({ points: way, width: 0.07 })), 0.03));
+    const ropes = land.map.cables.map((line) => layRope(built, land.onBoard(line)));
+    const kit = new Kit().use('metal', '#6a7076');
+    for (const { way, halls, towers } of ropes) {
+      kit.use('metal', '#6a7076');
+      for (let i = 1; i < way.length; i += 1) kit.beam(new Vector3(...way[i - 1]), new Vector3(...way[i]), 0.014);
+      for (const [x, y, z] of towers) {
+        const foot = land.surfaceAt(x, z) - 0.08;
+        kit.block(x, foot, z, 0.06, y - foot, 0.06).block(x, y - 0.02, z, 0.05, 0.03, 0.22);
+      }
+      for (const [x, y, z] of halls) {
+        const foot = land.surfaceAt(x, z) - 0.12;
+        kit.use('plain', '#e9e3d8').block(x, foot, z, 0.34, y - foot - 0.36, 0.34).use('glass', '#86a8b8').block(x, y - 0.36, z, 0.3, 0.42, 0.3).use('plain', '#c8433b').block(x, y + 0.06, z, 0.42, 0.045, 0.42);
+      }
+    }
+    relay(laid.ropes, kit.build());
+    town.settle();
+    for (const tree of built.trees) tree.y = land.heightAt(tree.x, tree.z);
+    built.traffic?.stop();
+    built.traffic = startTraffic({
+      group,
+      roads: roads.lanes,
+      rails,
+      boats: layBoats(land, isNear(here, 0.14)),
+      cables: ropes.map(({ way }) => way),
+      material: scenery,
+      seed: hashOf(built.id),
+      height: Math.max(6.5, ...here.map(({ mesh, height }) => mesh.position.y + height + 1)),
+    });
+    // Nothing else stands on their spots, nor in a cabin's way.
+    const isTaken = isInTheWayOf(here);
+    const under = ropes.map(({ way }) => sitesAlong(way.filter((_, i) => i % 3 === 0 || i === way.length - 1).map(([x, , z]) => [x, z]), 0.3).map((site, i) => ({ site, y: way[Math.min(way.length - 1, i * 3)][1] })));
+    town.clear((house) => isTaken(house) || under.some((pieces) => pieces.some(({ site, y }) => house.top > y - 0.4 && Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0))));
+    const isCovered = isNear(here, 0.05);
+    for (const tree of built.trees) tree.gone = isCovered(tree.x, tree.z);
+  };
+
+  /** The usual height of the water in view, for what it reflects. */
+  const waterNear = (land: Land, { x, z, reach }: View): number | null => {
+    const heights: number[] = [];
+    for (let i = 0; i < 900; i += 1) {
+      const [px, pz] = [x + (((i % 30) + 0.5) / 15 - 1) * reach * 1.3, z + ((Math.floor(i / 30) + 0.5) / 15 - 1) * reach * 1.3];
+      if (land.isOn(px, pz) && land.isWet(px, pz)) heights.push(land.heightAt(px, pz));
+    }
+    return heights.length < 9 ? null : heights.sort((a, b) => a - b)[Math.floor(heights.length / 2)] - BANK;
+  };
   const middleOf = (spots: Spot[]): Spot => {
     const middle = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)] ?? 0;
     return [middle(spots.map(([x]) => x)), middle(spots.map(([, z]) => z))];
   };
-  /** The railway nearest to a spot: where, and which way it runs. */
-  const nearestOnLine = (land: Land, [x, z]: Spot): { at: Spot; angle: number } | null => {
-    let best: { at: Spot; angle: number } | null = null;
-    let nearest = 1.2;
-    for (const line of land.map.rails) {
-      const spots = land.onBoard(line);
-      for (let i = 1; i < spots.length; i += 1) {
-        const [[ax, az], [bx, bz]] = [spots[i - 1], spots[i]];
-        const [dx, dz] = [bx - ax, bz - az];
-        const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
-        const distance = Math.hypot(ax + dx * t - x, az + dz * t - z);
-        if (distance >= nearest) continue;
-        nearest = distance;
-        best = { at: [ax + dx * t, az + dz * t], angle: Math.atan2(dz, dx) };
-      }
-    }
-    return best;
-  };
-
   /** Stands the town up as far as it has come: from the middle outwards. */
   const raiseTown = (built: BuiltCity) => {
-    built.trees.forEach((tree, i) => {
-      const size = tree.gone ? 0 : tree.size * Math.max(0, shareAt(built, tree.x, tree.z));
-      placer.position.set(tree.x, tree.y, tree.z);
-      placer.rotation.set(0, i, 0);
-      placer.scale.set(size, size * 1.35, size);
-      placer.updateMatrix();
-      built.wood.setMatrixAt(i, placer.matrix);
-    });
-    built.wood.instanceMatrix.needsUpdate = true;
+    for (const tree of built.trees) setTree(tree, tree.gone ? 0 : tree.size * Math.max(0, shareAt(built, tree.x, tree.z)));
+    for (const wood of built.woods) wood.instanceMatrix.needsUpdate = true;
     for (const mark of [...built.landmarks.map((entry) => entry.mark), ...built.extras.values()]) {
       mark.mesh.scale.y = Math.max(0.001, shareAt(built, ...mark.at)) * mark.size;
     }
@@ -630,73 +947,76 @@ const createEngine = (): CityEngine => {
     }
 
     const lit = new Map([...built.extras].map(([id, mark]) => [id, mark.on]));
-    for (const mark of built.extras.values()) {
-      built.group.remove(mark.mesh);
-      mark.mesh.traverse((part) => { if (part instanceof Mesh) (part.geometry as BufferGeometry).dispose(); });
-      mark.colour?.dispose();
-    }
+    for (const mark of built.extras.values()) dropMark(built, mark);
     built.extras.clear();
-    const taken: { at: Spot; radius: number; far?: number }[] = built.landmarks.map(({ mark }) => mark);
+    const taken = built.landmarks.map(({ mark }) => mark);
+    const fresh: Mark[] = [];
     for (const [id, { stop, keys }] of wanted) {
       const name = stop.name.trim();
-      const named = shapeNamed(name, stop.type);
-      const { build, radius: full } = stop.isIdea
-        ? { build: (kit: Kit) => kit.block(0, 0, 0, 1.25, 2.3 + (hashOf(name) % 4) * 0.35, 1.25), radius: 22 }
-        : named ? SHAPES[named] : buildingFor(name, stop.type);
+      // An idea for a place that stands here already takes its spot.
+      const real = stop.isIdea ? built.landmarks.find(({ place }) => !place.shared && place.matches(name))?.mark : undefined;
+      const shape = takeShape(modelForStop(name, stop.type), built.region, built.country);
+      const full = reachOf(shape);
+      if (real?.shape) {
+        leaveShape(shape);
+        real.shape.used += 1;
+        const mark = makeMark(name, real.at, real.radius, real.shape, real.size, real.from, true, true);
+        const isNew = !isFirst && !lit.has(id);
+        Object.assign(mark, { far: real.far, instead: real, site: real.site, footing: real.footing, on: isNew ? 1 : lit.get(id) ?? 0, grown: isNew && !calm.matches ? 0 : 1 });
+        mark.mesh.position.copy(real.mesh.position);
+        mark.mesh.rotation.copy(real.mesh.rotation);
+        mark.mesh.scale.setScalar(mark.size);
+        mark.mesh.visible = false;
+        built.group.add(mark.mesh);
+        built.extras.set(id, mark);
+        for (const key of keys) built.markOf.set(key, mark);
+        if (isNew) fresh.push(mark);
+        continue;
+      }
       const exact: Spot = stop.coords ? land.spotOf(stop.coords) : [built.view.x, built.view.z];
       const isFar = !land.isOn(...exact, 0.3);
-      let size = sizeOn(land) * (isFar ? 1.05 : 0.82);
-      const near = taken.filter((other) => !other.far === !isFar);
-      let at = exact;
-      if (isFar) at = besideBoard(land, exact, (full / 18) * size, near);
-      else {
-        // At its own spot, smaller when something stands close by; only moved aside when that is not enough.
-        const gapAt = ([x, z]: Spot) => Math.min(Infinity, ...near.map((other) => Math.hypot(other.at[0] - x, other.at[1] - z) - other.radius * 0.85));
-        const fits = (spot: Spot) => gapAt(spot) >= (full / 18) * SMALLEST;
-        const isWet = land.isWet(...exact);
-        const start = hashOf(name) % 12;
-        search: for (let ring = 0; ring < 14; ring += 1) {
-          for (let i = 0; i < (ring ? 12 : 1); i += 1) {
-            const angle = ((start + i) / 12) * Math.PI * 2;
-            const spot: Spot = [exact[0] + Math.cos(angle) * ring * 0.2, exact[1] + Math.sin(angle) * ring * 0.2];
-            if (!fits(spot) || !land.isOn(...spot, 0.4) || (!isWet && land.isWet(...spot))) continue;
-            at = spot;
-            break search;
-          }
+      const straight = 0.22 + ((hashOf(name) % 7) - 3) * 0.12;
+      const scale = (full * sizeOn(land) * (isFar ? 1.05 : 0.82)) / shape.half;
+      let mark: Mark;
+      if (isFar) {
+        const at = besideBoard(land, exact, boardFor(scale * shape.half), boardsOf(taken));
+        mark = makeMark(name, at, scale * shape.half, shape, scale, outsideOf(at), true, stop.isIdea);
+        mark.site = { ...mark.site, at: [0, 0], turn: straight };
+        mark.mesh.position.set(at[0], 0, at[1]);
+        mark.mesh.rotation.y = straight;
+        mark.mesh.scale.setScalar(scale);
+        built.group.add(mark.mesh);
+        if (stop.coords) {
+          mark.far = metresBetween([land.map.lat, land.map.lng], stop.coords);
+          mark.board = boardFor(mark.radius);
+          buildIsland(built, mark, stop.coords, name);
         }
-        size = Math.max(SMALLEST, Math.min(size, gapAt(at) / (full / 18)));
+      } else {
+        // At its own spot, smaller when something stands close by; only moved aside when that is not enough.
+        const placed = settle(land, { ...wishFor(shape, scale, exact, turnsFor(shape, straight, false)), stiff: shape.sea ? 0.004 : 0.012 }, [...taken.filter((other) => !other.far && !other.instead).map(({ site }) => site), ...land.map.cables.flatMap((line) => sitesAlong(land.onBoard(line), 0.3))]);
+        mark = makeMark(name, placed.site.at, placed.scale * shape.half, shape, placed.scale, null, true, stop.isIdea);
+        Object.assign(mark, { site: placed.site, footing: footingOf(land, placed, shape.sea) });
       }
-      const kit = new Kit();
-      build(kit);
-      const mark = makeMark(name, at, (full / 18) * size, kit.build(), null, true, stop.isIdea, size);
-      if (isFar && stop.coords) mark.far = metresBetween([land.map.lat, land.map.lng], stop.coords);
       const isNew = !isFirst && !lit.has(id);
       mark.on = isNew ? 1 : lit.get(id) ?? 0;
       if (isNew && !calm.matches) mark.grown = 0;
-      if (stop.isIdea) {
-        const lines = new LineSegments(outline.clone(), edges);
-        lines.scale.set(1.25, mark.height / size, 1.25);
-        mark.mesh.add(lines);
-        mark.mesh.visible = false;
-      }
-      stand(built, mark);
+      if (stop.isIdea) mark.mesh.visible = false;
       taken.push(mark);
       built.extras.set(id, mark);
       for (const key of keys) built.markOf.set(key, mark);
-      if (isNew) ripple(mark);
+      if (isNew) fresh.push(mark);
     }
     if (!isFirst) {
       for (const mark of new Set(built.markOf.values())) {
         if (before.has(mark) || !built.landmarks.some((entry) => entry.mark === mark)) continue;
         if (!calm.matches) mark.hop = 1;
-        ripple(mark);
+        fresh.push(mark);
       }
     }
 
-    // Nothing else stands on their spots.
-    const rooms = taken.filter((other) => !other.far).map(({ at: [x, z], radius }) => ({ x, z, radius: radius * 0.72 }));
-    built.town.clear(rooms);
-    for (const tree of built.trees) tree.gone = rooms.some(({ x, z, radius }) => Math.hypot(x - tree.x, z - tree.z) < radius + 0.05);
+    layCity(built);
+    fresh.forEach(ripple);
+    for (const mark of new Set(built.markOf.values())) if (!mark.ring && !mark.isIdea && !mark.shape?.spans) ringRound(built, mark);
     raiseTown(built);
   };
 
@@ -730,11 +1050,16 @@ const createEngine = (): CityEngine => {
   };
   /** Hands the shaders the city that is on show. */
   const wearCity = (built: BuiltCity) => {
-    cityNow.picture.value = built.picture;
-    cityNow.side.value = built.land.side;
+    cityNow.ground.picture.value = built.picture;
+    cityNow.ground.side.value = built.land.side;
+    closeUp.of = null;
+    cityNow.ground.patch.value.w = 0;
     cityNow.heart.value.set(built.view.x, built.view.z);
     cityNow.reach.value = built.reach;
     cityNow.rise.value = built.risen;
+    homeRegion = built.region;
+    wearRegion(built.region);
+    drift.uniforms.uTone.value.set(built.region === 'japan' || built.region === 'korea' ? '#f59fba' : built.region === 'snow' ? '#ffffff' : built.region === 'desert' ? '#f3d9a8' : '#f4b3c2');
   };
   /** The city's model, or null while its map is on the way. */
   const cityFor = (city: ModelCity): BuiltCity | null => {
@@ -756,7 +1081,10 @@ const createEngine = (): CityEngine => {
         if (cities.size >= CITIES_KEPT) {
           const [oldest, stale] = [...cities][0];
           scene.remove(stale.group);
-          stale.group.traverse((part) => { if (part instanceof Mesh) (part.geometry as BufferGeometry).dispose(); });
+          for (const mark of [...stale.landmarks.map((entry) => entry.mark), ...stale.extras.values()]) dropMark(stale, mark);
+          // What is left is the city's own, but for what drives there and grows there.
+          stale.group.traverse((part) => { if (part instanceof InstancedMesh) part.dispose(); else if (part instanceof Mesh && part.material !== scenery) (part.geometry as BufferGeometry).dispose(); });
+          stale.laid.ropes.geometry.dispose();
           stale.picture.dispose();
           cities.delete(oldest);
         }
@@ -778,31 +1106,66 @@ const createEngine = (): CityEngine => {
 
   const budget = new Group();
   budget.visible = false;
-  const budgetBoard = new Mesh(withoutWindows(new BoxGeometry(18.4, 1.4, 12.6)), side);
-  budgetBoard.position.y = -0.3;
-  budgetBoard.castShadow = true;
-  budgetBoard.receiveShadow = true;
-  budget.add(budgetBoard);
+  /** The earth under a board of this size, its top at .4. */
+  const boardUnder = (w: number, d: number) => {
+    const rim = soft(w, d, 0.5, 5);
+    const board = new Mesh(shapeOf((k) => k.use('ground', '#9a7c6b').stack([[rim, -1], [rim, 0.4]])), earth);
+    board.castShadow = true;
+    board.receiveShadow = true;
+    return board;
+  };
+  /** Shapes for the two lists, made when they are first shown. */
+  const listShapes = new Map<string, ModelShape>();
+  const listShape = (key: string, build: () => Parameters<typeof shapeOf>[0]): ModelShape => {
+    let shape = listShapes.get(key);
+    if (!shape) {
+      const geometry = shapeOf(build());
+      shape = { geometry, half: 1, foot: { wide: 1, deep: 1, mid: [0, 0] }, sea: 0, height: geometry.boundingBox?.max.y ?? 1, size: 1, spans: false, isLow: false, used: 1 };
+      listShapes.set(key, shape);
+    }
+    return shape;
+  };
   scene.add(budget);
   let towers: Tower[] = [];
   const syncBudget = (parts: Extract<ModelScene, { kind: 'budget' }>['towers']) => {
     const highest = Math.max(1, ...parts.map((part) => part.max));
     const scale = 9.3 / highest;
     if (towers.map((tower) => tower.key).join() !== parts.map((part) => part.key).join()) {
+      if (!budget.children.length) {
+        const ground = new Mesh(shapeOf(budgetGround(18.4, 12.6)), scenery);
+        ground.position.y = 0.4;
+        ground.castShadow = true;
+        ground.receiveShadow = true;
+        budget.add(boardUnder(18.4, 12.6), ground);
+      }
       towers.forEach((tower) => budget.remove(tower.holder));
       towers = parts.map(({ key, label }, i) => {
         const holder = new Group();
         holder.position.set((i % 3 - 1) * 5.6, 0.5, (i < 3 ? -1 : 1) * 2.9);
-        const mark = makeMark(label, [0, 0], 0, withoutWindows(boxFrom0(), 1), 0.5, false);
+        const shape = listShape(`tower ${i % 6}`, () => budgetTower(i));
+        const mark = makeMark(label, [0, 0], 0, shape, 1, 0.5, false);
         mark.on = 1;
-        const clear = new Mesh(boxFrom0(), clearPink);
-        clear.add(new LineSegments(outline, edges));
-        const plot = new Mesh(withoutWindows(new BoxGeometry(4.4, 0.12, 4.6)), top);
-        plot.position.y = -0.04;
-        plot.receiveShadow = true;
-        holder.add(mark.mesh, clear, plot);
+        const slice: Slice = { low: { value: 0 }, high: { value: 0 } };
+        mark.mesh.material.dispose();
+        mark.mesh.material = paintedMaterial(mark.glow, slice.low);
+        const shadow = new MeshDepthMaterial({ depthPacking: RGBADepthPacking });
+        shadow.onBeforeCompile = (shader) => {
+          shader.uniforms.uTop = slice.low;
+          shader.vertexShader = `uniform float uTop;\n${shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n transformed.y = min(transformed.y, uTop);')}`;
+        };
+        mark.mesh.customDepthMaterial = shadow;
+        const { front, depth } = ghostMaterials(slice);
+        const clear = new Mesh(shape.geometry, front);
+        const behind = new Mesh(shape.geometry, depth);
+        [behind.renderOrder, clear.renderOrder] = [1, 2];
+        clear.add(behind);
+        const roof = new Mesh(listShape(`roof ${i % 6}`, () => towerRoof(i)).geometry, mark.mesh.material);
+        roof.material = paintedMaterial(mark.glow);
+        roof.castShadow = true;
+        roof.receiveShadow = true;
+        holder.add(mark.mesh, clear, roof);
         budget.add(holder);
-        return { key, label, holder, solid: mark.mesh, clear, mark, low: 0, high: 0, toLow: 0, toHigh: 0 };
+        return { key, label, holder, roof, clear, slice, mark, low: 0, high: 0, toLow: 0, toHigh: 0 };
       });
     }
     parts.forEach((part, i) => {
@@ -817,11 +1180,10 @@ const createEngine = (): CityEngine => {
       tower.low += (tower.toLow - tower.low) * share;
       tower.high += (tower.toHigh - tower.high) * share;
       if (Math.abs(tower.toLow - tower.low) + Math.abs(tower.toHigh - tower.high) > 0.004) moving = true;
-      const rest = Math.max(0.001, tower.high - tower.low);
-      tower.solid.scale.set(2.3, Math.max(0.001, tower.low), 2.3);
-      tower.clear.scale.set(2.3, rest, 2.3);
-      tower.clear.position.y = tower.low;
-      tower.clear.visible = rest > 0.02;
+      tower.slice.low.value = Math.max(0.02, tower.low);
+      tower.slice.high.value = tower.high;
+      tower.roof.position.y = tower.slice.low.value;
+      tower.clear.visible = tower.high - tower.low > 0.05;
       tower.mark.height = Math.max(tower.high, tower.low);
     }
     return moving;
@@ -838,23 +1200,27 @@ const createEngine = (): CityEngine => {
     const before = new Map(plots.map((plot) => [plot.key, plot.grown]));
     if (plots.map((plot) => plot.key).join() !== items.map((item) => item.key).join()) {
       const isFirst = plots.length === 0;
-      plots.forEach(({ mark }) => mark.colour?.dispose());
       [...checklist.children].forEach((child) => {
         checklist.remove(child);
-        if (child instanceof Mesh) (child.geometry as BufferGeometry).dispose();
+        if (child instanceof InstancedMesh) child.dispose();
+        else if (child instanceof Mesh && !child.userData.isShared) (child.geometry as BufferGeometry).dispose();
       });
       const across = Math.max(4, Math.ceil(Math.sqrt(items.length * 1.35)));
       const rows = Math.max(1, Math.ceil(items.length / across));
-      const [w, d] = [across * 2.15 + 1.7, rows * 2.15 + 1.7];
-      const board = new Mesh(withoutWindows(new BoxGeometry(w, 1.4, d)), side);
-      board.position.y = -0.3;
-      board.castShadow = true;
-      const lawn = new Mesh(withoutWindows(new BoxGeometry(w, 0.1, d)), top);
-      lawn.position.y = 0.42;
+      const [w, d] = [across * 2.15 + 1.5, rows * 2.15 + 1.5];
+      const lawn = new Mesh(shapeOf(townGround(across, rows, 2.15, homeRegion)), scenery);
+      lawn.position.y = 0.4;
+      lawn.castShadow = true;
       lawn.receiveShadow = true;
-      checklist.add(board, lawn);
+      checklist.add(boardUnder(w, d), lawn);
       checklistReach = Math.max(8, Math.hypot(w, d) * 0.52);
-      const squares = new InstancedMesh(withoutWindows(new BoxGeometry(1.6, 0.1, 1.6)), road, Math.max(1, items.length));
+      // A plot staked out, with bare earth, until there is something on it.
+      const squares = new InstancedMesh(listShape('plot', () => (k) => {
+        k.use('ground', '#b79a80').stack([[soft(1.62, 1.62, 0.1, 2), 0], [soft(1.62, 1.62, 0.1, 2), 0.035]]).use('wood', '#e9dcc6');
+        for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) k.block(x * 0.74, 0, z * 0.74, 0.045, 0.2, 0.045);
+        k.use('plain', '#dc4a7c');
+        for (const at of [-0.74, 0.74]) k.block(0, 0.15, at, 1.48, 0.014, 0.014).block(at, 0.15, 0, 0.014, 0.014, 1.48);
+      }).geometry, scenery, Math.max(1, items.length));
       squares.count = items.length;
       squares.receiveShadow = true;
       squares.frustumCulled = false;
@@ -862,19 +1228,18 @@ const createEngine = (): CityEngine => {
       plots = items.map((item, i) => {
         const x = ((i % across) - (across - 1) / 2) * 2.15;
         const z = (Math.floor(i / across) - (rows - 1) / 2) * 2.15;
-        placer.position.set(x, 0.5, z);
+        placer.position.set(x, 0.45, z);
         placer.rotation.set(0, 0, 0);
         placer.scale.set(1, 1, 1);
         placer.updateMatrix();
         squares.setMatrixAt(i, placer.matrix);
         const roll = hashOf(item.key);
-        const h = 1.1 + (roll % 11) * 0.24;
-        const kit = new Kit().block(0, 0, 0, 1.25, h, 1.25, true);
-        if (roll % 3 === 0) kit.block(0, h, 0, 0.7, 0.35, 0.7);
-        if (roll % 5 === 1) kit.hip(0, h, 0, 1.35, 0.5, 1.35);
-        const mark = makeMark('', [0, 0], 0, kit.build(), null, false);
+        const kind = roll % HOUSE_KINDS;
+        const shape = listShape(`house ${homeRegion} ${kind}`, () => plotHouse(homeRegion, kind));
+        const mark = makeMark('', [0, 0], 0, shape, 1, null, false);
         mark.on = 1;
-        mark.mesh.position.set(x, 0.52, z);
+        mark.mesh.userData.isShared = true;
+        mark.mesh.position.set(x, 0.485, z);
         checklist.add(mark.mesh);
         // Already ticked things are standing when the page opens.
         const grown = before.get(item.key) ?? (isFirst && item.done ? 1 : 0);
@@ -891,7 +1256,7 @@ const createEngine = (): CityEngine => {
         moving = true;
       } else plot.grown = plot.to;
       plot.mark.mesh.visible = plot.grown > 0.01;
-      plot.mark.mesh.scale.y = Math.max(0.001, plot.grown);
+      plot.mark.mesh.scale.set(0.6 + plot.grown * 0.4, Math.max(0.001, plot.grown), 0.6 + plot.grown * 0.4);
     }
     return moving;
   };
@@ -911,8 +1276,22 @@ const createEngine = (): CityEngine => {
   /** The top of a building: where it is now, or `full` for where it will be once it stands. */
   const tipOf = (mark: Mark, into = new Vector3(), full = false) => {
     mark.mesh.getWorldPosition(into);
-    into.y += mark.height * (full || mark.mesh.parent?.parent === budget ? 1 : mark.mesh.scale.y / mark.size);
+    into.y += mark.height * (full || current?.kind === 'budget' ? 1 : mark.mesh.scale.y / mark.size);
     return into;
+  };
+  /** Dots stay small up close: about the same size on the screen from any distance. */
+  const dotSize = (away: number) => Math.max(0.3, Math.min(1.5, away / 52));
+  let dotsFor = 0;
+  const layDots = () => {
+    dotsFor = goal.away;
+    placer.rotation.set(0, 0, 0);
+    placer.scale.setScalar(dotSize(goal.away));
+    path.forEach((point, i) => {
+      placer.position.copy(point);
+      placer.updateMatrix();
+      dots.setMatrixAt(i, placer.matrix);
+    });
+    dots.instanceMatrix.needsUpdate = true;
   };
   const drawRoute = (stops: Mark[]) => {
     const nextKey = stops.map(({ at }) => at.join()).join(' ');
@@ -932,15 +1311,21 @@ const createEngine = (): CityEngine => {
     }
     path = path.slice(0, 420);
     dots.count = Math.floor(path.length * drawn);
-    placer.rotation.set(0, 0, 0);
-    placer.scale.set(1, 1, 1);
-    path.forEach((point, i) => {
-      placer.position.copy(point);
-      placer.updateMatrix();
-      dots.setMatrixAt(i, placer.matrix);
-    });
-    dots.instanceMatrix.needsUpdate = true;
+    layDots();
     walker.visible = false;
+  };
+
+  let host: HTMLElement | null = null;
+  /** The room the stage's own controls take along its top, left and right. */
+  const controls = { left: 0, right: 0, zoomWidth: 0, zoomTop: Infinity };
+  const measureControls = () => {
+    const wide = (name: string) => host?.parentElement?.querySelector<HTMLElement>(name)?.offsetWidth ?? 0;
+    const [left, right] = [wide('.city-switch'), wide('.city-controls .city-button')];
+    controls.left = left ? left + 22 : 0;
+    controls.right = right ? right + 22 : 0;
+    const zoomButtons = host?.parentElement?.querySelector<HTMLElement>('.city-zoom');
+    controls.zoomWidth = zoomButtons?.offsetWidth ? zoomButtons.offsetWidth + 18 : 0;
+    controls.zoomTop = controls.zoomWidth && zoomButtons ? zoomButtons.offsetTop - 34 : Infinity;
   };
 
   /* ---------- Camera ---------- */
@@ -948,6 +1333,8 @@ const createEngine = (): CityEngine => {
   const now = { x: 0, y: 1, z: 0, away: 120, turn: 1.9, tilt: 0.62 };
   const goal = { ...now };
   let isFirstView = true;
+  /** What the camera was last pointed at: a city, or the kind of model. */
+  let framed: BuiltCity | string | null = null;
   /** How much of the stage's lower edge is covered, in pixels. */
   let covered = 0;
   let coveredNow = 0;
@@ -955,7 +1342,9 @@ const createEngine = (): CityEngine => {
   /** Shadows are only worked out for what is looked at, so they stay sharp up close. */
   const lit = { x: 0, z: 0, size: 0 };
   const aimSun = () => {
-    const size = Math.max(7, Math.min(42, goal.away * 0.36));
+    sharpen();
+    if (path.length && Math.abs(goal.away / (dotsFor || 1) - 1) > 0.15) layDots();
+    const size = Math.max(7, Math.min(42, goal.away * Math.max(0.36, HALF_VIEW * (camera.aspect || 1) * 1.05)));
     if (Math.abs(size / (lit.size || 1) - 1) < 0.2 && Math.hypot(goal.x - lit.x, goal.z - lit.z) < size * 0.2) return;
     Object.assign(lit, { x: goal.x, z: goal.z, size });
     sun.target.position.set(goal.x, 0, goal.z);
@@ -966,22 +1355,109 @@ const createEngine = (): CityEngine => {
     sun.shadow.normalBias = size * 0.0012;
     refreshShadows();
   };
-  const lookAt = (x: number, y: number, z: number, reach: number, turn: number, tilt: number) => {
+
+  /** The ground that is looked at, painted again in full detail. */
+  const closeUp = { canvas: null as HTMLCanvasElement | null, picture: null as CanvasTexture | null, of: null as BuiltCity | null, x: 0, z: 0, half: 0 };
+  const sharpen = () => {
+    const { patch, close } = cityNow.ground;
+    const { side } = onShow?.land ?? { side: 0 };
+    const half = Math.max(5, goal.away * HALF_VIEW * Math.max(1.1, camera.aspect || 1) * 1.25);
+    if (!onShow || half > side * 0.72) {
+      patch.value.w = 0;
+      closeUp.of = null;
+      return;
+    }
+    if (closeUp.of === onShow && Math.hypot(goal.x - closeUp.x, goal.z - closeUp.z) < half * 0.2 && Math.abs(half / closeUp.half - 1) < 0.25) return;
+    if (!closeUp.canvas || !closeUp.picture) {
+      closeUp.canvas = squareCanvas(Math.min(2048, renderer.capabilities.maxTextureSize));
+      closeUp.picture = pictureOf(closeUp.canvas);
+      close.value = closeUp.picture;
+    }
+    Object.assign(closeUp, { of: onShow, x: goal.x, z: goal.z, half });
+    paintGround(onShow.land, closeUp.canvas, { x: goal.x, z: goal.z, half });
+    closeUp.picture.needsUpdate = true;
+    patch.value.set((goal.x / side) * 0.5 + 0.5, (goal.z / side) * 0.5 + 0.5, half / side, 1);
+  };
+  const aimAt = (view: { x: number; y: number; z: number; away: number; turn: number; tilt: number }) => {
     // The short way round.
-    let angle = turn;
+    let angle = view.turn;
     while (angle - now.turn > Math.PI) angle -= Math.PI * 2;
     while (angle - now.turn < -Math.PI) angle += Math.PI * 2;
-    Object.assign(goal, { x, y, z, turn: angle, tilt, away: reach / (HALF_VIEW * Math.min(clearShare(), camera.aspect || 1)) });
-    if (isFirstView || calm.matches) {
+    Object.assign(goal, view, { turn: angle });
+    // Another city, or another kind of model, is not something to glide across to: it starts in its place.
+    const scene = current?.kind === 'city' ? onShow : (current?.kind ?? null);
+    const isNewScene = scene !== framed;
+    framed = scene;
+    if (isFirstView || isNewScene || calm.matches) {
       Object.assign(now, goal);
+      if (!isFirstView && !calm.matches) {
+        now.away *= 1.12;
+        now.turn -= 0.14;
+      }
       isFirstView = false;
     }
     aimSun();
   };
+  /** How far off the camera has to be to take in this much from the middle. */
+  const awayFor = (reach: number) => reach / (HALF_VIEW * Math.min(clearShare(), camera.aspect || 1));
+  const lookAt = (x: number, y: number, z: number, reach: number, turn: number, tilt: number) => aimAt({ x, y, z, turn, tilt, away: awayFor(reach) });
 
-  /** The side from which these buildings stand clear of each other and of the town in front. */
-  const clearestTurn = (built: BuiltCity, marks: Mark[], tilt: number) => {
-    let best = 0;
+  /** Where to look from one side so that all of these are in the picture, with room for their names. */
+  const fit = (points: Vector3[], turn: number, tilt: number, least: number) => {
+    const [width, height] = [root.clientWidth || 390, (root.clientHeight || 300) * clearShare()];
+    // Clear of the edges, and of the zoom buttons on the right.
+    const [leftmost, rightmost] = [-1 + Math.min(0.42, 130 / width), 1 - Math.min(0.5, (130 + controls.zoomWidth * 1.2) / width)];
+    const [up, low] = [1 - Math.min(0.62, 156 / height), -1 + Math.min(0.34, 74 / height)];
+    const [sin, cos, sinTilt, cosTilt] = [Math.sin(turn), Math.cos(turn), Math.sin(tilt), Math.cos(tilt)];
+    const across = HALF_VIEW * (camera.aspect || 1);
+    const view = { x: 0, y: 0, z: 0, away: 40, turn, tilt };
+    for (const { x, y, z } of points) {
+      view.x += x / points.length;
+      view.y += y / points.length;
+      view.z += z / points.length;
+    }
+    for (let round = 0; round < 12; round += 1) {
+      let [west, east, bottom, top] = [Infinity, -Infinity, Infinity, -Infinity];
+      for (const point of points) {
+        const [x, y, z] = [point.x - view.x, point.y - view.y, point.z - view.z];
+        const depth = Math.max(1, view.away - (x * sin * cosTilt + y * sinTilt + z * cos * cosTilt));
+        const sideways = (x * cos - z * sin) / (depth * across);
+        const upwards = (-x * sin * sinTilt + y * cosTilt - z * cos * sinTilt) / (depth * HALF_VIEW);
+        west = Math.min(west, sideways);
+        east = Math.max(east, sideways);
+        bottom = Math.min(bottom, upwards);
+        top = Math.max(top, upwards);
+      }
+      const moveAside = ((west + east) / 2 - (leftmost + rightmost) / 2) * view.away * across;
+      const moveOn = (((bottom + top) / 2 - (up + low) / 2) * view.away * HALF_VIEW) / sinTilt;
+      view.x += cos * moveAside - sin * moveOn;
+      view.z += -sin * moveAside - cos * moveOn;
+      view.away = Math.max(least, view.away * Math.max(0.6, Math.min(1.7, Math.max((east - west) / (rightmost - leftmost), (top - bottom) / (up - low)))));
+    }
+    return view;
+  };
+
+  /** How much of the picture shows no land at all. */
+  const emptyShare = (built: BuiltCity, view: { x: number; y: number; z: number; away: number; turn: number; tilt: number }) => {
+    const [sin, cos, sinTilt, cosTilt] = [Math.sin(view.turn), Math.cos(view.turn), Math.sin(view.tilt), Math.cos(view.tilt)];
+    const [eyeX, eyeY, eyeZ] = [view.x + sin * cosTilt * view.away, view.y + sinTilt * view.away, view.z + cos * cosTilt * view.away];
+    let empty = 0;
+    for (const sideways of [-0.95, -0.5, 0, 0.5, 0.95]) {
+      // Low in the picture it shows more than far away along the top.
+      for (const [upwards, matters] of [[-0.95, 1], [-0.5, 1], [0, 1], [0.45, 0.8], [0.88, 0.5]]) {
+        const [a, b] = [sideways * HALF_VIEW * (camera.aspect || 1), upwards * HALF_VIEW];
+        const down = sinTilt - b * cosTilt;
+        const far = down > 0.02 ? eyeY / down : 999;
+        const [x, z] = [eyeX + far * (-sin * cosTilt + a * cos - b * sin * sinTilt), eyeZ + far * (-cos * cosTilt - a * sin - b * cos * sinTilt)];
+        if (!built.land.isOn(x, z) && ![...built.islands.keys()].some(({ at, board = 0 }) => Math.hypot(at[0] - x, at[1] - z) < board)) empty += matters;
+      }
+    }
+    return empty / 21.5;
+  };
+
+  /** The side from which these buildings stand clear of each other and of the town in front, with land all around them. */
+  const clearestView = (built: BuiltCity, marks: Mark[], tilt: number, viewFrom: (turn: number) => ReturnType<typeof fit>) => {
+    let best = viewFrom(0);
     let bestScore = -Infinity;
     const slope = Math.tan(tilt);
     const tall = built.town.houses.filter((house) => house.top - house.y > 0.35);
@@ -1012,10 +1488,11 @@ const createEngine = (): CityEngine => {
         if (tall.some((house) => blocks(house.x, house.z, house.top, house.reach + 0.2))) hidden += 1;
         if (built.landmarks.some(({ mark }) => mark.mesh !== mesh && blocks(mark.mesh.position.x, mark.mesh.position.z, mark.mesh.position.y + mark.height, mark.radius * 0.8))) hidden += 1;
       }
-      const score = (pairs ? apart / pairs : 0) - hidden / Math.max(1, marks.length);
+      const view = viewFrom(turn);
+      const score = (pairs ? apart / pairs : 0) - hidden / Math.max(1, marks.length) - emptyShare(built, view) * 1.8;
       if (score > bestScore + 0.001) {
         bestScore = score;
-        best = turn;
+        best = view;
       }
     }
     return best;
@@ -1023,7 +1500,6 @@ const createEngine = (): CityEngine => {
 
   /* ---------- What is on show ---------- */
 
-  let host: HTMLElement | null = null;
   let current: ModelScene | null = null;
   let currentKey = '';
   let marks: { key: string; mark: Mark; no?: number }[] = [];
@@ -1046,18 +1522,6 @@ const createEngine = (): CityEngine => {
 
   /** Places beyond the board say how far off they really are. */
   const withDistance = ({ far }: Mark, name: string) => (far ? `${shorten(name)}, ${far < 9500 ? (far / 1000).toFixed(1) : Math.round(far / 1000)} km` : shorten(name));
-
-  /** The room the stage's own controls take along its top, left and right. */
-  const controls = { left: 0, right: 0, zoomWidth: 0, zoomTop: Infinity };
-  const measureControls = () => {
-    const wide = (name: string) => host?.parentElement?.querySelector<HTMLElement>(name)?.offsetWidth ?? 0;
-    const [left, right] = [wide('.city-switch'), wide('.city-controls .city-button')];
-    controls.left = left ? left + 22 : 0;
-    controls.right = right ? right + 22 : 0;
-    const zoomButtons = host?.parentElement?.querySelector<HTMLElement>('.city-zoom');
-    controls.zoomWidth = zoomButtons?.offsetWidth ? zoomButtons.offsetWidth + 18 : 0;
-    controls.zoomTop = controls.zoomWidth && zoomButtons ? zoomButtons.offsetTop - 34 : Infinity;
-  };
 
   const setLabels = (list: { mark: Mark; text: string; numbers?: string; focused: boolean; isOffer?: boolean; isRough?: boolean; weight: number; key: string }[]) => {
     labelBox.replaceChildren();
@@ -1098,22 +1562,34 @@ const createEngine = (): CityEngine => {
     const focused = marks.find(({ key }) => key === focus)?.mark ?? built.landmarks.find(({ place }) => offerKey(place) === focus)?.mark;
     if (focused) {
       const { x, y, z } = focused.mesh.position;
-      lookAt(x, y + focused.height * 0.5 + 0.25, z, Math.max(3.3, focused.height * 1.15, focused.radius * 2), focused.from ?? clearestTurn(built, [focused], 0.5), 0.5);
+      const reach = Math.max(3.1, focused.height * 1.15, focused.radius * 1.9, (focused.board ?? 0) * 0.8);
+      const tilt = focused.board ? 0.46 : 0.5;
+      const viewFrom = (turn: number) => ({ x, y: y + focused.height * 0.5 + (focused.board ? 0.5 : 0.25), z, turn, tilt, away: awayFor(reach) });
+      aimAt(focused.from === null ? clearestView(built, [focused], tilt, viewFrom) : viewFrom(focused.from));
       return;
     }
     const chosen = [...picked];
     if (current.whole || !chosen.length) {
       const { view } = built;
       // A narrow screen comes in closer, onto the middle of the city.
-      lookAt(view.x, built.land.heightAt(view.x, view.z), view.z, camera.aspect < 1.15 ? view.reach * 0.86 : view.reach, view.turn, view.tilt);
+      const whole = { ...view, y: built.land.heightAt(view.x, view.z), away: awayFor(camera.aspect < 1.15 ? view.reach * 0.86 : view.reach) };
+      // And closer still, towards the middle of the board, until there is land all over the picture.
+      for (let i = 0; i < 9 && emptyShare(built, whole) > 0.03; i += 1) {
+        whole.away *= 0.95;
+        whole.x *= 0.9;
+        whole.z *= 0.9;
+      }
+      aimAt({ x: whole.x, y: whole.y, z: whole.z, away: whole.away, turn: whole.turn, tilt: whole.tilt });
       return;
     }
-    const xs = chosen.map(({ mesh }) => mesh.position.x);
-    const zs = chosen.map(({ mesh }) => mesh.position.z);
-    const x = (Math.min(...xs) + Math.max(...xs)) / 2;
-    const z = (Math.min(...zs) + Math.max(...zs)) / 2;
-    const reach = Math.max(...chosen.map(({ mesh }) => Math.hypot(mesh.position.x - x, mesh.position.z - z))) * 1.05 + 2.8;
-    lookAt(x, built.land.heightAt(x, z) + 0.6, z, reach, chosen.length === 1 && chosen[0].from !== null ? chosen[0].from : clearestTurn(built, chosen, 0.62), 0.62);
+    const points = chosen.flatMap(({ mesh, height, radius, board }) => {
+      const { x, y, z } = mesh.position;
+      const half = board ? board * 0.75 : radius * 0.7;
+      return [new Vector3(x, y + height, z), new Vector3(x - half, y, z), new Vector3(x + half, y, z), new Vector3(x, y, z - half), new Vector3(x, y, z + half)];
+    });
+    const viewFrom = (turn: number) => fit(points, turn, 0.62, 24);
+    const [only] = chosen;
+    aimAt(chosen.length === 1 && only.from !== null ? viewFrom(only.from) : clearestView(built, chosen, 0.62, viewFrom));
   };
 
   const show = (next: ModelScene) => {
@@ -1145,7 +1621,11 @@ const createEngine = (): CityEngine => {
       // With one of them up close, the others step back.
       const closest = marks.find(({ key }) => key === next.focus)?.mark;
       if (closest) for (const mark of picked) if (mark !== closest) tints.set(mark, 0.38);
-      for (const mark of built?.extras.values() ?? []) if (!mark.colour) mark.mesh.visible = picked.has(mark);
+      for (const mark of built?.extras.values() ?? []) {
+        if (!mark.isIdea) continue;
+        mark.mesh.visible = picked.has(mark);
+        if (mark.instead) mark.instead.mesh.visible = !mark.mesh.visible;
+      }
     } else {
       if (state !== 'ready') say('ready');
       onShow = null;
@@ -1161,6 +1641,8 @@ const createEngine = (): CityEngine => {
       }
     }
     for (const { group } of cities.values()) group.visible = group === onShow?.group;
+    table.visible = next.kind !== 'city';
+    sheet.visible = next.kind === 'city';
     budget.visible = next.kind === 'budget';
     checklist.visible = next.kind === 'checklist';
     drawRoute(next.kind === 'city' && next.route ? marks.map(({ mark }) => mark) : []);
@@ -1215,15 +1697,24 @@ const createEngine = (): CityEngine => {
       const findRoom = (size: number, at: number) => (numbered || current?.kind === 'budget' ? [0, 36, 54, 72] : label.isOffer ? [0, 36] : [0]).find((lift) => !isTaken(at, size, y - lift));
       let lift = findRoom(label.width, kept);
       const small = lift === undefined;
-      if (small) lift = numbered ? findRoom(30, x) ?? 0 : 0;
+      let at = small ? x : kept;
+      if (small && numbered) {
+        // Only its number then: above its building, or else just beside it.
+        for (const aside of [0, -36, 36, -72, 72]) {
+          lift = findRoom(30, x + aside);
+          if (lift === undefined) continue;
+          at = x + aside;
+          break;
+        }
+      }
       const size = small ? (numbered ? 30 : 12) : label.width;
-      const at = small ? x : kept;
       // A number never goes under the page's header.
       const top = Math.max(numbered ? 6 : -Infinity, y - (lift ?? 0) + (small && !numbered ? 26 : 0));
       element.classList.toggle('is-small', small);
       element.style.setProperty('--stem', `${lift}px`);
       element.style.transform = `translate(${(at - size / 2).toFixed(1)}px, ${top.toFixed(1)}px)`;
-      element.style.zIndex = small ? (numbered ? '3' : '1') : '2';
+      // The higher it is lifted the further back it goes, so that its stem passes behind the names below.
+      element.style.zIndex = small ? (numbered ? '300' : '1') : String(200 - Math.min(150, Math.round(lift ?? 0)));
       used.push([at, numbered ? top : y - (lift ?? 0), size]);
     }
   };
@@ -1231,30 +1722,89 @@ const createEngine = (): CityEngine => {
   /* ---------- Painting ---------- */
 
   let isNight = false;
-  const mixed = new Color();
-  const pinkNow = new Color();
+  const haze = new Color();
   const paint = () => {
     const dark = night.value;
-    shared.forEach(([material, [day, late]]) => material.color.copy(day).lerp(late, dark));
-    parkColour.value.copy(PARK[0]).lerp(PARK[1], dark);
-    roadColour.value.copy(ROAD[0]).lerp(ROAD[1], dark);
-    clearPink.color.copy(LINE[0]).lerp(LINE[1], dark);
-    edges.color.copy(clearPink.color);
-    dotColour.color.copy(clearPink.color);
-    sky.intensity = (0.7 - 0.2 * dark) * Math.PI;
-    sky.color.set('#ffffff').lerp(mixed.set('#b9a6e0'), dark);
-    sun.intensity = (0.5 - 0.2 * dark) * Math.PI;
-    sun.color.set('#fff6ef').lerp(mixed.set('#a9b6ff'), dark);
+    sheetLine.value.copy(SHEET[0]).lerp(SHEET[1], dark);
+    world.pink.value.copy(PINK[0]).lerp(PINK[1], dark);
+    dotColour.color.copy(world.pink.value).multiplyScalar(1 + dark * 0.6);
+    haze.copy(HAZE[0]).lerp(HAZE[1], dark);
+    sun.color.copy(SUN[0]).lerp(SUN[1], dark);
+    // The budget and the checklist stand on small boards with few lights of their own: more moon for them.
+    const moon = onShow ? 0 : dark;
+    sun.intensity = 3.1 - 2.4 * dark + 1.5 * moon;
+    // The sky changes at dusk, when it matters least.
+    scene.environment = dark < 0.5 ? skies.day : skies.dark;
+    scene.environmentIntensity = dark < 0.5 ? 0.62 - dark * 0.8 : 0.22 + (dark - 0.5) * 0.7 + moon * 0.5;
     (table.material as ShadowMaterial).opacity = 0.15 + 0.25 * dark;
-    pinkNow.copy(PINK[0]).lerp(PINK[1], dark);
-    mixed.copy(WHITE[0]).lerp(WHITE[1], dark);
     const all = onShow ? [...onShow.landmarks.map(({ mark }) => mark), ...onShow.extras.values()] : current?.kind === 'budget' ? towers.map(({ mark }) => mark) : plots.map(({ mark }) => mark);
-    for (const { colour, on } of all) {
-      if (!colour) continue;
-      colour.color.copy(mixed).lerp(pinkNow, on);
-      colour.emissive.copy(pinkNow).multiplyScalar(on * (0.2 + dark * 0.16));
+    for (const { on, glow, ring, board, mesh } of all) {
+      glow.value = on;
+      if (!ring) continue;
+      ring.visible = on > 0.02;
+      if (board) ring.position.y = mesh.position.y;
     }
     return all;
+  };
+
+  /* ---------- What the water reflects ---------- */
+
+  const mirror = new WebGLRenderTarget(4, 4, { type: HalfFloatType });
+  cityNow.mirror.value = mirror.texture;
+  const under = new PerspectiveCamera();
+  const surface = new Plane();
+  const [edge, corner, ahead] = [new Vector4(), new Vector4(), new Vector3()];
+  const HALVED = new Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+  /** Draws the city as the water sees it: from below, upside down. */
+  const reflect = () => {
+    const level = onShow?.waterAt ?? null;
+    const isOn = STEPS[step][0] === 2 && level !== null;
+    cityNow.mirrored.value = isOn ? 1 : 0;
+    if (!isOn || level === null) return;
+    camera.updateMatrixWorld();
+    under.position.set(camera.position.x, 2 * level - camera.position.y, camera.position.z);
+    under.up.set(0, 1, 0).applyQuaternion(camera.quaternion);
+    under.up.y *= -1;
+    camera.getWorldDirection(ahead);
+    under.lookAt(under.position.x + ahead.x, under.position.y - ahead.y, under.position.z + ahead.z);
+    under.updateMatrixWorld();
+    under.projectionMatrix.copy(camera.projectionMatrix);
+    cityNow.mirrorSpot.value.copy(HALVED).multiply(under.projectionMatrix).multiply(under.matrixWorldInverse);
+    // Nothing below the water's surface is seen in it.
+    surface.set(ahead.set(0, 1, 0), -level).applyMatrix4(under.matrixWorldInverse);
+    const lens = under.projectionMatrix.elements;
+    edge.set(surface.normal.x, surface.normal.y, surface.normal.z, surface.constant);
+    corner.set((Math.sign(edge.x) + lens[8]) / lens[0], (Math.sign(edge.y) + lens[9]) / lens[5], -1, (1 + lens[10]) / lens[14]);
+    edge.multiplyScalar(2 / edge.dot(corner));
+    [lens[2], lens[6], lens[10], lens[14]] = [edge.x, edge.y, edge.z + 1, edge.w];
+    renderer.setRenderTarget(mirror);
+    renderer.clear();
+    renderer.render(scene, under);
+    renderer.setRenderTarget(null);
+  };
+
+  /** Counts how long frames take while something moves, and draws less when they take too long. */
+  const pace = { frames: 0, spent: 0, gaps: 0 };
+  const keepPace = (spent: number) => {
+    if ((onShow?.risen ?? 1) < 1) return;
+    // One long gap is a pause, or a city being built; one after another is a device that can't keep up.
+    if (spent > 0.12) {
+      pace.gaps = spent < 0.9 ? pace.gaps + 1 : 0;
+      if (pace.gaps < 6 || step >= STEPS.length - 1) return;
+      Object.assign(pace, { frames: 0, spent: 0, gaps: 0 });
+      step += 1;
+      resize();
+      return;
+    }
+    pace.gaps = 0;
+    pace.frames += 1;
+    pace.spent += spent;
+    if (pace.frames < 40) return;
+    const usual = pace.spent / pace.frames;
+    Object.assign(pace, { frames: 0, spent: 0 });
+    if (usual < 0.028 || step >= STEPS.length - 1) return;
+    step += 1;
+    resize();
   };
 
   const resize = () => {
@@ -1262,7 +1812,10 @@ const createEngine = (): CityEngine => {
     const height = root.clientHeight;
     if (!width || !height) return;
     const before = camera.aspect;
+    renderer.setPixelRatio(ratioNow());
     renderer.setSize(width, height, false);
+    finish.resize(width, height, ratioNow());
+    mirror.setSize(Math.round((width * ratioNow()) / 2), Math.round((height * ratioNow()) / 2));
     camera.aspect = width / height;
     // Setting the offset also works out the picture anew.
     camera.setViewOffset(width, height, 0, coveredNow / 2, width, height);
@@ -1285,6 +1838,7 @@ const createEngine = (): CityEngine => {
     frame = requestAnimationFrame(draw);
     // Once everything has arrived, only the small movements are left: half the frames will do.
     if (settledFor > 20 && time - last < 30) return;
+    if (settledFor < 2) keepPace((time - last) / 1000);
     const elapsed = Math.min(0.05, (time - last) / 1000 || 0.016);
     last = time;
     const follow = calm.matches ? 1 : 1 - Math.exp(-elapsed * 3.6);
@@ -1341,13 +1895,21 @@ const createEngine = (): CityEngine => {
     }
     if (!calm.matches) {
       onShow?.motion?.(time / 1000);
-      onShow?.traffic.move(time / 1000);
+      onShow?.traffic?.move(time / 1000);
       if (path.length) walker.position.copy(path[Math.floor(((time / 1000) * 7) % path.length)]);
     }
     const flat = Math.cos(now.tilt);
     camera.position.set(now.x + Math.sin(now.turn) * flat * now.away, now.y + Math.sin(now.tilt) * now.away, now.z + Math.cos(now.turn) * flat * now.away);
     camera.lookAt(now.x, now.y, now.z);
-    renderer.render(scene, camera);
+    camera.updateMatrixWorld();
+    world.sun.value.copy(SUN_WAY).transformDirection(camera.matrixWorldInverse);
+    if (!calm.matches) world.time.value = (time / 1000) % 3600;
+    drift.uniforms.uMiddle.value.set(now.x, now.y, now.z);
+    drift.uniforms.uSpan.value = Math.max(9, Math.min(44, now.away * 0.62));
+    drift.uniforms.uDot.value = root.clientHeight * ratioNow() * 0.0095;
+    walker.scale.setScalar(dotSize(now.away));
+    reflect();
+    finish.draw(scene, camera, { quality: STEPS[step][0], night: night.value, away: now.away, reach: Math.max(0.22, Math.min(0.9, now.away * 0.011)), haze });
     placeLabels();
   };
   const wake = () => {

@@ -1,4 +1,5 @@
 import { EXTENT, GROUND, squareOf, type CityMap, type Line, type MapBuilding, type MapFrame, type MapRoad, type MapSight, type RoadKind } from './format';
+import { CITY } from './frame';
 import { Raster, areaOf, joinUp, lengthOf } from './shapes';
 import { readTile, type TileFeature } from './tile';
 
@@ -9,6 +10,8 @@ export interface MapSources {
   /** A height tile's pixels: red, green, blue (and so on), 256 by 256. */
   ground: (z: number, x: number, y: number) => Promise<{ pixels: Uint8Array | Uint8ClampedArray; channels: number } | null>;
 }
+
+export interface MapDetail { fine: number; most: number; single?: boolean; wantsSights?: boolean }
 
 interface Box { left: number; top: number; right: number; bottom: number }
 
@@ -184,12 +187,13 @@ const shapesOf = (rings: Line[]): Line[][] => {
  * with `single`, every building comes on its own that far. `wantsSights`
  * also notes the places to see that the map names there.
  */
-export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, most, single = false, wantsSights = false }: { fine: number; most: number; single?: boolean; wantsSights?: boolean }): Promise<CityMap> => {
+export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, most, single = false, wantsSights = false }: MapDetail): Promise<CityMap> => {
   const square = squareOf(frame);
   /** Sheet steps in a metre. */
   const metre = EXTENT / (frame.half * 2);
   const whole: Box = { left: 0, top: 0, right: EXTENT, bottom: EXTENT };
-  const zoom = Math.min(13, Math.floor(Math.log2(4.6 / square.width)));
+  // A city always comes from the sheets that have its buildings, also far north, where a sheet covers less.
+  const zoom = Math.min(13, Math.floor(Math.log2((frame.half <= CITY ? 9 : 4.6) / square.width)));
 
   const water: Line[][] = [];
   const green: Line[][] = [];
@@ -198,12 +202,13 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
   const rails: Line[] = [];
   const cables: Line[] = [];
   const boats: Line[] = [];
+  const runways: Line[] = [];
+  const taxiways: Line[] = [];
+  const aprons: Line[][] = [];
   const found: { height: number; rings: Line[]; area: number }[] = [];
   const named: (MapSight & { fame: number })[] = [];
 
-  const open = async (z: number, x: number, y: number, wants: { all: boolean; buildings: boolean; tallest?: boolean }) => {
-    const bytes = await sources.tile(z, x, y);
-    if (!bytes) return;
+  const open = (bytes: Uint8Array, z: number, x: number, y: number, wants: { all: boolean; buildings: boolean; tallest?: boolean }) => {
     const layers = readTile(bytes);
     const size = EXTENT / (square.width * 2 ** z);
     const [left, top] = [(x / 2 ** z - square.x) / square.width * EXTENT, (y / 2 ** z - square.y) / square.width * EXTENT];
@@ -261,22 +266,30 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
       else if (name === 'aerialway') cables.push(...lines(parts));
       else if (name === 'ferry') boats.push(...lines(parts));
     });
+    each('aeroway', ({ type, props }, parts) => {
+      if (type === 2 && props.class === 'runway') runways.push(...lines(parts));
+      else if (type === 2 && props.class === 'taxiway') taxiways.push(...lines(parts));
+      else if (type === 3 && props.class === 'apron') aprons.push(...areas(parts, 9000, 6));
+    });
     each('waterway', ({ type, props }, parts) => { if (type === 2 && (props.class === 'river' || props.class === 'canal') && props.brunnel !== 'tunnel') boats.push(...lines(parts)); });
   };
 
-  const jobs: Promise<void>[] = [];
+  /** Fetched all at once, but read one after the other, so that a city comes out the same every time. */
+  const jobs: Promise<() => void>[] = [];
+  const fetchTile = (z: number, x: number, y: number, wants: Parameters<typeof open>[4]) =>
+    jobs.push(sources.tile(z, x, y).then((bytes) => () => { if (bytes) open(bytes, z, x, y, wants); }));
   const count = 2 ** zoom;
   for (let x = Math.floor(square.x * count); x <= Math.floor((square.x + square.width) * count); x += 1) {
     for (let y = Math.floor(square.y * count); y <= Math.floor((square.y + square.width) * count); y += 1) {
       // The nearest point of this tile to the middle, in metres.
       const nearest = (at: number, start: number) => Math.max(0, start - at, at - start - 1 / count) / square.width * frame.half * 2;
       const isFine = zoom === 13 && Math.hypot(nearest(square.x + square.width / 2, x / count), nearest(square.y + square.width / 2, y / count)) < fine;
-      jobs.push(open(zoom, x, y, { all: true, buildings: zoom === 13 && !(isFine && single) }));
-      if (isFine) for (const dx of [0, 1]) for (const dy of [0, 1]) jobs.push(open(zoom + 1, x * 2 + dx, y * 2 + dy, { all: false, buildings: true, tallest: !single }));
+      fetchTile(zoom, x, y, { all: true, buildings: zoom === 13 && !(isFine && single) });
+      if (isFine) for (const dx of [0, 1]) for (const dy of [0, 1]) fetchTile(zoom + 1, x * 2 + dx, y * 2 + dy, { all: false, buildings: true, tallest: !single });
     }
   }
   const heights = readGround(frame, sources);
-  await Promise.all(jobs);
+  (await Promise.all(jobs)).forEach((read) => read());
 
   /* ---------- Lines ---------- */
 
@@ -333,10 +346,18 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
     }
     return Math.max(8, (sum / total) * (0.45 + random() * 0.5));
   };
-  const buildings: MapBuilding[] = found
-    .sort((a, b) => b.area * (b.height + 12) - a.area * (a.height + 12))
-    .slice(0, most)
-    .map(({ height, rings }) => ({ height: height || usualHeight(rings[0][0], rings[0][1]), rings, isGuess: false }));
+  // The largest first, but every quarter keeps some of its own: by size alone, old towns of small houses would be left bare.
+  found.sort((a, b) => b.area * (b.height + 12) - a.area * (a.height + 12));
+  const share = Math.ceil(most / 1100);
+  const counted = new Map<string, number>();
+  const [first, rest]: (typeof found)[] = [[], []];
+  for (const building of found) {
+    const key = `${Math.floor(building.rings[0][0] / KNOWN_CELL)},${Math.floor(building.rings[0][1] / KNOWN_CELL)}`;
+    const count = counted.get(key) ?? 0;
+    counted.set(key, count + 1);
+    (count < share ? first : rest).push(building);
+  }
+  const kept = [...first, ...rest].slice(0, most);
 
   /* Built-up areas nobody has drawn the houses of yet: plain blocks along the streets stand for them. */
   const taken = new Raster();
@@ -344,8 +365,9 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
   water.forEach((rings) => taken.fill(rings, 1));
   keptRoads.forEach(({ kind, line }) => taken.stroke(line, [60, 46, 38, 30][kind] * metre, 1));
   rails.forEach((line) => taken.stroke(line, 30 * metre, 1));
+  kept.forEach(({ rings }) => taken.fill([rings[0]], 1));
   /** How far apart they stand. */
-  const step = Math.max(68, (frame.half * 2) / 150) * metre;
+  const step = Math.max(62, (frame.half * 2) / 185) * metre;
   const streets = new Map<string, { x: number; y: number; angle: number; count: number }>();
   const STREET_CELL = Math.max(230 * metre, step * 2.4);
   for (const { line } of keptRoads) {
@@ -361,7 +383,7 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
   }
   const drawnHere = new Float32Array(48 * 48);
   const cellOf = (x: number, y: number) => Math.min(47, Math.max(0, Math.floor((y / EXTENT) * 48))) * 48 + Math.min(47, Math.max(0, Math.floor((x / EXTENT) * 48)));
-  for (const { area, rings: [ring] } of found) drawnHere[cellOf(ring[0], ring[1])] += area;
+  for (const { area, rings: [ring] } of kept) drawnHere[cellOf(ring[0], ring[1])] += area;
   const cellArea = ((frame.half * 2) / 48) ** 2;
   const lived = new Raster();
   built.forEach((rings) => lived.fill(rings, 1));
@@ -388,8 +410,12 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
       guesses.push({ height: usualHeight(px, py), rings: [ring], isGuess: true });
     }
   }
-  const room = Math.max(0, most - buildings.length);
+  const room = Math.max(most - kept.length, Math.round(most * 0.3));
   const thin = guesses.length > room ? room / guesses.length : 1;
+  const filled = guesses.filter(() => random() < thin);
+  const buildings: MapBuilding[] = kept
+    .slice(0, Math.max(0, most - filled.length))
+    .map(({ height, rings }) => ({ height: height || usualHeight(rings[0][0], rings[0][1]), rings, isGuess: false }));
 
   return {
     ...frame,
@@ -400,8 +426,9 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
     rails: apart(tidy(rails, 6, 900), 45 * metre, 14),
     cables: apart(joinUp(cables).filter((line) => lengthOf(line) > 250 * metre), 60 * metre, 6),
     boats: apart(tidy(boats.flatMap((line) => clipLine(line, whole)), 20, 900).filter(isAfloat), 120 * metre, 14),
-    buildings: [...buildings, ...guesses.filter(() => random() < thin)],
+    buildings: [...buildings, ...filled],
     sights,
+    airfield: { runways: tidy(runways, 6, 500), taxiways: tidy(taxiways, 8, 150), aprons },
   };
 };
 

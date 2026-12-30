@@ -10,11 +10,11 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
-import { packCityMap } from '../src/lib/cityMap/format';
-import { frameAround } from '../src/lib/cityMap/frame';
+import { EXTENT, packCityMap, placeOn } from '../src/lib/cityMap/format';
+import { GROUND_DETAIL, frameAround, groundAround } from '../src/lib/cityMap/frame';
 import { MAP_TILES, GROUND_TILES } from '../src/lib/cityMap/loadMap';
 import { readCityMap, type MapSources } from '../src/lib/cityMap/readMap';
-import { cityFile, famousCityNames, placesIn } from '../src/lib/cityPlaces';
+import { cityFile, famousCityNames, groundFile, placesIn } from '../src/lib/cityPlaces';
 
 const KEPT = '.bake';
 mkdirSync(KEPT, { recursive: true });
@@ -108,5 +108,16 @@ for (const name of wanted.length ? wanted : famousCityNames()) {
   total += bytes.length;
   const heights = [...map.ground].sort((a, b) => a - b);
   console.log(`${name}: ${(frame.half * 2 / 1000).toFixed(1)} km across, ${Math.round(bytes.length / 1024)} KB, ${map.buildings.length} buildings (${map.buildings.filter(({ isGuess }) => isGuess).length} filled in), ${map.roads.length} roads, ${map.rails.length} railways, ${map.cables.length} cable cars, ${map.boats.length} boat routes, land ${Math.round(heights[0])} to ${Math.round(heights[heights.length - 1])} m`);
+  // Places beyond the city's square come with a small piece of the map of their own.
+  const place = placeOn(frame);
+  const edge = EXTENT * 0.012;
+  for (const { id, name: placeName, coords } of placesIn(name)) {
+    if (!coords || place(coords).every((value) => value > edge && value < EXTENT - edge)) continue;
+    const ground = await readCityMap(groundAround(coords, placeName), sources, GROUND_DETAIL);
+    const packed = packCityMap(ground);
+    writeFileSync(`public/cities/${groundFile(name, id)}.bin`, packed);
+    total += packed.length;
+    console.log(`  ${placeName}: ${Math.round(packed.length / 1024)} KB, ${ground.buildings.length} buildings, ${ground.roads.length} roads, ${ground.airfield.runways.length} runways, ${ground.airfield.taxiways.length} taxiways`);
+  }
 }
 console.log(`${Math.round(total / 1024)} KB in all`);

@@ -243,7 +243,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
   const showItem = (id: string) => {
     setActiveCategory('All');
     setPickedItem(id);
-    window.setTimeout(() => document.getElementById(`item-${id}`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }), 60);
+    window.setTimeout(() => document.getElementById(`item-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60);
   };
 
   return (
@@ -365,7 +365,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
               animate="visible"
               exit={{ opacity: 0, scale: 0.95 }}
               id={`item-${item.id}`}
-              className="py-3 flex items-start gap-3.5 cursor-pointer select-none scroll-mt-[22rem]"
+              className="py-3 flex items-start gap-3.5 cursor-pointer select-none clears-stage"
               style={{ borderBottom: '1px solid var(--border)', color: pickedItem === item.id ? 'var(--accent)' : 'var(--ink)' }}
               onClick={() => {
                 if (editingItemId === item.id) return;

@@ -200,6 +200,15 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   };
 
   const openAddModal = (place: any) => {
+    // With no days to put it on, it stands on the model until there are some.
+    if (blankCities && onWish && modelCity) {
+      onWish({ name: place.display_name.split(',')[0], type: 'sight', coords: [parseFloat(place.lat), parseFloat(place.lon)] }, null, modelCity.name);
+      setSearchQuery('');
+      setSearchResults([]);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
     setNewActivity({
       name: place.display_name.split(',')[0],
       location: place.display_name.split(',').slice(1, 3).join(','),

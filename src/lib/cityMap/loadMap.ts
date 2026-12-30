@@ -3,7 +3,8 @@ import { cityFile, wellKnownCities, UNNAMED_CITY } from '../cityPlaces';
 import type { ModelCity } from '../cityScenes';
 import { countryName, plainText } from '../countries';
 import { metresBetween, packCityMap, unpackCityMap, type CityMap, type MapFrame } from './format';
-import type { MapSources } from './readMap';
+import { GROUND_DETAIL, groundAround } from './frame';
+import type { MapDetail, MapSources } from './readMap';
 
 /** OpenStreetMap as vector tiles, free to use and without a key. The address names each week's edition. */
 export const MAP_TILES = 'https://tiles.openfreemap.org/planet';
@@ -46,7 +47,7 @@ const sources: MapSources = {
 };
 
 /** Maps read on this device, for the next time and for when there is no signal. */
-const SHELF = 'city-maps-1';
+const SHELF = 'city-maps-3';
 const shelfName = ({ lat, lng, half }: MapFrame) => `/cities/${lat.toFixed(4)},${lng.toFixed(4)},${half}.bin`;
 
 const loading = new Map<string, Promise<CityMap>>();
@@ -68,10 +69,12 @@ const loadKnownCity = (file: string) => once(file, async () => {
 });
 
 /** Any other place, read from the open map and then kept. */
-const loadPlace = (frame: MapFrame): Promise<CityMap> => {
+const loadPlace = (frame: MapFrame, detail: MapDetail = { fine: 1500, most: 8000, wantsSights: true }): Promise<CityMap> => {
   const name = shelfName(frame);
   return once(name, async () => {
     const shelf = 'caches' in window ? await caches.open(SHELF).catch(() => null) : null;
+    // What an older version kept lacks some buildings.
+    if (shelf) void caches.delete('city-maps-2').catch(() => {});
     const kept = await shelf?.match(name);
     if (kept) {
       try {
@@ -79,10 +82,20 @@ const loadPlace = (frame: MapFrame): Promise<CityMap> => {
       } catch { /* Saved by an older version of the app: read it again. */ }
     }
     const { readCityMap } = await import('./readMap');
-    const map = await readCityMap(frame, sources, { fine: 1500, most: 8000, wantsSights: true });
+    const map = await readCityMap(frame, sources, detail);
     await shelf?.put(name, new Response(new Blob([packCityMap(map) as BlobPart]))).catch(() => undefined);
     return map;
   });
+};
+
+/** The real ground around a place far from its city; the places the app knows come with theirs. */
+export const loadGround = async (coords: [number, number], name: string, file?: string): Promise<CityMap> => {
+  if (file) {
+    try {
+      return await loadKnownCity(file);
+    } catch { /* Not among the files: the open map has it too. */ }
+  }
+  return loadPlace(groundAround(coords, name), GROUND_DETAIL);
 };
 
 /** Nobody knows where this is, so there is no map of it. */

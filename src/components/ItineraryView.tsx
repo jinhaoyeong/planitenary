@@ -2481,7 +2481,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 transition={{ delay: idx * 0.08, duration: 0.4, ease: 'easeOut' }}
                 key={`${activity.name}-${activity.time}-${originalIndex}`}
                 id={`stop-${stopKey(currentDay.day, originalIndex)}`}
-                className={clsx('relative scroll-mt-[calc(var(--header-h)+21rem)] scroll-mb-28 lg:scroll-mt-28', isEditingMode && '[&_h4]:pr-11')}
+                className={clsx('relative clears-stage', isEditingMode && '[&_h4]:pr-11')}
               >
                 {currentPlaces && currentPlaces.route.length > 1 && (() => {
                   const here = currentPlaces.placeOf[originalIndex];
@@ -2504,7 +2504,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   activity={activity}
                   number={idx + 1}
                   isUpClose={focusedStop === stopKey(currentDay.day, originalIndex)}
-                  onLook={() => lookAtStop(stopKey(currentDay.day, originalIndex))}
+                  onLook={() => pickOnModel(stopKey(currentDay.day, originalIndex))}
                   costSign={dayCostSign}
                   localMap={dayLocalMap}
                   isEditing={isEditingMode && editingActivityIndex === originalIndex}

@@ -1,11 +1,16 @@
 import { Color, InstancedMesh, Matrix4, Mesh, type BufferGeometry, type Group, type Material } from 'three';
-import { Kit } from './buildings';
+import type { Kit } from './kit';
 import type { Way } from './land';
+import { bus, cabin, car, carriage, ferry } from './models/small';
+import { plane as airliner } from './models/streets';
 import { randomFrom } from './random';
+import { shapeOf } from './shapes';
 
 /** What moves in every city: cars on its roads, trains on its railways, boats on its water, cable cars, now and then a plane. */
 export interface Traffic {
   move: (seconds: number) => void;
+  /** Takes it all off the roads, to lay them anew. */
+  stop: () => void;
 }
 
 /** A way to follow, as evenly spaced steps: x, y, z after each other. */
@@ -33,21 +38,21 @@ const evenly = (corners: Way): Lane | null => {
 };
 const lanesOf = (ways: Way[]) => ways.flatMap((way) => evenly(way) ?? []);
 
-/** A small boat with its bow towards x. */
-const boatShape = () =>
-  new Kit().block(-0.06, 0, 0, 0.62, 0.13, 0.26).round(0.3, 0, 0, 0.13, 0.1, 0.13, 3).block(-0.12, 0.13, 0, 0.3, 0.14, 0.18).block(-0.16, 0.27, 0, 0.05, 0.14, 0.05).build();
-const cabinShape = () => new Kit().block(0, -0.34, 0, 0.24, 0.17, 0.15).block(0, -0.17, 0, 0.02, 0.17, 0.02).build();
+let made: Record<'car' | 'bus' | 'carriage' | 'ferry' | 'cabin' | 'plane', BufferGeometry> | undefined;
+/** The same few shapes drive through every city. */
+const vehicles = () => (made ??= { car: shapeOf(car), bus: shapeOf(bus), carriage: shapeOf(carriage), ferry: shapeOf(ferry), cabin: shapeOf(cabin), plane: shapeOf((k: Kit) => airliner(k, '#dc4a7c')) });
+const PAINTS = ['#ffffff', '#ffffff', '#d9dcdf', '#b9c0c6', '#3a3d45', '#c8433b', '#3f6f9a', '#e2a94f', '#e58aa6'];
 
-interface Mover { lane: Lane; from: number; speed: number; way: 1 | -1; off: number; size: [number, number, number]; behind: number }
+interface Mover { lane: Lane; from: number; speed: number; way: 1 | -1; off: number; size: number; behind: number }
 
-export const startTraffic = ({ group, roads, rails, boats, cables, carShape, materials, seed, height }: {
+export const startTraffic = ({ group, roads, rails, boats, cables, material, seed, height }: {
   group: Group;
   roads: Way[];
   rails: Way[];
   boats: Way[];
   cables: Way[];
-  carShape: BufferGeometry;
-  materials: { cars: Material; trains: Material; boats: Material; plane: Material };
+  /** What everything here is painted with. */
+  material: Material;
   seed: number;
   /** How high a plane flies. */
   height: number;
@@ -56,46 +61,45 @@ export const startTraffic = ({ group, roads, rails, boats, cables, carShape, mat
 
   const lanes = lanesOf(roads);
   const total = lanes.reduce((sum, lane) => sum + lane.length, 0);
-  const cars = Array.from({ length: Math.min(150, Math.round(total / 3.2)) }, (): Mover => {
+  const driving = Array.from({ length: Math.min(170, Math.round(total / 2.9)) }, (): Mover => {
     // Longer roads carry more of them.
     let pick = random() * total;
     const lane = lanes.find(({ length }) => (pick -= length) <= 0) ?? lanes[0];
-    return { lane, from: random(), speed: 0.28 + random() * 0.26, way: random() < 0.5 ? 1 : -1, off: 0.028, size: random() < 0.16 ? [0.2, 0.085, 0.06] : [0.11, 0.055, 0.055], behind: 0 };
+    return { lane, from: random(), speed: 0.28 + random() * 0.26, way: random() < 0.5 ? 1 : -1, off: 0.028, size: random() < 0.16 ? 0.23 : 0.125, behind: 0 };
   });
   const trains = lanesOf(rails).flatMap((lane, i): Mover[] => {
     const carriages = Math.min(6, Math.max(3, Math.round(lane.length / 3)));
     const from = random();
-    return Array.from({ length: carriages }, (_, carriage) => ({ lane, from, speed: 0.62, way: i % 2 ? 1 : -1, off: 0, size: [0.25, 0.115, 0.09], behind: carriage * 0.27 }));
+    return Array.from({ length: carriages }, (_, carriage) => ({ lane, from, speed: 0.62, way: i % 2 ? 1 : -1, off: 0, size: 0.3, behind: carriage * 0.3 }));
   });
   const fleet = lanesOf(boats).flatMap((lane): Mover[] =>
     Array.from({ length: Math.min(5, Math.max(1, Math.round(lane.length / 7))) }, (_, i) => {
       const size = 0.42 + random() * 0.34;
-      return { lane, from: random(), speed: 0.12 + random() * 0.1, way: i % 2 ? 1 : -1, off: 0.1, size: [size, size, size], behind: 0 };
+      return { lane, from: random(), speed: 0.12 + random() * 0.1, way: i % 2 ? 1 : -1, off: 0.1, size, behind: 0 };
     }));
   const cabins = lanesOf(cables).flatMap((lane): Mover[] => {
     const count = Math.max(2, Math.round(lane.length / 1.4));
-    return Array.from({ length: count }, (_, i) => ({ lane, from: i / count, speed: 0.13, way: i % 2 ? 1 : -1, off: 0.05, size: [0.9, 0.9, 0.9], behind: 0 }));
+    return Array.from({ length: count }, (_, i) => ({ lane, from: i / count, speed: 0.13, way: i % 2 ? 1 : -1, off: 0.05, size: 0.9, behind: 0 }));
   });
 
-  const meshFor = (movers: Mover[], shape: BufferGeometry, material: Material) => {
+  const shapes = vehicles();
+  const meshFor = (movers: Mover[], shape: BufferGeometry, paints: string[] = ['#ffffff']) => {
     const mesh = new InstancedMesh(shape, material, Math.max(1, movers.length));
-    movers.forEach((_, i) => {
-      const shade = 0.86 + random() * 0.14;
-      mesh.setColorAt(i, new Color(shade, shade * 0.98, shade));
-    });
+    movers.forEach((_, i) => mesh.setColorAt(i, new Color(paints[Math.floor(random() * paints.length)])));
     mesh.count = movers.length;
     mesh.frustumCulled = false;
     group.add(mesh);
     return { mesh, movers };
   };
   const all = [
-    meshFor(cars, carShape, materials.cars),
-    meshFor(trains, carShape.clone(), materials.trains),
-    meshFor(fleet, boatShape(), materials.boats),
-    meshFor(cabins, cabinShape(), materials.trains),
+    meshFor(driving.filter(({ size }) => size < 0.2), shapes.car, PAINTS),
+    meshFor(driving.filter(({ size }) => size >= 0.2), shapes.bus, ['#ffffff', '#c8433b', '#e2a94f', '#4a8672']),
+    meshFor(trains, shapes.carriage),
+    meshFor(fleet, shapes.ferry),
+    meshFor(cabins, shapes.cabin),
   ];
 
-  const plane = new Mesh(new Kit().plane(0, 0, 0, 0.6).build(), materials.plane);
+  const plane = new Mesh(shapes.plane, material);
   plane.visible = false;
   group.add(plane);
   const heading = random() * Math.PI * 2;
@@ -118,12 +122,12 @@ export const startTraffic = ({ group, roads, rails, boats, cables, carShape, mat
       const sin = ((bz - az) / distance) * way;
       // They come and go at the ends of the road rather than popping up.
       const share = Math.min(1, Math.min(along, 1 - along) * length * 2.4);
-      const [w, h, d] = [size[0] * share, size[1] * share, size[2] * share];
+      const own = size * share;
       // Each keeps to its own side.
       matrix.set(
-        cos * w, 0, -sin * d, ax + (bx - ax) * t - sin * off,
-        0, h, 0, ay + (by - ay) * t,
-        sin * w, 0, cos * d, az + (bz - az) * t + cos * off,
+        cos * own, 0, -sin * own, ax + (bx - ax) * t - sin * off,
+        0, own, 0, ay + (by - ay) * t,
+        sin * own, 0, cos * own, az + (bz - az) * t + cos * off,
         0, 0, 0, 1,
       );
       mesh.setMatrixAt(i, matrix);
@@ -132,6 +136,13 @@ export const startTraffic = ({ group, roads, rails, boats, cables, carShape, mat
   };
 
   return {
+    stop() {
+      for (const { mesh } of all) {
+        group.remove(mesh);
+        mesh.dispose();
+      }
+      group.remove(plane);
+    },
     move(seconds) {
       for (const { mesh, movers } of all) if (movers.length) place(mesh, movers, seconds);
       const flight = ((seconds + wait) % 38) / 17;
@@ -140,7 +151,7 @@ export const startTraffic = ({ group, roads, rails, boats, cables, carShape, mat
         const along = (flight - 0.5) * 62;
         plane.position.set(Math.cos(heading) * along - Math.sin(heading) * 5, height, Math.sin(heading) * along + Math.cos(heading) * 5);
         plane.rotation.y = -heading - 0.2;
-        plane.scale.setScalar(Math.min(1, flight * 6, (1 - flight) * 6));
+        plane.scale.setScalar(Math.min(1, flight * 6, (1 - flight) * 6) * 0.95);
       }
     },
   };

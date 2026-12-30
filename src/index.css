@@ -88,6 +88,7 @@
   --shadow-soft: 0 1px 2px rgba(50, 10, 30, 0.05), 0 6px 18px -10px rgba(50, 10, 30, 0.22);
   --shadow-lift: 0 2px 4px rgba(50, 10, 30, 0.05), 0 16px 34px -18px rgba(50, 10, 30, 0.35);
   --header-h: 3.6rem;
+  --short-stage: clamp(12.5rem, 33svh, 20rem);
 }
 
 /* Night: the model's windows are lit, and everything round it is deep plum. */
@@ -667,9 +668,17 @@ textarea.editorial-input {
   margin: -1.5rem -1rem 0;
   background: linear-gradient(var(--stage) 62%, var(--bg));
 }
-.city-stage.is-short { height: clamp(12.5rem, 33svh, 20rem); }
+.city-stage.is-short { height: var(--short-stage); }
 .city-stage.is-tall { height: clamp(20rem, 56svh, 36rem); }
-.city-stage.is-staying { position: sticky; top: var(--header-h); z-index: 20; box-shadow: 0 1px 0 var(--border); }
+/* It keeps to the page's full width and melts into the page along its lower
+   edge, so cards slide away under it instead of being cut off. */
+.city-stage.is-staying { position: sticky; top: var(--header-h); z-index: 20; box-shadow: 0 0.7rem 0.8rem var(--bg); }
+.city-stage .city-model canvas {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 3.5rem), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 3.5rem), transparent);
+}
+/* What is scrolled to stops clear of the header and the model above it. */
+.clears-stage { scroll-margin-block: calc(var(--header-h) + var(--short-stage) + 1.25rem) 7rem; }
 .model-body {
   position: relative;
   z-index: 1;
@@ -679,10 +688,9 @@ textarea.editorial-input {
   .city-stage { margin-inline: -1.5rem; }
 }
 @media (min-width: 48rem) {
-  .city-stage { margin: 0; border-radius: 1.6rem; background: var(--stage); }
-}
-@media (min-width: 48rem) {
-  .city-stage.is-front { height: clamp(24rem, 62svh, 38rem); }
+  .city-stage { margin: -2.5rem -2.5rem 0; }
+  .city-stage.is-front { height: clamp(24rem, 62svh, 38rem); margin: 0; border-radius: 1.6rem; background: var(--stage); }
+  .city-stage.is-front .city-model canvas { -webkit-mask-image: none; mask-image: none; }
 }
 @media (min-width: 64rem) {
   .model-page {
@@ -692,12 +700,18 @@ textarea.editorial-input {
     align-items: start;
   }
   .model-page > .city-stage {
+    margin: 0;
+    border-radius: 1.6rem;
+    background: var(--stage);
+    box-shadow: none;
     position: sticky;
     top: calc(var(--header-h) + 1.5rem);
     height: calc(100svh - var(--header-h) - 3rem);
     min-height: 26rem;
   }
+  .model-page > .city-stage .city-model canvas { -webkit-mask-image: none; mask-image: none; }
   .model-body { padding-top: 0; }
+  .clears-stage { scroll-margin-top: calc(var(--header-h) + 1.5rem); }
 }
 
 .city-model { position: absolute; inset: 0; }
@@ -712,7 +726,7 @@ textarea.editorial-input {
 }
 .city-model canvas:active { cursor: grabbing; }
 @keyframes model-in { from { opacity: 0; } }
-.city-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.city-labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; isolation: isolate; }
 /* White by day and night, so names stand out from the lit city. */
 .city-label {
   position: absolute;

@@ -39,6 +39,9 @@ export interface MapBuilding {
 export const SIGHTS = ['sight', 'museum', 'castle', 'church', 'mosque', 'temple', 'park', 'market', 'station', 'theatre', 'stadium', 'zoo', 'viewpoint'] as const;
 export interface MapSight { kind: (typeof SIGHTS)[number]; name: string; x: number; y: number }
 
+/** An airport's ground: what planes land on, roll along and stand on. */
+export interface Airfield { runways: Line[]; taxiways: Line[]; aprons: Line[][] }
+
 export interface CityMap extends MapFrame {
   /** Metres above the sea, row by row from the north-west. */
   ground: number[];
@@ -52,6 +55,7 @@ export interface CityMap extends MapFrame {
   buildings: MapBuilding[];
   /** Places to see that the map names, best first; only read for cities the app has no list for. */
   sights: MapSight[];
+  airfield: Airfield;
 }
 
 /* ---------- Where things are ---------- */
@@ -175,6 +179,7 @@ class Reader {
     this.at += length;
     return new TextDecoder().decode(this.bytes.subarray(this.at - length, this.at));
   };
+  hasMore = () => this.at < this.bytes.length;
   list = <T>(read: () => T): T[] => Array.from({ length: this.count() }, read);
 }
 
@@ -197,6 +202,12 @@ export const packCityMap = (map: CityMap): Uint8Array => {
   map.buildings.forEach(({ height, isGuess, rings }) => out.count(Math.round(height) * 2 + Number(isGuess)).lines(rings));
   out.count(map.sights.length);
   map.sights.forEach(({ kind, name, x, y }) => out.count(SIGHTS.indexOf(kind)).text(name).count(Math.max(0, x)).count(Math.max(0, y)));
+  // Came later: left off when there is none, and skipped by older versions of the app.
+  const { runways, taxiways, aprons } = map.airfield;
+  if (runways.length || taxiways.length || aprons.length) {
+    out.lines(runways).lines(taxiways).count(aprons.length);
+    aprons.forEach((rings) => out.lines(rings));
+  }
   return out.done();
 };
 
@@ -218,5 +229,6 @@ export const unpackCityMap = (bytes: Uint8Array): CityMap => {
     return { height: Math.floor(code / 2), isGuess: code % 2 === 1, rings: from.list(from.line) };
   });
   const sights = from.list((): MapSight => ({ kind: SIGHTS[from.count()], name: from.text(), x: from.count(), y: from.count() }));
-  return { lat, lng, half, ground, water, green, roads, rails, cables, boats, buildings, sights };
+  const airfield: Airfield = from.hasMore() ? { runways: from.list(from.line), taxiways: from.list(from.line), aprons: shapes() } : { runways: [], taxiways: [], aprons: [] };
+  return { lat, lng, half, ground, water, green, roads, rails, cables, boats, buildings, sights, airfield };
 };
