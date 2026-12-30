@@ -17,6 +17,27 @@
         var look = localStorage.getItem('theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
         document.documentElement.classList.add(look === 'dark' ? 'dark' : 'light');
       } catch (error) { /* No storage: the light look. */ }
+      // While a new version is going out, a file of it can be missing for a moment: then the page tries again, a few
+      // times. When that doesn't help, the files saved on this phone are the trouble, and all of them are fetched anew.
+      // Only the app's own files: trips, photos and changes still to be sent are kept elsewhere, and stay.
+      addEventListener('error', function (event) {
+        var part = event.target;
+        if (!part || !/^(SCRIPT|LINK)$/.test(part.tagName) || (part.src || part.href || '').indexOf(location.origin + '/assets/') !== 0 || !navigator.onLine || window.startsAgain) return;
+        try {
+          var tries = JSON.parse(sessionStorage.getItem('start-tries') || '[]').filter(function (at) { return Date.now() - at < 120000; });
+          if (tries.length >= 6) return;
+          sessionStorage.setItem('start-tries', JSON.stringify(tries.concat(Date.now())));
+          window.startsAgain = true;
+          var again = function () { location.reload(); };
+          setTimeout(function () {
+            if (tries.length !== 3 || !navigator.serviceWorker || !window.caches) return again();
+            Promise.all([
+              navigator.serviceWorker.getRegistrations().then(function (all) { return Promise.all(all.map(function (one) { return one.unregister(); })); }),
+              caches.keys().then(function (names) { return Promise.all(names.filter(function (name) { return name.indexOf('workbox-precache') === 0; }).map(function (name) { return caches.delete(name); })); })
+            ]).then(again, again);
+          }, 1500 + tries.length * 2000);
+        } catch (error) { /* Without storage it could go on for ever. */ }
+      }, true);
     </script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

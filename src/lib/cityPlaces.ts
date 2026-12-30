@@ -165,12 +165,15 @@ const tellingNote = (about: string | undefined, what: string) => {
   return said[0].toUpperCase() + said.slice(1);
 };
 
+/** Real places that are left off the model on purpose; ordinary houses stand there instead. */
+const LEFT_OUT: Partial<Record<Region, string[]>> = { china: ['Phoenix Mosque', 'Xiaotaoyuan Mosque'] };
+
 /** What there is to see that the app has no list of: the places its map brought, the best known first. */
 export const placesOnMap = (map: CityMap, region: Region, country?: string, taken: (ModelName | undefined)[] = []): CityPlace[] => {
   const used = new Map<ModelName, number>();
   for (const name of taken) if (name) used.set(name, 1);
   // A bridge without a model of its own is already there, drawn from the map where it really crosses.
-  return map.sights.filter(({ isListed, kind, name }) => !isListed && (kind !== 'bridge' || famousModel(name))).map(({ kind, name, x, y, about, title, fame }) => {
+  return map.sights.filter(({ isListed, kind, name }) => !isListed && !LEFT_OUT[region]?.includes(name) && (kind !== 'bridge' || famousModel(name))).map(({ kind, name, x, y, about, title, fame }) => {
     const { what, type, usual, there } = SIGHT_LOOKS[kind];
     // A name often says more than the map's own kind: a tower, a bridge, a volcano. Maps file palaces under castles, so there the name decides.
     const named = famousModel(name) ?? (kind === 'sight' || kind === 'viewpoint' || kind === 'park' || (kind === 'castle' && modelNamed(name) === 'palace') ? modelNamed(name) : undefined);

@@ -94,17 +94,19 @@ const SWAY = `
         transformed += (vec3(push.x, 0., push.y) * high * mat3(stands)) / max(scale, 1e-6);
       }`;
 
-/** Landmarks: every face knows what it is made of and its colour. `on` is 1 for what is in the plan, 0 for what is not, and -1 for scenery. Above `top` it is folded flat. */
-export const paintedMaterial = (on: { value: number }, top: { value: number } = { value: 999 }) => {
+/** Landmarks: every face knows what it is made of and its colour. `on` is 1 for what is in the plan, 0 for what is not, and -1 for scenery. Above `top` it is folded flat. `edge` is the light along its edges when it is in the plan. */
+export const paintedMaterial = (on: { value: number }, top: { value: number } = { value: 999 }, edge: { value: Color } = world.pink) => {
   const material = new MeshStandardMaterial({ roughness: 0.8, metalness: 0 });
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { uOn: on, uNight: world.night, uDusk: world.dusk, uBoard: world.board, uTime: world.time, uWindow: world.window, uSun: world.sun, uPink: world.pink, uTop: top });
+    Object.assign(shader.uniforms, { uOn: on, uNight: world.night, uDusk: world.dusk, uBoard: world.board, uTime: world.time, uWindow: world.window, uSun: world.sun, uPink: edge, uTop: top });
     shader.vertexShader = `attribute vec4 paint;uniform float uTop;uniform float uTime;varying vec2 vSpot;varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${WIND}\n${shader.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
       vTone = pow(paint.rgb / 255., vec3(2.2));
       vStuff = paint.a;
       vOwn = position;
       vFlat = uv;${SWAY}
-      transformed.y = min(transformed.y, uTop);`)}`;
+      // What is folded lies a hair lower the higher it was, so that two pieces never share one level and flicker.
+      float beyond = max(transformed.y - uTop, 0.);
+      transformed.y = min(transformed.y, uTop) - .014 * beyond / (beyond + .2);`)}`;
     shader.fragmentShader = `uniform float uOn;uniform float uNight;uniform float uBoard;uniform float uTime;uniform vec3 uWindow;uniform vec3 uSun;uniform vec3 uPink;
       varying vec2 vSpot;varying vec3 vTone;flat varying float vStuff;varying vec3 vOwn;varying vec2 vFlat;\n${GRAIN}\n${DUSK}\n${PANES}\n${shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>

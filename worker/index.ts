@@ -325,10 +325,19 @@ const handleApi = async (request: Request, env: Env, url: URL): Promise<Response
   return response;
 };
 
+/** Only what isn't among the app's files gets here: a page to open, or a file of another version. */
+const openPage = async (request: Request, env: Env, url: URL): Promise<Response> => {
+  const isPage = (request.method === 'GET' || request.method === 'HEAD')
+    && !/\.[a-z0-9]+$/i.test(url.pathname)
+    && (request.headers.get('sec-fetch-mode') === 'navigate' || (request.headers.get('accept') ?? '').includes('text/html'));
+  if (isPage) return env.ASSETS.fetch(new Request(new URL('/', url), request));
+  return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'no-store' } });
+};
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);
+    if (!url.pathname.startsWith('/api/')) return openPage(request, env, url);
     try {
       return await handleApi(request, env, url);
     } catch (error) {

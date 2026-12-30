@@ -11,6 +11,7 @@ import { defaultChecklistFor, type ChecklistCategory, type ChecklistItem } from 
 import { LocalGuide } from './LocalGuide';
 import { CityStage } from './city/CityStage';
 import type { ModelScene } from '../lib/cityScenes';
+import { tripPlaces } from '../lib/trips';
 import { PageHeader } from './ui/PageHeader';
 
 type Category = ChecklistCategory;
@@ -236,8 +237,10 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
   const progress = Math.round((items.filter(i => i.completed).length / items.length) * 100) || 0;
 
   /* A plot for each thing on the list: ticking it puts up its building. */
+  const { home, destinations } = tripPlaces(itinerary);
+  const country = destinations.find((code) => code !== home) ?? destinations[0];
   const plots = JSON.stringify(items.map(({ id, completed }) => ({ key: id, done: completed })));
-  const scene = useMemo((): ModelScene => ({ kind: 'checklist', plots: JSON.parse(plots) }), [plots]);
+  const scene = useMemo((): ModelScene => ({ kind: 'checklist', plots: JSON.parse(plots), country }), [plots, country]);
   /** The thing whose plot was tapped. */
   const [pickedItem, setPickedItem] = useState<string | null>(null);
   const showItem = (id: string) => {

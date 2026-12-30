@@ -40,6 +40,9 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg}'],
+        // Keeps a page from being saved in place of a file; it is part of the worker itself.
+        importScripts: ['sw-guard.js'],
+        globIgnores: ['sw-guard.js'],
         // The server's addresses are never the app's page.
         navigateFallbackDenylist: [/^\/api\//],
         runtimeCaching: [

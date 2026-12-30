@@ -85,6 +85,7 @@ export class Kit {
   private normals: number[] = [];
   private flat: number[] = [];
   private paints: number[] = [];
+  private marks: number[] = [];
   private stuff = 0;
   private tone: P3 = [240, 236, 232];
   private matrix = new Matrix4();
@@ -94,6 +95,12 @@ export class Kit {
   /** How large one step is here, inside what is drawn smaller or larger. */
   get size() {
     return Math.cbrt(Math.abs(this.matrix.determinant()));
+  }
+
+  /** Ends one part of the model and starts the next: the shape remembers where, for what is put up part by part. */
+  mark() {
+    this.marks.push(this.points.length / 3);
+    return this;
   }
 
   /** What everything after this is made of. */
@@ -572,6 +579,7 @@ export class Kit {
     geometry.setAttribute('uv', new BufferAttribute(uv, 2));
     geometry.setAttribute('paint', new BufferAttribute(paint, 4));
     geometry.setIndex(new BufferAttribute(from.length < 65536 ? new Uint16Array(order) : order, 1));
+    if (this.marks.length) geometry.userData.marks = [...this.marks];
     return geometry;
   }
 }

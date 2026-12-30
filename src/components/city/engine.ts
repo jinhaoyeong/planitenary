@@ -54,7 +54,8 @@ import { keepsLeft, regionOf, type Region } from './models/regions';
 import { footingOf, isOnSite, offSite, reachOfSite, settle, sitesAlong, spotsOn, type Footing, type Site, type Wish } from './placing';
 import { woodsOf, yardTreesOf } from './models/small';
 import { BUILDING_AT, budgetGround, budgetPart, lotAt } from './models/budget';
-import { HOUSE_KINDS, SITE_KINDS, STEP, plotHouse, plotSite, siteFor, streetStrolls, townGround, townStrolls } from './models/town';
+import { WHOLE, further, inOrder, makeBuilders, siteLeft, stageOf, type BuiltShape } from './builders';
+import { CRANE_SITE, HOUSE_KINDS, SITE_KINDS, STEP, plotHouse, plotSite, siteFor, streetStrolls, townGround, townStrolls } from './models/town';
 import { makeStrollers } from './strollers';
 import { hashOf, randomFrom } from './random';
 import { dryOf, leaveShape, shapeOf, takeShape, type ModelShape } from './shapes';
@@ -156,7 +157,23 @@ interface BuiltCity {
 }
 
 interface Tower { key: string; label: string; holder: Group; roof: Mesh; roofTop: number; turning: { mesh: Mesh; axis: 'y' | 'z'; pace: number } | null; clear: Mesh; slice: Slice; mark: Mark; low: number; high: number; toLow: number; toHigh: number }
-interface Plot { key: string; mark: Mark; grown: number; to: number; site: { mesh: InstancedMesh; no: number } }
+interface Plot {
+  key: string;
+  mark: Mark;
+  /** How far it is with being built, and whether it should be. */
+  grown: number;
+  to: number;
+  /** Seconds until it is its turn, when several are ticked at once. */
+  wait: number;
+  /** The building site that stands there until then; some have a crane. */
+  site: { mesh: InstancedMesh; no: number; isTall: boolean };
+  kind: number;
+  shape: BuiltShape;
+  /** What of it is cut off, while its walls go up. */
+  top: { value: number };
+  /** Its own hold on the shape while only a part of it is there. */
+  own: BufferGeometry | null;
+}
 
 interface Label { mark: Mark; element: HTMLButtonElement; width: number; numbered: boolean; focused: boolean; isOffer: boolean; weight: number }
 
@@ -1423,11 +1440,31 @@ const createEngine = (): CityEngine => {
   let checklistReach = 13;
   let checklistSize: [across: number, deep: number] = [20, 16];
   let townStrollers: ReturnType<typeof makeStrollers> | null = null;
-  /** The site sinks away as the house comes up. */
-  const layPlot = ({ mark: { mesh }, grown, site }: Plot) => {
-    mesh.visible = grown > 0.01;
-    mesh.scale.set(0.6 + grown * 0.4, Math.max(0.001, grown), 0.6 + grown * 0.4);
-    const left = Math.max(0, 1 - grown * 1.6);
+  const builders = makeBuilders(shapeOf, scenery, 0.452);
+  const houseShapes = new Map<string, BuiltShape>();
+  /** The pink edge is for places in the plan; on a small roof it would cover all of the far side. */
+  const noEdge = { value: new Color(0) };
+  /** Holds on a shape that are free to use for the next house of that kind. */
+  const spare = new Map<BufferGeometry, BufferGeometry[]>();
+  /** Shows a plot as far as it is: its site, what is there of the house, or all of it. */
+  const layPlot = (plot: Plot) => {
+    const { mark: { mesh }, grown, site, shape, top } = plot;
+    const stage = grown > 0 ? stageOf(shape, grown) : null;
+    mesh.visible = Boolean(stage);
+    const whole = shape.geometry;
+    if (stage && grown < 1) {
+      plot.own ??= spare.get(whole)?.pop() ?? Object.entries(whole.attributes).reduce((own, [name, attribute]) => own.setAttribute(name, attribute), new BufferGeometry().setIndex(whole.index));
+      plot.own.boundingSphere = whole.boundingSphere;
+      plot.own.setDrawRange(stage.from, stage.count);
+      mesh.geometry = plot.own;
+    } else if (plot.own) {
+      mesh.geometry = whole;
+      spare.set(whole, [...(spare.get(whole) ?? []), plot.own]);
+      plot.own = null;
+    }
+    top.value = stage?.top ?? WHOLE;
+    mesh.scale.set(1, stage?.stretch ?? 1, 1);
+    const left = siteLeft(grown);
     placer.position.set(mesh.position.x, 0.452, mesh.position.z);
     placer.rotation.set(0, 0, 0);
     placer.scale.set(left ? 1 : 0, left, left ? 1 : 0);
@@ -1435,10 +1472,29 @@ const createEngine = (): CityEngine => {
     site.mesh.setMatrixAt(site.no, placer.matrix);
     site.mesh.instanceMatrix.needsUpdate = true;
   };
-  const syncChecklist = (items: Extract<ModelScene, { kind: 'checklist' }>['plots']) => {
-    const before = new Map(plots.map((plot) => [plot.key, plot.grown]));
-    if (plots.map((plot) => plot.key).join() !== items.map((item) => item.key).join()) {
-      const isFirst = plots.length === 0;
+  /** The side to watch a plot from: its front, turned to where no crane or tower stands before it. */
+  const openSide = ({ mark: { mesh: { position: at } } }: Plot) => {
+    const tall = plots.filter(({ grown, shape: { high }, site }) => (grown > 0.5 ? high > 1.5 : site.isTall));
+    const inTheWay = (turn: number) => tall.reduce((sum, { mark: { mesh: { position } }, grown }) => {
+      // The crane stands at the back of its plot, on the right.
+      const [dx, dz] = grown > 0.5 ? [position.x - at.x, position.z - at.z] : [position.x + 0.5 - at.x, position.z - 0.45 - at.z];
+      const [ahead, aside] = [dx * Math.sin(turn) + dz * Math.cos(turn), Math.abs(dx * Math.cos(turn) - dz * Math.sin(turn))];
+      return ahead > 0.7 && ahead < 6 ? sum + Math.max(0, 1.5 - aside) : sum;
+    }, 0);
+    return [0.55, 0.3, 0.75, 0.05, 0.95, -0.2, -0.45, 1.1].reduce((best, turn) => (inTheWay(turn) < inTheWay(best) - 0.05 ? turn : best));
+  };
+  /** The plots the camera has gone to, to watch them being built, and for how much longer once they stand. */
+  let visit: { plots: Plot[]; left: number; turn: number } | null = null;
+  let townRegion: Region | null = null;
+  const syncChecklist = ({ plots: items, country }: Extract<ModelScene, { kind: 'checklist' }>) => {
+    const region = country ? regionOf(country) : (townRegion ?? homeRegion);
+    const before = new Map(plots.map((plot) => [plot.key, plot]));
+    const isFirst = plots.length === 0;
+    if (region !== townRegion || plots.map((plot) => plot.key).join() !== items.map((item) => item.key).join()) {
+      townRegion = region;
+      // What was being built goes on being built.
+      plots.forEach((plot) => { if (plot.own) spare.set(plot.shape.geometry, [...(spare.get(plot.shape.geometry) ?? []), plot.own]); });
+      builders.makeRoom(items.length);
       [...checklist.children].forEach((child) => {
         checklist.remove(child);
         if (child instanceof InstancedMesh) child.dispose();
@@ -1447,13 +1503,13 @@ const createEngine = (): CityEngine => {
       const across = Math.max(4, Math.ceil(Math.sqrt(items.length * 1.35)));
       const rows = Math.max(1, Math.ceil(items.length / across));
       const [w, d] = [across * STEP + 1.5, rows * STEP + 1.5];
-      const lawn = new Mesh(shapeOf(townGround(across, rows, items.length, homeRegion)), scenery);
+      const lawn = new Mesh(shapeOf(townGround(across, rows, items.length, region)), scenery);
       lawn.position.y = 0.4;
       lawn.castShadow = true;
       lawn.receiveShadow = true;
       townStrollers ??= makeStrollers(shapeOf);
       townStrollers.send(townStrolls(across, rows, 0.4 + 0.07));
-      checklist.add(boardUnder(w, d), lawn, townStrollers.group);
+      checklist.add(boardUnder(w, d), lawn, townStrollers.group, builders.group);
       checklistReach = Math.max(8, Math.hypot(w, d) * 0.52);
       checklistSize = [Math.max(9, w), Math.max(7, d)];
       // A building site for everything there is still to do.
@@ -1476,31 +1532,74 @@ const createEngine = (): CityEngine => {
         const z = (Math.floor(i / across) - (rows - 1) / 2) * STEP;
         const kind = kinds[i];
         const siteMesh = sites[stages[i]]!;
-        const site = { mesh: siteMesh, no: siteMesh.count };
+        const site = { mesh: siteMesh, no: siteMesh.count, isTall: stages[i] === CRANE_SITE };
         siteMesh.count += 1;
-        const shape = listShape(`house ${homeRegion} ${kind}`, () => plotHouse(homeRegion, kind));
-        const mark = makeMark('', [0, 0], 0, shape, 1, null, false);
+        const name = `house ${region} ${kind}`;
+        const model = listShape(name, () => plotHouse(region, kind));
+        const shape = houseShapes.get(name) ?? inOrder(model.geometry);
+        houseShapes.set(name, shape);
+        const mark = makeMark('', [0, 0], 0, model, 1, null, false);
         mark.on = 1;
+        const top = { value: WHOLE };
+        mark.mesh.material.dispose();
+        mark.mesh.material = paintedMaterial(mark.glow, top, noEdge);
         mark.mesh.userData.isShared = true;
         mark.mesh.position.set(x, 0.46, z);
         checklist.add(mark.mesh);
         // Already ticked things are standing when the page opens.
-        const grown = before.get(item.key) ?? (isFirst && item.done ? 1 : 0);
-        return { key: item.key, mark, grown, to: item.done ? 1 : 0, site };
+        const known = before.get(item.key);
+        const grown = known?.grown ?? (isFirst && item.done ? 1 : 0);
+        const plot: Plot = { key: item.key, mark, grown, to: known?.to ?? (item.done ? 1 : 0), wait: known?.wait ?? 0, site, kind, shape, top, own: null };
+        if (known && visit) visit.plots = visit.plots.map((each) => (each === known ? plot : each));
+        return plot;
       });
       plots.forEach(layPlot);
     }
-    items.forEach((item, i) => { plots[i].to = item.done ? 1 : 0; });
+    const started: Plot[] = [];
+    items.forEach((item, i) => {
+      const plot = plots[i];
+      const to = item.done ? 1 : 0;
+      if (to === plot.to && (to === plot.grown || !isFirst)) return;
+      plot.to = to;
+      if (to && plot.grown < 1) {
+        plot.wait = Math.min(1.6, started.length * 0.2);
+        started.push(plot);
+      } else plot.wait = 0;
+    });
+    // The camera goes up to what is being built, as close as it can with all of it in view.
+    const watched: Plot[] = [...(visit?.plots.filter(({ grown, to }) => to && grown < 1) ?? []), ...started];
+    if (calm.matches || watched.length > 8) visit = null;
+    else if (started.length) visit = { plots: watched, left: 1.1, turn: visit && watched.length > 1 ? visit.turn : openSide(started[0]) };
+    else if (visit) {
+      visit.plots = visit.plots.filter(({ to }) => to);
+      if (!visit.plots.length) visit = null;
+    }
   };
-  const growPlots = (share: number) => {
+  let shadowsWait = 0;
+  const growPlots = (elapsed: number) => {
     let moving = false;
     for (const plot of plots) {
-      if (Math.abs(plot.to - plot.grown) > 0.002) {
-        plot.grown += (plot.to - plot.grown) * share;
-        moving = true;
-      } else if (plot.grown === plot.to) continue;
-      else plot.grown = plot.to;
+      if (plot.grown === plot.to) continue;
+      moving = true;
+      if (calm.matches) plot.grown = plot.to;
+      else if (plot.wait > 0) plot.wait -= elapsed;
+      else plot.grown = further(plot.grown, plot.to, elapsed);
       layPlot(plot);
+    }
+    builders.show(plots.filter(({ grown }) => grown > 0 && grown < 1).map(({ mark: { mesh: { position: { x, z } } }, grown, kind, shape: { high } }) => ({ x, z, share: grown, kind, high })));
+    if (visit && visit.plots.every(({ grown }) => grown >= 1)) {
+      visit.left -= elapsed;
+      if (visit.left < 0) {
+        visit = null;
+        frameScene();
+      }
+      moving = true;
+    }
+    // The shadows follow a few times a second; every frame would be a lot for a phone.
+    shadowsWait -= elapsed;
+    if (moving && (shadowsWait <= 0 || plots.every(({ grown, to }) => grown === to))) {
+      shadowsWait = 0.09;
+      refreshShadows();
     }
     return moving;
   };
@@ -1831,7 +1930,19 @@ const createEngine = (): CityEngine => {
         const [side, up] = [x * cos - z * sin, y * cosTilt - (x * sin + z * cos) * sinTilt];
         away = Math.max(away, near + Math.max(Math.abs(side) / (0.95 * (camera.aspect || 1)), Math.abs(up) / 0.9) / HALF_VIEW);
       }
-      aimAt({ x: 0, y: 0.6, z: 0, turn, tilt, away });
+      const town = { x: 0, y: 0.6, z: 0, turn, tilt, away };
+      if (!visit) {
+        aimAt(town);
+        return;
+      }
+      const [xs, zs] = (['x', 'z'] as const).map((side) => visit!.plots.map(({ mark: { mesh } }) => mesh.position[side]));
+      const [west, east, north, south] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+      const high = Math.max(...visit.plots.map(({ shape }) => shape.high));
+      const reach = Math.hypot(east - west, south - north) / 2 + 1.4 + high * 0.4;
+      aimAt({ x: (west + east) / 2, y: 0.5 + high * 0.42, z: (north + south) / 2, turn: visit.turn, tilt: 0.54, away: Math.min(away, awayFor(reach)) });
+      haste = 5.5;
+      // Zooming out by hand still leads back to the whole town.
+      Object.assign(home, town);
       return;
     }
     const built = onShow;
@@ -1952,7 +2063,7 @@ const createEngine = (): CityEngine => {
         picked = new Set(towers.filter(({ key }) => !next.focus || next.focus === key).map(({ mark }) => mark));
       } else {
         const isNew = !plots.length;
-        syncChecklist(next.plots);
+        syncChecklist(next);
         if (isNew) hold();
         picked = new Set(plots.map(({ mark }) => mark));
       }
@@ -2228,11 +2339,10 @@ const createEngine = (): CityEngine => {
       if (Math.abs(to - mark.on) > 0.004) moving = true;
       mark.on += (to - mark.on) * fade;
     }
-    const isGrowing = current?.kind === 'budget' ? growTowers(1 - Math.exp(-elapsed * 6)) : current?.kind === 'checklist' ? growPlots(1 - Math.exp(-elapsed * 6)) : false;
-    if (isGrowing) {
+    if (current?.kind === 'budget' && growTowers(1 - Math.exp(-elapsed * 6))) {
       moving = true;
       refreshShadows();
-    }
+    } else if (current?.kind === 'checklist' && growPlots(elapsed)) moving = true;
     if (onShow && growCity(onShow, elapsed)) moving = true;
     if (spreadRings(elapsed)) moving = true;
     if (drawn < 1 && path.length && (onShow?.risen ?? 1) >= 1) {
@@ -2376,6 +2486,7 @@ const createEngine = (): CityEngine => {
     return spot.set(Math.max(-wide, Math.min(wide, spot.x)), Math.max(0.5, spot.y), Math.max(-deep, Math.min(deep, spot.z)));
   };
   const zoom = (factor: number, at?: [x: number, y: number]) => {
+    visit = null;
     const before = goal.away;
     const isBoard = current?.kind === 'budget' || current?.kind === 'checklist';
     goal.away = Math.max(roams ? CLOSEST : isBoard ? 4.6 : 7, Math.min(isBoard ? home.away * 1.3 : 190, before * factor));
@@ -2403,7 +2514,11 @@ const createEngine = (): CityEngine => {
     haste = 9;
     wake();
   };
-  const isUsed = () => root.dispatchEvent(new CustomEvent('model-turned', { bubbles: true }));
+  const isUsed = () => {
+    // Whoever takes hold of it isn't led back.
+    visit = null;
+    root.dispatchEvent(new CustomEvent('model-turned', { bubbles: true }));
+  };
   const tiltBy = (dy: number) => {
     goal.tilt = Math.max(roams ? 0.1 : 0.2, Math.min(roams ? 1.5 : 1.35, goal.tilt + dy * 0.005));
     now.tilt = goal.tilt;
