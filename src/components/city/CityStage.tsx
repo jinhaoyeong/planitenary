@@ -1,10 +1,15 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, ExternalLink, Minus, Moon, Navigation2, Plus, RotateCw, Sun, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { useTheme } from '../../contexts/ThemeContext';
 import type { ModelScene, NewPlace } from '../../lib/cityScenes';
 import { googleMapsSearchUrl } from '../../lib/destinationPacks';
 import type { CityEngine, CityState, OfferedPlace } from './engine';
+
+const FlatMap = lazy(() => import('./FlatMap'));
+
+/** Whether it was read that there is no model; the other pages don't say it again. */
+let wasTold = false;
 
 /** Said once, until the model has been turned. */
 const TURNED_KEY = 'model-turned';
@@ -82,7 +87,7 @@ function PlaceCard({ offered: { place, far }, city, adding, onClose }: { offered
 /**
  * The 3D model at the top of a page (beside it on a wide screen). It shows the
  * scene it is given and says which building was tapped. Its code loads on its
- * own, and on a device that can't draw 3D the page simply goes without it.
+ * own; where it can't be drawn the streets stand in for it, with why.
  */
 export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stays = false, tilts = false, children }: {
   scene: ModelScene;
@@ -104,7 +109,10 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
   const hostRef = useRef<HTMLDivElement | null>(null);
   const cardRef = useRef<HTMLElement | null>(null);
   const [engine, setEngine] = useState<CityEngine | null>(null);
-  const [cannotDraw, setCannotDraw] = useState(false);
+  /** Why there is no model: its code didn't arrive, or the device can't draw it. */
+  const [trouble, setTrouble] = useState<'code' | 'graphics' | null>(null);
+  const [starts, setStarts] = useState(0);
+  const [isTold, setIsTold] = useState(() => wasTold);
   const [showsHint, setShowsHint] = useState(() => !hasTurned());
   const [state, setState] = useState<CityState>('ready');
   /** The sight up close, for the city it is in. */
@@ -134,17 +142,16 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
 
   useEffect(() => {
     let isGone = false;
-    import('./engine')
-      .then((module) => {
-        const ready = module.cityEngine();
-        if (!isGone) setEngine(ready);
-      })
-      .catch((error) => {
-        console.error('The 3D model could not start:', error);
-        if (!isGone) setCannotDraw(true);
-      });
+    const giveUp = (why: 'code' | 'graphics') => (error: unknown) => {
+      console.error('The 3D model could not start:', error);
+      if (!isGone) setTrouble(why);
+    };
+    import('./engine').then((module) => {
+      if (isGone) return;
+      try { setEngine(module.cityEngine()); } catch (error) { giveUp('graphics')(error); }
+    }, giveUp('code'));
     return () => { isGone = true; };
-  }, []);
+  }, [starts]);
 
   useLayoutEffect(() => {
     const host = hostRef.current;
@@ -154,7 +161,12 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
       try { localStorage.setItem(TURNED_KEY, 'true'); } catch { /* It is said again next time. */ }
     };
     host.addEventListener('model-turned', turned);
-    const detach = engine.attach(host, { onPick: (key) => pickRef.current(key), tilts, onState: setState });
+    const detach = engine.attach(host, {
+      onPick: (key) => pickRef.current(key),
+      tilts,
+      onState: setState,
+      onLost: () => { setEngine(null); setStarts((count) => count + 1); },
+    });
     return () => {
       host.removeEventListener('model-turned', turned);
       detach();
@@ -174,14 +186,20 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
   // The card covers the lower part of the stage: what was tapped moves up, clear of it.
   useEffect(() => { engine?.inset(offer ? (cardRef.current?.offsetHeight ?? 0) + 12 : 0); }, [engine, offer]);
 
-  if (cannotDraw) return null;
   const isCity = scene.kind === 'city';
   const name = isCity ? scene.city.name : '';
+  // The streets can stand in for a city; the towers of the budget and the checklist's houses are only gone.
+  if (trouble && !isCity && isTold) return null;
 
   return (
-    <div className={clsx('city-stage', `is-${size}`, stays && 'is-staying')}>
+    <div className={clsx('city-stage', `is-${size}`, stays && (isCity || !trouble) && 'is-staying', trouble && !isCity && 'is-gone')}>
       <div ref={hostRef} className="absolute inset-0" />
-      <div className="city-controls">
+      {trouble && isCity && (
+        <Suspense fallback={null}>
+          <FlatMap scene={scene} onPick={onPick} onSpot={aiming?.onSpot} isMain={tilts} under={isAiming ? 'aiming' : isTold ? null : 'notice'} />
+        </Suspense>
+      )}
+      <div className={clsx('city-controls', trouble && !isCity && 'hidden')}>
         <div className="min-w-0">{children}</div>
         <button
           type="button"
@@ -193,7 +211,22 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
         </button>
       </div>
 
-      {isCity && state !== 'ready' && (
+      {trouble && !isAiming && !isTold && (
+        <section aria-label="About the 3D model" className={isCity ? 'city-card is-over-streets' : 'px-4 py-4'}>
+          <div className="flex items-start justify-between gap-3">
+            <p className="min-w-0 text-[15px] leading-snug" role="status">
+              <span className="block font-bold">{trouble === 'code' ? 'The 3D model didn’t load' : 'This browser can’t draw 3D right now'}</span>
+              <span style={{ color: 'var(--ink-muted)' }}>{isCity && 'Here is the street map instead. '}{trouble === 'graphics' && 'To get the model back, close the browser fully and open it again.'}</span>
+            </p>
+            <button type="button" onClick={() => { wasTold = true; setIsTold(true); }} aria-label="Close" className="w-11 h-11 -m-2 grid place-items-center shrink-0" style={{ color: 'var(--ink-muted)' }}>
+              <X className="w-5 h-5" aria-hidden="true" />
+            </button>
+          </div>
+          <button type="button" onClick={() => window.location.reload()} className="mt-2.5 pill-btn pill-sm pill-primary min-h-11"><RotateCw className="w-4 h-4" aria-hidden="true" /> Try again</button>
+        </section>
+      )}
+
+      {isCity && !trouble && state !== 'ready' && (
         <div className="city-note" role="status">
           {state === 'loading' && <p>Building {name} from the map…</p>}
           {state === 'nowhere' && <p>The map has no place called {name}. Check how it is spelled.</p>}
@@ -214,16 +247,16 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
           <button type="button" className="city-button" onClick={() => engine.zoom(1.28)} aria-label="Zoom out"><Minus className="w-5 h-5" aria-hidden="true" /></button>
         </div>
       )}
-      {isCity && !offer && !aiming && (
+      {isCity && !trouble && !offer && !aiming && (
         <p className="city-credit">
           Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>, <a href="https://openmaptiles.org/" target="_blank" rel="noopener noreferrer">OpenMapTiles</a>
         </p>
       )}
       {aiming && !offer && (
-        <section aria-label="Choose the spot" className="city-card flex items-center justify-between gap-3">
+        <section aria-label="Choose the spot" className={clsx('city-card flex items-center justify-between gap-3', trouble && 'is-over-streets')}>
           <p className="min-w-0 text-[15px] leading-snug" role="status">
             <span className="block font-bold line-clamp-2">Where is {aiming.name}?</span>
-            <span style={{ color: 'var(--ink-muted)' }}>Tap its spot. You can turn the model or zoom in first.</span>
+            <span style={{ color: 'var(--ink-muted)' }}>Tap its spot. You can {trouble ? 'move the map' : 'turn the model'} or zoom in first.</span>
           </p>
           <button type="button" onClick={aiming.onCancel} className="pill-btn pill-sm pill-ghost min-h-11 shrink-0">Cancel</button>
         </section>

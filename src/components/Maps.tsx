@@ -12,21 +12,12 @@ import { useDayCountries } from '../hooks/useDayCountries';
 import { PageHeader } from './ui/PageHeader';
 import { dayPlaces } from '../lib/dayRoute';
 import { cityCenters, knownCoordinates } from '../lib/placeCoordinates';
+import { tripPin } from '../lib/tripPin';
 import { daysWithPlace, isListed, stopKey, wholeCityScene, type ModelCity, type NewPlace } from '../lib/cityScenes';
 import { useModelCities } from '../hooks/useModelCities';
 import { CityStage, CitySwitch } from './city/CityStage';
 
-// A pin in the app's own colours rather than Leaflet's stock blue one; drawn
-// with the theme's variables, so it follows light and dark.
-const TripPin = L.divIcon({
-  className: 'trip-pin',
-  html: '<svg viewBox="0 0 28 40" width="28" height="40" aria-hidden="true"><path d="M14 1.5C7.1 1.5 1.5 7 1.5 13.8c0 9.3 12.5 24.7 12.5 24.7s12.5-15.4 12.5-24.7C26.5 7 20.9 1.5 14 1.5z" fill="var(--accent)" stroke="var(--accent-deep)" stroke-width="2"/><circle cx="14" cy="14" r="5" fill="var(--bg-elevated)"/></svg>',
-  iconSize: [28, 40],
-  iconAnchor: [14, 39],
-  popupAnchor: [0, -34],
-});
-
-L.Marker.prototype.options.icon = TripPin;
+L.Marker.prototype.options.icon = tripPin;
 
 interface MapsProps {
   itinerary: Itinerary;

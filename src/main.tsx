@@ -8,6 +8,9 @@ import { AuthProvider } from './contexts/AuthContext'
 import { PasswordGateWrapper } from './components/PasswordGate'
 import { isPrivateEdition } from './edition'
 import { addSyncTask, installCloudSync } from './lib/cloudSync'
+import { reloadWhenFilesAreGone } from './lib/missingFiles'
+
+reloadWhenFilesAreGone()
 
 // Both phones share the private edition's trips through its own server.
 // Start noticing saves before anything is read or written.

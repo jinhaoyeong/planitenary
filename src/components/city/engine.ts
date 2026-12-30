@@ -137,6 +137,8 @@ interface AttachOptions {
   /** Whether dragging up and down tilts the model; otherwise that scrolls the page. */
   tilts: boolean;
   onState?: (state: CityState) => void;
+  /** The device let go of the drawing: ask for a new engine. */
+  onLost?: () => void;
 }
 
 /** What the stage is up to: its map can be on the way, out of reach, or for a place nobody knows. */
@@ -186,11 +188,17 @@ const createEngine = (): CityEngine => {
   renderer.shadowMap.type = PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   const refreshShadows = () => { renderer.shadowMap.needsUpdate = true; };
-  canvas.addEventListener('webglcontextrestored', refreshShadows);
+  // After sleep, or when another page crashed the graphics, all that was drawn once is gone: it is built anew.
+  canvas.addEventListener('webglcontextlost', () => {
+    losses += 1;
+    engine = null;
+    renderer.dispose();
+    onLost?.();
+  });
   const finish = createFinish(renderer);
   /** Everything first; less of the finish, then fewer dots, on a device that cannot keep up. */
   const STEPS: [quality: Quality, ratio: number][] = [[2, 2], [1, 2], [1, 1.5], [0, 1.5], [0, 1.1]];
-  let step = window.matchMedia('(pointer: coarse)').matches ? 1 : 0;
+  let step = Math.min(STEPS.length - 1, (window.matchMedia('(pointer: coarse)').matches ? 1 : 0) + losses);
   const ratioNow = () => Math.min(window.devicePixelRatio || 1, STEPS[step][1]);
 
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -1056,6 +1064,7 @@ const createEngine = (): CityEngine => {
   const cities = new Map<string, BuiltCity>();
   const asked = new Set<string>();
   let onState: AttachOptions['onState'];
+  let onLost: AttachOptions['onLost'];
   let onSpot: ((coords: [number, number]) => void) | null = null;
   let state: CityState = 'ready';
   const say = (next: CityState) => {
@@ -2063,6 +2072,7 @@ const createEngine = (): CityEngine => {
       onPick = options.onPick;
       tilts = options.tilts;
       onState = options.onState;
+      onLost = options.onLost;
       onState?.(state);
       covered = 0;
       canvas.style.touchAction = options.tilts ? 'none' : 'pan-y';
@@ -2082,6 +2092,7 @@ const createEngine = (): CityEngine => {
         if (host !== next) return;
         host = null;
         onState = undefined;
+        onLost = undefined;
         isInView = true;
         fingers.clear();
         root.remove();
@@ -2127,9 +2138,13 @@ const createEngine = (): CityEngine => {
 };
 
 let engine: CityEngine | null = null;
+/** How often the device let go of the drawing. Each time it starts a little lighter. */
+let losses = 0;
+const MOST_LOSSES = 3;
 
-/** The one model of the app: every page borrows it, so it is built once and glides from page to page. */
+/** The one model of the app: every page borrows it, so it is built once and glides from page to page. Throws where 3D can't be drawn. */
 export const cityEngine = (): CityEngine => {
+  if (losses > MOST_LOSSES) throw new Error('The device keeps letting go of the 3D model');
   engine ??= createEngine();
   return engine;
 };

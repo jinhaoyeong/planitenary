@@ -247,6 +247,16 @@ export function PasswordGateWrapper({ children }: { children: ReactNode }) {
     return () => setLockedHandler(null);
   }, [connect]);
 
+  /* — a newer version arrived while the passcode is asked for: start with
+       that one, as the files of this one have just been taken away — */
+  useEffect(() => {
+    const worker = navigator.serviceWorker;
+    if (authenticated || !worker?.controller) return;
+    const startAgain = () => window.location.reload();
+    worker.addEventListener('controllerchange', startAgain);
+    return () => worker.removeEventListener('controllerchange', startAgain);
+  }, [authenticated]);
+
   /* — already unlocked in this tab (a reload): carry on sharing — */
   useEffect(() => {
     if (authenticated) void connect(null);

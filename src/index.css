@@ -848,7 +848,18 @@ textarea.editorial-input {
 .is-short .city-zoom { display: none; }
 /* While a spot is being chosen the card is under the buttons, and the names let taps through. */
 .city-zoom.is-raised { bottom: 6.6rem; }
+/* The note about the street map standing in: a phone has no room beside it. */
+.city-zoom.is-over-notice { display: none; }
+@media (min-width: 48rem) {
+  .city-zoom.is-over-notice { display: grid; bottom: 11.5rem; }
+}
+/* No model and no map to stand in for it: only the note, as tall as it is. */
+.city-stage.is-gone,
+.model-page > .city-stage.is-gone { height: auto; min-height: 0; }
 .is-aiming .city-label { pointer-events: none; opacity: 0.6; }
+.is-aiming .leaflet-container { cursor: crosshair; }
+/* Clear of the street map's own credit along the bottom edge. */
+.city-card.is-over-streets { bottom: 1.75rem; }
 .city-hint {
   position: absolute;
   z-index: 5;
