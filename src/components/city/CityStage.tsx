@@ -344,8 +344,10 @@ export function CityStage({ scene, onPick, adding, aiming, size = 'normal', stay
       )}
       <div className={clsx('city-below', card && 'is-under-card', aiming && 'is-raised')}>
         <div className="city-switch" role="group" aria-label="What dragging does">
-          <button type="button" aria-pressed={grip === 'move'} onClick={() => setGrip('move')}><Move className="w-4 h-4" aria-hidden="true" /> Move</button>
-          <button type="button" aria-pressed={grip === 'turn'} onClick={() => setGrip('turn')}><Rotate3d className="w-4 h-4" aria-hidden="true" /> Turn</button>
+          <div>
+            <button type="button" aria-pressed={grip === 'move'} onClick={() => setGrip('move')}><Move className="w-4 h-4" aria-hidden="true" /> Move</button>
+            <button type="button" aria-pressed={grip === 'turn'} onClick={() => setGrip('turn')}><Rotate3d className="w-4 h-4" aria-hidden="true" /> Turn</button>
+          </div>
         </div>
       </div>
       <div className={clsx('city-zoom', card && 'is-under-card', aiming && 'is-raised')}>
@@ -424,9 +426,11 @@ export function CitySwitch({ cities, selected, onSelect }: { cities: string[]; s
   if (cities.length < 2) return null;
   return (
     <div className="city-switch" role="group" aria-label="City">
-      {cities.map((city) => (
-        <button key={city} type="button" aria-pressed={city === selected} onClick={() => onSelect(city)}>{city}</button>
-      ))}
+      <div>
+        {cities.map((city) => (
+          <button key={city} type="button" aria-pressed={city === selected} onClick={() => onSelect(city)}>{city}</button>
+        ))}
+      </div>
     </div>
   );
 }
