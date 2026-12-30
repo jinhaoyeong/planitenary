@@ -95,7 +95,7 @@ export const createFinish = (renderer: WebGLRenderer) => {
         vec4 c=texture2D(uFull,vAt);float d=texture2D(uDepth,vAt).r;
         float z=d<1.?-placeAt(vAt).z:uFocus;
         vec4 soft=texture2D(uSoft,vAt);
-        if(uQuality>.5&&d<1.){float ao=texture2D(uShade,vAt).r;c.rgb*=mix(vec3(.3,.2,.27),vec3(1.),mix(ao,1.,uNight*.35));}
+        if(uQuality>.5&&d<1.){float ao=texture2D(uShade,vAt).r;c.rgb*=mix(vec3(.3,.2,.27),vec3(1.),mix(ao,1.,uNight*.3));}
         if(uQuality>1.5){
           // Far behind what is looked at the picture goes soft.
           float off=smoothstep(uDeep*.9,uDeep*2.6,z-uFocus)*.62;c=mix(c,soft,off);
@@ -109,8 +109,8 @@ export const createFinish = (renderer: WebGLRenderer) => {
         // Shadows lean to plum, lights to cream; a touch more colour than life.
         float grey=dot(col,vec3(.2126,.7152,.0722));
         // At night the dark loses its colour and the lights keep theirs.
-        col=mix(vec3(grey),col,mix(1.14,mix(.5,1.06,smoothstep(.015,.22,grey)),uNight));
-        col+=mix(vec3(.018,-.004,.02),vec3(.014,.006,-.012),smoothstep(.1,.75,grey))*mix(1.,1.3,uNight);
+        col=mix(vec3(grey),col,mix(1.14,mix(.9,1.12,smoothstep(.01,.16,grey)),uNight));
+        col+=mix(mix(vec3(.018,-.004,.02),vec3(-.002,.004,.014),uNight),vec3(.014,.006,-.012),smoothstep(.1,.75,grey));
         col=pow(max(col,0.),vec3(1./2.2));
         col=mix(col,col*col*(3.-2.*col),.3);
         col+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/255.;

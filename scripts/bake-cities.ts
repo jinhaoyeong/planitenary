@@ -102,7 +102,7 @@ for (const name of wanted.length ? wanted : famousCityNames()) {
     continue;
   }
   const isOurs = file === 'chongqing' || file === 'chengdu';
-  const map = await readCityMap(frame, sources, { fine: isOurs ? 20000 : 4500, most: isOurs ? 12000 : 9000, single: isOurs });
+  const map = await readCityMap(frame, sources, { fine: isOurs ? 20000 : 4500, most: isOurs ? 12000 : 9000, single: isOurs, sightsAt: placesIn(name).flatMap(({ coords }) => (coords ? [coords] : [])) });
   const bytes = packCityMap(map);
   writeFileSync(`public/cities/${file}.bin`, bytes);
   total += bytes.length;

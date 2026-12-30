@@ -377,6 +377,24 @@ export const townClock: Builder = (k) => {
   for (let i = 0; i < 4; i += 1) { const x = 0.15 + i * 0.36; k.use('plain', ['#c24a3a', '#f2ede2'][i % 2]).lathe(x, 0.85, [[0.13, 0.3], [0.02, 0.37], [0, 0.38]], 8).use('metal', '#8b9095').round(x, 0.04, 0.85, 0.006, 0.006, 0.3, 5).use('wood', '#8a623f').round(x, 0.14, 0.85, 0.055, 0.055, 0.01, 10); }
   people(k, 14, -0.4, 0.85, 1.8, 0.45, 0.045);
 };
+/** A clock tower of its own in the middle of a square. */
+export const clockTower: Builder = (k) => {
+  plot(k, rect(2.6, 2.6), '#d3c9b8', 0.05, 'stone');
+  k.use('stone', '#c7bba8').block(0, 0.05, 0, 0.92, 0.05, 0.92).block(0, 0.1, 0, 0.76, 0.05, 0.76);
+  const stone = '#e2d3b6';
+  k.use('stone', stone).block(0, 0.15, 0, 0.56, 0.3, 0.56).block(0, 0.45, 0, 0.42, 0.95, 0.42).block(0, 1.44, 0, 0.5, 0.42, 0.5);
+  k.use('stone', '#f1e6d0'); cornice(k, 0.56, 0.56, 0.45, 0.03, 0.05); cornice(k, 0.42, 0.42, 1.4, 0.05, 0.05); cornice(k, 0.5, 0.5, 1.86, 0.04, 0.05);
+  for (const turn of turns) k.at(0, 0, 0, turn, 1, (a) => {
+    a.use('plain', '#5a3d30').block(0, 0.15, 0.281, 0.14, 0.22, 0.012);
+    for (const y of [0.62, 0.98]) a.use('stone', '#f1e6d0').block(0, y - 0.02, 0.212, 0.15, 0.26, 0.012).use('glass', '#5f7788').block(0, y, 0.219, 0.1, 0.21, 0.012);
+    for (const x of [-0.19, 0.19]) a.use('stone', '#f1e6d0').block(x, 0.45, 0.205, 0.045, 0.95, 0.03);
+    dial(a, 1.65, 0.256, 0.165);
+  });
+  k.use('tile', '#8c4a3c').hip(0, 1.91, 0, 0.62, 0.36, 0.62).use('metal', '#d8b45a').stack([[ring(8, 0.03), 2.2], [ring(8, 0.012), 2.46]]);
+  corners(0.95, 0.95, (x, z) => { tree(k, x, z, 0.34, '#6c9853', 0.05); });
+  for (const [x, z] of [[0, 0.92], [0.92, 0], [-0.92, 0]]) k.use('plain', '#8a5a3c').block(x, 0.05, z, x ? 0.08 : 0.34, 0.06, x ? 0.34 : 0.08);
+  people(k, 12, 0, 0.75, 1.9, 0.4, 0.05);
+};
 /** The clock tower on Hong Kong's promenade, with the ferry coming in. */
 export const harbourClock: Builder = (k) => {
   plot(k, rect(3.4, 1.7), '#d3c9b8', 0.06, 'stone');

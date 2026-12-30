@@ -15,10 +15,10 @@ export const makeSkies = (renderer: WebGLRenderer): { day: Texture; dark: Textur
         void main(){
           vec3 way = normalize(vWay); float up = way.y;
           ${isNight ? `
-          vec3 sky = mix(vec3(.12,.07,.18), vec3(.018,.02,.07), smoothstep(-.02,.55,up));
+          vec3 sky = mix(vec3(.24,.25,.36), vec3(.11,.16,.27), smoothstep(-.02,.6,up));
           sky += vec3(.42,.17,.2) * exp(-abs(up)*9.);
           sky += vec3(.7,.75,1.) * smoothstep(.985,.999,dot(way,normalize(vec3(-.4,.7,.5)))) * 3.;
-          vec3 ground = vec3(.05,.03,.07);
+          vec3 ground = vec3(.12,.11,.14);
           vec2 cell = vec2(atan(way.z,way.x)*22., up*34.);
           sky += vec3(1.,.66,.34) * step(.8,hash21(floor(cell))) * step(-.01,up) * step(up, .05+.1*hash21(vec2(floor(cell.x*.5),2.))) * .9;
           ` : `

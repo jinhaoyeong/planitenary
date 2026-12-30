@@ -1,6 +1,7 @@
-import { EXTENT, GROUND, squareOf, type CityMap, type Line, type MapBuilding, type MapFrame, type MapRoad, type MapSight, type RoadKind } from './format';
+import { EXTENT, GROUND, ROAD_WIDE, placeOn, squareOf, type CityMap, type Line, type MapBuilding, type MapFrame, type MapSight, type RoadKind } from './format';
 import { CITY } from './frame';
-import { Raster, areaOf, joinUp, lengthOf } from './shapes';
+import { roadNetwork, type RawRoad } from './roads';
+import { Raster, areaOf, joinUp, lengthOf, simplify } from './shapes';
 import { readTile, type TileFeature } from './tile';
 
 /** How to fetch the open map; the app and the baking script each have their own way. */
@@ -11,7 +12,14 @@ export interface MapSources {
   ground: (z: number, x: number, y: number) => Promise<{ pixels: Uint8Array | Uint8ClampedArray; channels: number } | null>;
 }
 
-export interface MapDetail { fine: number; most: number; single?: boolean; wantsSights?: boolean }
+export interface MapDetail {
+  fine: number;
+  most: number;
+  single?: boolean;
+  wantsSights?: boolean;
+  /** Real places whose streets matter most. */
+  sightsAt?: [number, number][];
+}
 
 interface Box { left: number; top: number; right: number; bottom: number }
 
@@ -70,36 +78,6 @@ const clipLine = (line: Line, box: Box): Line[] => {
   return pieces.filter((part) => part.length > 3);
 };
 
-/** Drops the points that hardly matter. */
-const simplify = (line: Line, slack: number): Line => {
-  const points = line.length / 2;
-  if (points < 3) return line;
-  const keep = new Uint8Array(points);
-  keep[0] = 1;
-  keep[points - 1] = 1;
-  const spans: [number, number][] = [[0, points - 1]];
-  while (spans.length) {
-    const [from, to] = spans.pop() as [number, number];
-    const [ax, ay, bx, by] = [line[from * 2], line[from * 2 + 1], line[to * 2], line[to * 2 + 1]];
-    const [dx, dy] = [bx - ax, by - ay];
-    const size = dx * dx + dy * dy;
-    let worst = 0;
-    let furthest = slack * slack;
-    for (let i = from + 1; i < to; i += 1) {
-      const [px, py] = [line[i * 2] - ax, line[i * 2 + 1] - ay];
-      const t = size ? Math.max(0, Math.min(1, (px * dx + py * dy) / size)) : 0;
-      const off = (px - dx * t) ** 2 + (py - dy * t) ** 2;
-      if (off > furthest) {
-        furthest = off;
-        worst = i;
-      }
-    }
-    if (!worst) continue;
-    keep[worst] = 1;
-    spans.push([from, worst], [worst, to]);
-  }
-  return line.filter((_, i) => keep[i >> 1]);
-};
 const simplifyRing = (ring: Line, slack: number): Line => {
   // Opened at its two furthest corners, so neither gets lost.
   let far = 0;
@@ -138,7 +116,7 @@ const apart = (lines: Line[], gap: number, most: number): Line[] => {
 
 /* ---------- Reading ---------- */
 
-const ROADS: Record<string, RoadKind> = { motorway: 0, trunk: 0, primary: 1, secondary: 2, tertiary: 3, minor: 3 };
+const ROADS: Record<string, RoadKind> = { motorway: 0, trunk: 0, primary: 1, secondary: 2, tertiary: 3, minor: 4 };
 const GREEN = new Set(['wood', 'grass', 'wetland', 'farmland']);
 const BUILT = new Set(['residential', 'commercial', 'retail', 'industrial', 'suburb', 'quarter', 'neighbourhood', 'school', 'university', 'college', 'hospital', 'railway']);
 /** The map gives buildings without a known height this one. */
@@ -187,7 +165,7 @@ const shapesOf = (rings: Line[]): Line[][] => {
  * with `single`, every building comes on its own that far. `wantsSights`
  * also notes the places to see that the map names there.
  */
-export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, most, single = false, wantsSights = false }: MapDetail): Promise<CityMap> => {
+export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, most, single = false, wantsSights = false, sightsAt = [] }: MapDetail): Promise<CityMap> => {
   const square = squareOf(frame);
   /** Sheet steps in a metre. */
   const metre = EXTENT / (frame.half * 2);
@@ -198,7 +176,7 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
   const water: Line[][] = [];
   const green: Line[][] = [];
   const built: Line[][] = [];
-  const roads: { kind: RoadKind; bridge: boolean; line: Line }[] = [];
+  const roads: RawRoad[] = [];
   const rails: Line[] = [];
   const cables: Line[] = [];
   const boats: Line[] = [];
@@ -259,9 +237,14 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
       else if (props.class === 'cemetery') green.push(...areas(parts, 9000, 9));
     });
     each('transportation', ({ type, props }, parts) => {
-      if (type !== 2 || props.brunnel === 'tunnel') return;
+      if (type !== 2) return;
       const name = String(props.class);
-      if (name in ROADS) roads.push(...lines(parts).map((line) => ({ kind: (props.ramp === 1 ? 3 : ROADS[name]) as RoadKind, bridge: props.brunnel === 'bridge', line })));
+      if (name in ROADS) {
+        // What the map keeps from the public or calls a service road is no street.
+        if (props.service || (props.access === 'no' && ROADS[name] === 4)) return;
+        const level = props.brunnel === 'tunnel' ? -1 : props.brunnel === 'bridge' ? Math.max(1, Math.min(4, Number(props.layer ?? 1))) : 0;
+        roads.push(...lines(parts).map((line) => ({ kind: ROADS[name], isRamp: props.ramp === 1, isOneWay: Boolean(props.oneway), level, line })));
+      } else if (props.brunnel === 'tunnel') return;
       else if ((name === 'rail' || name === 'transit') && !props.service) rails.push(...lines(parts));
       else if (name === 'aerialway') cables.push(...lines(parts));
       else if (name === 'ferry') boats.push(...lines(parts));
@@ -294,18 +277,7 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
   /* ---------- Lines ---------- */
 
   const tidy = (lines: Line[], slack: number, least: number) => joinUp(lines).map((line) => simplify(line, slack * metre)).filter((line) => lengthOf(line) > least * metre);
-  const allRoads: MapRoad[] = [];
-  for (const kind of [0, 1, 2, 3] as const) {
-    for (const bridge of [false, true]) {
-      const lines = tidy(roads.filter((road) => road.kind === kind && road.bridge === bridge).map(({ line }) => line), kind < 2 ? 4 : 6, bridge ? 25 : kind === 3 ? 160 : 60);
-      allRoads.push(...lines.map((line) => ({ kind, bridge, line })));
-    }
-  }
-  // The smallest streets go first when there are too many to draw.
-  let points = 0;
-  const keptRoads = allRoads
-    .sort((a, b) => a.kind - b.kind || lengthOf(b.line) - lengthOf(a.line))
-    .filter(({ line }) => (points += line.length / 2) < 15000);
+  const streets = roadNetwork(roads, metre, 30000, sightsAt.length ? sightsAt.map(placeOn(frame)) : undefined);
 
   const wet = new Raster();
   water.forEach((rings) => wet.fill(rings, 1));
@@ -363,21 +335,22 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
   const taken = new Raster();
   green.forEach((rings) => taken.fill(rings, 1));
   water.forEach((rings) => taken.fill(rings, 1));
-  keptRoads.forEach(({ kind, line }) => taken.stroke(line, [60, 46, 38, 30][kind] * metre, 1));
+  streets.forEach(({ kind, level, line }) => { if (level >= 0) taken.stroke(line, (ROAD_WIDE[kind] + 22) * metre, 1); });
   rails.forEach((line) => taken.stroke(line, 30 * metre, 1));
   kept.forEach(({ rings }) => taken.fill([rings[0]], 1));
   /** How far apart they stand. */
   const step = Math.max(62, (frame.half * 2) / 185) * metre;
-  const streets = new Map<string, { x: number; y: number; angle: number; count: number }>();
+  const ways = new Map<string, { x: number; y: number; angle: number; count: number }>();
   const STREET_CELL = Math.max(230 * metre, step * 2.4);
-  for (const { line } of keptRoads) {
+  for (const { level, line } of streets) {
+    if (level < 0) continue;
     for (let i = 2; i < line.length; i += 2) {
       const [dx, dy] = [line[i] - line[i - 2], line[i + 1] - line[i - 1]];
       const steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) / (90 * metre)));
       for (let step = 0; step < steps; step += 1) {
         const [x, y] = [line[i - 2] + (dx * step) / steps, line[i - 1] + (dy * step) / steps];
         const key = `${Math.floor(x / STREET_CELL)},${Math.floor(y / STREET_CELL)}`;
-        streets.set(key, { x, y, angle: Math.atan2(dy, dx), count: (streets.get(key)?.count ?? 0) + 1 });
+        ways.set(key, { x, y, angle: Math.atan2(dy, dx), count: (ways.get(key)?.count ?? 0) + 1 });
       }
     }
   }
@@ -396,7 +369,7 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
       let crowd = 0;
       for (const dx of [-1, 0, 1]) {
         for (const dy of [-1, 0, 1]) {
-          const street = streets.get(`${Math.floor(px / STREET_CELL) + dx},${Math.floor(py / STREET_CELL) + dy}`);
+          const street = ways.get(`${Math.floor(px / STREET_CELL) + dx},${Math.floor(py / STREET_CELL) + dy}`);
           crowd += street?.count ?? 0;
           if (street && (!near || (!dx && !dy))) near = street;
         }
@@ -422,7 +395,7 @@ export const readCityMap = async (frame: MapFrame, sources: MapSources, { fine, 
     ground: (await heights)((x, y) => wet.at(x, y) === 1),
     water,
     green: green.sort((a, b) => areaOf(b[0]) - areaOf(a[0])).slice(0, 700),
-    roads: keptRoads,
+    roads: streets,
     rails: apart(tidy(rails, 6, 900), 45 * metre, 14),
     cables: apart(joinUp(cables).filter((line) => lengthOf(line) > 250 * metre), 60 * metre, 6),
     boats: apart(tidy(boats.flatMap((line) => clipLine(line, whole)), 20, 900).filter(isAfloat), 120 * metre, 14),

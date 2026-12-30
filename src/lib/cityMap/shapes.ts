@@ -14,6 +14,37 @@ export const lengthOf = (line: Line) => {
   return sum;
 };
 
+/** Drops the points that hardly matter. */
+export const simplify = (line: Line, slack: number): Line => {
+  const points = line.length / 2;
+  if (points < 3) return line;
+  const keep = new Uint8Array(points);
+  keep[0] = 1;
+  keep[points - 1] = 1;
+  const spans: [number, number][] = [[0, points - 1]];
+  while (spans.length) {
+    const [from, to] = spans.pop() as [number, number];
+    const [ax, ay, bx, by] = [line[from * 2], line[from * 2 + 1], line[to * 2], line[to * 2 + 1]];
+    const [dx, dy] = [bx - ax, by - ay];
+    const size = dx * dx + dy * dy;
+    let worst = 0;
+    let furthest = slack * slack;
+    for (let i = from + 1; i < to; i += 1) {
+      const [px, py] = [line[i * 2] - ax, line[i * 2 + 1] - ay];
+      const t = size ? Math.max(0, Math.min(1, (px * dx + py * dy) / size)) : 0;
+      const off = (px - dx * t) ** 2 + (py - dy * t) ** 2;
+      if (off > furthest) {
+        furthest = off;
+        worst = i;
+      }
+    }
+    if (!worst) continue;
+    keep[worst] = 1;
+    spans.push([from, worst], [worst, to]);
+  }
+  return line.filter((_, i) => keep[i >> 1]);
+};
+
 /** Joins lines that meet end to end, so a road cut up by the map's tiles is one road again. */
 export const joinUp = (lines: Line[]): Line[] => {
   const nameOf = (x: number, y: number) => `${Math.round(x / 3)},${Math.round(y / 3)}`;

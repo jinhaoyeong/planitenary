@@ -75,7 +75,7 @@ const plans = {
   zoo: local((region, country) => nature.zoo(region, country === 'CN')),
   beach: local((region) => nature.beach(region), { isLow: true, sea: 0.45 }),
   square: local((region) => (region === 'south' || region === 'latin' ? europe.sunnySquare : region === 'north' || region === 'snow' ? europe.northSquare : streets.plaza(region))),
-  tower: local((region) => (region === 'north' || region === 'south' || region === 'snow' ? europe.townClock : towers.tvTower)),
+  clockTower: one(europe.clockTower), tower: local((region) => (region === 'north' || region === 'south' || region === 'snow' ? europe.townClock : towers.tvTower)),
   bridge: local((region) => (region === 'south' || region === 'north' ? europe.statueBridge : isEastern(region) ? europe.steelArch : europe.goldenGate), { spans: true }),
   pagoda: local((region) => (region === 'china' ? china.goosePagoda : region === 'japan' ? japan.toji : region === 'tropics' ? asia.doiSuthep : japan.toji)),
   buddha: local((region) => (region === 'tropics' ? asia.marbleBuddha : asia.tianTan)),

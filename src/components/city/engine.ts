@@ -38,16 +38,19 @@ import type { ModelCity, ModelScene, ModelStop } from '../../lib/cityScenes';
 import { modelForStop } from '../../lib/placeModels';
 import { createFinish, type Quality } from './finish';
 import { Kit, soft, type P2, type P3 } from './kit';
-import { BANK, FLOOR, buildTown, bridgeNear, deckShape, edgeShape, landShape, layBoats, layLand, layRails, layRoads, paintGround, pictureOf, squareCanvas, treeSpots, type House, type Land, type Spot, type Town, type Way } from './land';
+import { BANK, FLOOR, buildTown, deckShape, edgeShape, landShape, layBoats, layLand, layRails, paintGround, pictureOf, squareCanvas, treeSpots, type House, type Land, type Spot, type Town, type Way } from './land';
 import { paintedMaterial, world } from './materials';
 import { HOME } from './models';
-import { regionOf, type Region } from './models/regions';
+import { keepsLeft, regionOf, type Region } from './models/regions';
 import { footingOf, isOnSite, offSite, reachOfSite, settle, sitesAlong, spotsOn, type Footing, type Site, type Wish } from './placing';
 import { HOUSE_KINDS, budgetGround, budgetTower, plotHouse, towerRoof, townGround, woodsOf } from './models/small';
 import { hashOf, randomFrom } from './random';
 import { dryOf, leaveShape, shapeOf, takeShape, type ModelShape } from './shapes';
 import { makeSkies } from './sky';
 import { cityNow, deckMaterial, earthMaterial, ghostMaterials, groundMaterial, makeDrift, pitchedIn, ringMaterial, townMaterial, townShadow, waterMaterial, wearRegion, type Slice } from './surfaces';
+import { greenOf, makeDressing, type Dressed } from './dressing';
+import { Streets, buildRoads } from './streets';
+import { makeTextures } from './textures';
 import { startTraffic, type Traffic } from './traffic';
 
 /** One building that can be picked out in pink. */
@@ -124,6 +127,10 @@ interface BuiltCity {
   /** The city comes up from the middle outwards the first time it is seen: 0 to 1. */
   risen: number;
   traffic: Traffic | null;
+  /** Its roads, as they are painted, built and driven on. */
+  streets: Streets;
+  /** What grass, bushes and lamps go by, once its ground is laid. */
+  dressed: Dressed | null;
   motion: ((seconds: number) => void) | null;
 }
 
@@ -217,6 +224,7 @@ const createEngine = (): CityEngine => {
   sun.shadow.radius = 2.4;
   scene.add(sun, sun.target);
   const skies = makeSkies(renderer);
+  world.detail.value = makeTextures(renderer).texture;
 
   /* ---------- Materials ---------- */
 
@@ -238,8 +246,8 @@ const createEngine = (): CityEngine => {
   const colours = (day: string, dark: string): [Color, Color] => [new Color(day), new Color(dark)];
   const SHEET = colours('#c98fa6', '#8a6fa6');
   const PINK = colours('#dc2468', '#ff5c92');
-  const HAZE = colours('#f6e3e9', '#2c2140');
-  const SUN = colours('#fff0d8', '#a9b8f0');
+  const HAZE = colours('#f6e3e9', '#39406a');
+  const SUN = colours('#fff0d8', '#cfdcf0');
 
   const table = new Mesh(new CircleGeometry(90, 48).rotateX(-Math.PI / 2), new ShadowMaterial({ opacity: 0.16 }));
   table.position.y = -1.02;
@@ -287,6 +295,10 @@ const createEngine = (): CityEngine => {
   drift.points.layers.set(NOT_MIRRORED);
   drift.points.visible = !calm.matches;
   scene.add(drift.points);
+
+  const dressing = makeDressing(scenery, window.matchMedia('(pointer: coarse)').matches);
+  dressing.group.traverse((part) => part.layers.set(NOT_MIRRORED));
+  scene.add(dressing.group);
 
   const placer = new Object3D();
 
@@ -560,20 +572,22 @@ const createEngine = (): CityEngine => {
       island.land = land;
       // One that looks out over its river or bay is seen from there.
       if (model.sea) mark.from = placed.site.turn + 0.35;
+      const streets = new Streets(land);
+      streets.settle(isNear([mark], 0.02));
       const canvas = squareCanvas(1024);
-      paintGround(land, canvas);
+      paintGround(land, streets, canvas);
       const picture = pictureOf(canvas);
       const paint = groundMaterial({ picture: { value: picture }, side: { value: radius }, close: { value: null }, patch: { value: new Vector4(0.5, 0.5, 1, 0) } });
       trash.push(picture, paint);
       put(landShape(land), paint);
       put(landShape(land, true), water).layers.set(NOT_MIRRORED);
       put(edgeShape(land), earth);
-      put(layRoads(land, isNear([mark], 0.02)).bridges, deck, true);
-      const town = buildTown(land, pitchedIn(built.region));
+      put(buildRoads(land, streets, isNear([mark], 0.02)), deck, true);
+      const town = buildTown(land, streets, pitchedIn(built.region));
       town.clear(isInTheWayOf([mark]));
       put(town.shape, standing, true);
       const random = randomFrom(hashOf(name));
-      const spots = treeSpots(land, 170, random).filter(([x, z]) => offSite(mark.site, x, z) > 0.1);
+      const spots = treeSpots(land, streets, 170, random).filter(([x, z]) => offSite(mark.site, x, z) > 0.1);
       const { woods, trees } = plant(group, built.region, spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: 0.07 * (0.8 + random() * 0.7) })), random);
       trees.forEach((tree) => setTree(tree, tree.size));
       trash.push(...woods);
@@ -637,7 +651,8 @@ const createEngine = (): CityEngine => {
     group.name = id;
     group.visible = false;
     const canvas = squareCanvas(Math.min(2048, renderer.capabilities.maxTextureSize));
-    paintGround(land, canvas);
+    const streets = new Streets(land);
+    paintGround(land, streets, canvas);
     const picture = pictureOf(canvas);
     const part = (material: Material) => {
       const mesh = new Mesh<BufferGeometry, Material>(new BufferGeometry(), material);
@@ -689,7 +704,7 @@ const createEngine = (): CityEngine => {
       size = Math.max(SMALLEST, size);
       const straight = own?.[1] ?? (isReal ? 0 : facing + (random() - 0.5) * 0.3);
       const scale = (radius * size) / shape.half;
-      const crossing = shape.spans && !isFar ? bridgeNear(land, spot, 0.5, 6.9) ?? crossingAt(land, spot) : null;
+      const crossing = shape.spans && !isFar ? streets.bridgeNear(spot, 0.5, 6.9) ?? crossingAt(land, spot) : null;
       let mark: Mark;
       if (isFar) {
         const at = besideBoard(land, spot, boardFor(radius * size), boardsOf(landmarks.map((entry) => entry.mark)));
@@ -735,7 +750,7 @@ const createEngine = (): CityEngine => {
     // In the order of the list again: the best known come first.
     landmarks.sort((a, b) => places.indexOf(a.place) - places.indexOf(b.place));
 
-    const town = buildTown(land, pitchedIn(region));
+    const town = buildTown(land, streets, pitchedIn(region));
     const houses = new Mesh(town.shape, brick);
     houses.customDepthMaterial = brickShadow;
     houses.castShadow = true;
@@ -746,7 +761,7 @@ const createEngine = (): CityEngine => {
     await breathe();
 
     const treeSize = land.metres > 700 ? 0.11 : 0.072;
-    const spots = treeSpots(land, 1000, random).map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: treeSize * (0.75 + random() * 0.7) }));
+    const spots = treeSpots(land, streets, 1000, random).map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: treeSize * (0.75 + random() * 0.7) }));
     const { woods, trees } = plant(group, region, spots, random);
 
     const heart = middleOf(landmarks.filter(({ mark }) => !mark.far && !mark.shared).map(({ mark }) => mark.at));
@@ -757,7 +772,7 @@ const createEngine = (): CityEngine => {
     const view: View = { x: Math.max(-limit, Math.min(limit, heart[0])), z: Math.max(-limit, Math.min(limitSouth, heart[1])), reach, turn: facing, tilt: 0.7 };
 
     const built: BuiltCity = {
-      id, land, group, picture, landmarks, town, trees, woods, region, country, view, laid, laidFor: '', traffic: null, waterAt: waterNear(land, view),
+      id, land, streets, group, picture, landmarks, town, trees, woods, region, country, view, laid, laidFor: '', traffic: null, dressed: null, waterAt: waterNear(land, view),
       reach: Math.hypot(land.side + Math.abs(view.x), land.side + Math.abs(view.z)) * 1.01,
       extras: new Map(), islands, markOf: new Map(), rough: new Set(), stopsKey: '',
       risen: calm.matches ? 1 : 0,
@@ -853,7 +868,7 @@ const createEngine = (): CityEngine => {
 
   /** Levels the land under everything that stands on it, and lays the roads, banks, railways and ropes over the land as it is then. */
   const layCity = (built: BuiltCity) => {
-    const { land, laid, town, group } = built;
+    const { land, streets, laid, town, group } = built;
     const here = [...built.landmarks.map(({ mark }) => mark), ...built.extras.values()].filter(({ far, instead }) => !far && !instead);
     const laidFor = JSON.stringify(here.map(({ site, footing, isIdea }) => [site, footing, isIdea]));
     if (laidFor === built.laidFor) return;
@@ -870,16 +885,16 @@ const createEngine = (): CityEngine => {
     relay(laid.ground, landShape(land));
     relay(laid.banks, edgeShape(land));
     const inTheWay = isNear(here, 0.02);
-    const roads = layRoads(land, inTheWay);
-    relay(laid.decks, roads.bridges);
+    streets.settle(inTheWay);
+    relay(laid.decks, buildRoads(land, streets, inTheWay));
     // The monorail climbs to its station in the block of flats, and goes right through.
     const liziba = built.landmarks.find(({ place, mark }) => place.id === 'liziba' && !mark.far)?.mark;
     const platform = liziba && { height: liziba.mesh.position.y + 1.56 * liziba.size, from: 2.3 * liziba.size };
-    const rails = layRails(land, isNear(here.filter((mark) => mark !== liziba), 0.02), liziba && platform && ((x, z, y) => {
+    const rails = layRails(land, streets, isNear(here.filter((mark) => mark !== liziba), 0.02), liziba && platform && ((x, z, y) => {
       const t = Math.max(0, 1 - Math.max(0, Math.hypot(x - liziba.site.at[0], z - liziba.site.at[1]) - platform.from) / 2.6);
       return Math.max(y, y + (platform.height - y) * t * t * (3 - 2 * t));
     }));
-    relay(laid.tracks, deckShape(land, rails.map((way) => ({ points: way, width: 0.07 })), 0.03));
+    relay(laid.tracks, deckShape(land, streets, rails.map((way) => ({ points: way, width: 0.07 })), 0.03));
     const ropes = land.map.cables.map((line) => layRope(built, land.onBoard(line)));
     const kit = new Kit().use('metal', '#6a7076');
     for (const { way, halls, towers } of ropes) {
@@ -900,7 +915,10 @@ const createEngine = (): CityEngine => {
     built.traffic?.stop();
     built.traffic = startTraffic({
       group,
-      roads: roads.lanes,
+      land,
+      streets,
+      isLeft: keepsLeft(built.country, [land.map.lat, land.map.lng]),
+      around: built.view,
       rails,
       boats: layBoats(land, isNear(here, 0.14)),
       cables: ropes.map(({ way }) => way),
@@ -913,6 +931,8 @@ const createEngine = (): CityEngine => {
     const under = ropes.map(({ way }) => sitesAlong(way.filter((_, i) => i % 3 === 0 || i === way.length - 1).map(([x, , z]) => [x, z]), 0.3).map((site, i) => ({ site, y: way[Math.min(way.length - 1, i * 3)][1] })));
     town.clear((house) => isTaken(house) || under.some((pieces) => pieces.some(({ site, y }) => house.top > y - 0.4 && Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < site.wide + house.reach && isOnSite(house.outline, site, 0))));
     const isCovered = isNear(here, 0.05);
+    built.dressed = { land, streets, green: built.dressed?.green ?? greenOf(land), isTaken: isCovered };
+    if (built === onShow) sharpen();
     for (const tree of built.trees) tree.gone = isCovered(tree.x, tree.z);
   };
 
@@ -1385,6 +1405,8 @@ const createEngine = (): CityEngine => {
     const { patch, close } = cityNow.ground;
     const { side } = onShow?.land ?? { side: 0 };
     const half = Math.max(5, goal.away * HALF_VIEW * Math.max(1.1, camera.aspect || 1) * 1.25);
+    // Tufts and lamps are too small to see from far above.
+    dressing.lay(onShow && half < 17 ? onShow.dressed : null, goal.x, goal.z, half * 1.15);
     if (!onShow || half > side * 0.72) {
       patch.value.w = 0;
       closeUp.of = null;
@@ -1397,7 +1419,7 @@ const createEngine = (): CityEngine => {
       close.value = closeUp.picture;
     }
     Object.assign(closeUp, { of: onShow, x: goal.x, z: goal.z, half });
-    paintGround(onShow.land, closeUp.canvas, { x: goal.x, z: goal.z, half });
+    paintGround(onShow.land, onShow.streets, closeUp.canvas, { x: goal.x, z: goal.z, half });
     closeUp.picture.needsUpdate = true;
     patch.value.set((goal.x / side) * 0.5 + 0.5, (goal.z / side) * 0.5 + 0.5, half / side, 1);
   };
@@ -1757,10 +1779,11 @@ const createEngine = (): CityEngine => {
     sun.color.copy(SUN[0]).lerp(SUN[1], dark);
     // The budget and the checklist stand on small boards with few lights of their own: more moon for them.
     const moon = onShow ? 0 : dark;
-    sun.intensity = 3.1 - 2.4 * dark + 1.5 * moon;
+    sun.intensity = 3.1 - 1.5 * dark + 0.5 * moon;
     // The sky changes at dusk, when it matters least.
     scene.environment = dark < 0.5 ? skies.day : skies.dark;
-    scene.environmentIntensity = dark < 0.5 ? 0.62 - dark * 0.8 : 0.22 + (dark - 0.5) * 0.7 + moon * 0.5;
+    scene.environmentIntensity = dark < 0.5 ? 0.62 - dark * 0.8 : 0.42 + (dark - 0.5) * 0.7 + moon * 0.3;
+    dressing.light(dark);
     (table.material as ShadowMaterial).opacity = 0.15 + 0.25 * dark;
     const all = onShow ? [...onShow.landmarks.map(({ mark }) => mark), ...onShow.extras.values()] : current?.kind === 'budget' ? towers.map(({ mark }) => mark) : plots.map(({ mark }) => mark);
     for (const { on, glow, ring, board, mesh } of all) {

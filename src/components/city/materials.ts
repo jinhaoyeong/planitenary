@@ -1,4 +1,4 @@
-import { Color, MeshStandardMaterial, Vector3 } from 'three';
+import { Color, MeshStandardMaterial, Vector3, type Texture } from 'three';
 
 /**
  * What the model is made of. Nothing is loaded: noise, relief, shine and
@@ -14,6 +14,8 @@ export const world = {
   /** Towards the sun, as the camera sees it. */
   sun: { value: new Vector3(0.4, 0.8, 0.4) },
   pink: { value: new Color('#dc2468') },
+  /** What grass, soil, stone and roads look like up close: see textures.ts. */
+  detail: { value: null as Texture | null },
 };
 
 /** Noise and relief, for any material. */

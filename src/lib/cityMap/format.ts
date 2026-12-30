@@ -21,10 +21,18 @@ export interface MapFrame {
   half: number;
 }
 
-/** 0 motorway, 1 main road, 2 through road, 3 street. */
-export type RoadKind = 0 | 1 | 2 | 3;
+/** 0 motorway, 1 main road, 2 through road, 3 local road, 4 street. */
+export type RoadKind = 0 | 1 | 2 | 3 | 4;
+/** How wide each kind is drawn, in metres: wider than life, so it can be seen, but never as wide as the next kind up. */
+export const ROAD_WIDE: Record<RoadKind, number> = { 0: 38, 1: 31, 2: 25, 3: 19, 4: 12 };
 
-export interface MapRoad { kind: RoadKind; bridge: boolean; line: Line }
+/** A piece of road from one spot where roads meet to the next: those that end in the very same point are joined there, any others only cross. */
+export interface MapRoad {
+  kind: RoadKind;
+  /** -1 in a tunnel, 0 on the ground, 1 and up on a bridge: what is higher passes over what is lower. */
+  level: number;
+  line: Line;
+}
 
 export interface MapBuilding {
   /** Metres. */
@@ -130,7 +138,7 @@ export const metresBetween = ([aLat, aLng]: [number, number], [bLat, bLng]: [num
  * Whole numbers, each as the step from the one before, in as few bytes as it
  * takes: a city is about as big as a photo.
  * ------------------------------------------------------------------ */
-const VERSION = 1;
+export const VERSION = 2;
 
 class Writer {
   private bytes: number[] = [];
@@ -226,7 +234,7 @@ export const packCityMap = (map: CityMap): Uint8Array => {
     shapes.forEach((rings) => out.lines(rings));
   }
   out.count(map.roads.length);
-  map.roads.forEach(({ kind, bridge, line }) => out.count(kind * 2 + Number(bridge)).line(line));
+  map.roads.forEach(({ kind, level, line }) => out.count((level + 1) * 5 + kind).line(line));
   out.lines(map.rails).lines(map.cables).lines(map.boats);
   out.count(map.buildings.length);
   map.buildings.forEach(({ height, isGuess, rings }) => out.count(Math.round(height) * 2 + Number(isGuess)).lines(rings));
@@ -251,7 +259,7 @@ export const unpackCityMap = (bytes: Uint8Array): CityMap => {
   const [water, green] = [shapes(), shapes()];
   const roads = from.list((): MapRoad => {
     const code = from.count();
-    return { kind: Math.floor(code / 2) as RoadKind, bridge: code % 2 === 1, line: from.line() };
+    return { kind: (code % 5) as RoadKind, level: Math.floor(code / 5) - 1, line: from.line() };
   });
   const [rails, cables, boats] = [from.list(from.line), from.list(from.line), from.list(from.line)];
   const buildings = from.list((): MapBuilding => {

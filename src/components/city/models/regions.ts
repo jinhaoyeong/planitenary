@@ -35,6 +35,14 @@ export const regionOf = (country: string | undefined, at?: [lat: number, lng: nu
   return (at && BOXES.find(([, south, north, west, east]) => at[0] >= south && at[0] <= north && at[1] >= west && at[1] <= east)?.[0]) || 'north';
 };
 
+/** Where they drive on the left: by country, and for a city without one by where it lies. */
+const KEEP_LEFT = new Set('GB IE JP HK MO TH MY SG ID BN TL IN NP BT BD LK PK MV AU NZ PG FJ SB WS TO ZA NA BW ZW ZM MW MZ TZ KE UG LS SZ MU SC CY MT JM TT BB BS GY SR'.split(' '));
+const LEFT_BOXES: [south: number, north: number, west: number, east: number][] = [
+  [49.8, 61, -11, 2], [24, 46, 129.4, 146], [22.1, 22.6, 113.5, 114.5], [5.6, 20.5, 97.3, 105.7], [-11, 7.4, 95, 141], [5.5, 30.5, 67, 92.8], [23.5, 37, 61, 75], [-48, -10, 112, 180], [-35, -8.5, 11.5, 41], [-12, 4.3, 29.5, 42], [34.5, 35.8, 32, 34.7], [35.7, 36.1, 14.1, 14.6],
+];
+export const keepsLeft = (country: string | undefined, [lat, lng]: [lat: number, lng: number]): boolean =>
+  (country ? KEEP_LEFT.has(country.toUpperCase()) : LEFT_BOXES.some(([south, north, west, east]) => lat >= south && lat <= north && lng >= west && lng <= east));
+
 export interface RegionLook {
   houses: HouseLook[];
   /** How many floors its streets have. */

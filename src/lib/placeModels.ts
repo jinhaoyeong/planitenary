@@ -93,6 +93,8 @@ const BY_NAME: [RegExp, ModelName][] = [
   [/\b(bridge|puente|ponte|pont|brücke|jembatan|most|köprüsü)\b|brücke|大桥|桥$|橋$/i, 'bridge'],
   [/\b(lookout|viewpoint|observation deck|mirador|observatory|skydeck)\b|展望台|观景/i, 'lookout'],
   [/\btowers\b|skyscraper|high.?rises?|financial (district|centre|center)|world trade cent|\bcbd\b/i, 'highRises'],
+  [/\bclock ?tower|\bjam gadang|torre del reloj|uhrturm|时计台|時計台|시계탑/i, 'clockTower'],
+  [/钟楼|鐘樓|鐘楼/, 'bellTower'],
   [/\b(tower|torre|turm|menara|tour|torony)\b|タワー|타워/i, 'tower'],
   [/\b(fountain|fuente|fontana|fontaine)\b|喷泉/i, 'fountain'],
   [/\b(arch|arc|triumph\w*)\b|凯旋门/i, 'arch'],

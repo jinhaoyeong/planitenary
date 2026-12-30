@@ -2,7 +2,7 @@ import { cityCentre } from '../askMap';
 import { cityFile, wellKnownCities, UNNAMED_CITY } from '../cityPlaces';
 import type { ModelCity } from '../cityScenes';
 import { countryName, plainText } from '../countries';
-import { metresBetween, packCityMap, unpackCityMap, type CityMap, type MapFrame } from './format';
+import { metresBetween, packCityMap, unpackCityMap, type CityMap, type MapFrame, VERSION } from './format';
 import { GROUND_DETAIL, groundAround } from './frame';
 import type { MapDetail, MapSources } from './readMap';
 
@@ -47,7 +47,7 @@ const sources: MapSources = {
 };
 
 /** Maps read on this device, for the next time and for when there is no signal. */
-const SHELF = 'city-maps-3';
+const SHELF = 'city-maps-4';
 const shelfName = ({ lat, lng, half }: MapFrame) => `/cities/${lat.toFixed(4)},${lng.toFixed(4)},${half}.bin`;
 
 const loading = new Map<string, Promise<CityMap>>();
@@ -63,7 +63,8 @@ const once = (key: string, load: () => Promise<CityMap>) => {
 
 /** A well-known city, which comes with the app. */
 const loadKnownCity = (file: string) => once(file, async () => {
-  const response = await fetch(`/cities/${file}.bin`);
+  // The version is in the address, so that a phone never opens a kept file it can no longer read.
+  const response = await fetch(`/cities/${file}.bin?v=${VERSION}`);
   if (!response.ok) throw new Error(`The model of ${file} is missing (${response.status}).`);
   return unpackCityMap(new Uint8Array(await response.arrayBuffer()));
 });
@@ -73,8 +74,8 @@ const loadPlace = (frame: MapFrame, detail: MapDetail = { fine: 1500, most: 8000
   const name = shelfName(frame);
   return once(name, async () => {
     const shelf = 'caches' in window ? await caches.open(SHELF).catch(() => null) : null;
-    // What an older version kept lacks some buildings.
-    if (shelf) void caches.delete('city-maps-2').catch(() => {});
+    // What older versions kept has another road network.
+    if (shelf) for (const old of ['city-maps-2', 'city-maps-3']) void caches.delete(old).catch(() => {});
     const kept = await shelf?.match(name);
     if (kept) {
       try {
