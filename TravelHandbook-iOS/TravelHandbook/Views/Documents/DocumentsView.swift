@@ -21,6 +21,7 @@ struct DocumentsView: View {
     @State private var viewer: DocumentViewerState?
     @State private var sessionCategories: [String] = []
     @State private var isSaving = false
+    @State private var documentError: String?
     @State private var showFileImporter = false
 
     private let builtInCategories = ["Hotel", "Transport", "Flight", "Ticket", "General"]
@@ -28,6 +29,7 @@ struct DocumentsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             header
+            if let documentError { Text(documentError).foregroundStyle(.red) }
             if documents.isEmpty {
                 EmptyState(
                     systemImage: "doc.text",
@@ -300,6 +302,7 @@ struct DocumentsView: View {
             documents = []
             return
         }
+        documentError = nil
         documents = TripDocumentStore.load(itineraryId: id)
         Task { await syncFromCloudIfNeeded(itineraryId: id) }
     }
@@ -369,17 +372,24 @@ struct DocumentsView: View {
         let docId = editingDocument?.id ?? UUID().uuidString
         var files = existingFiles
 
-        for pending in importedFiles {
-            if let saved = try? TripDocumentStore.writeFile(
-                data: pending.data,
-                itineraryId: itineraryId,
-                documentId: docId,
-                fileName: pending.name,
-                mimeType: pending.type
-            ) {
+        do {
+            for pending in importedFiles {
+                let folder = (cloudEnabled ? (auth.user?.id ?? "") + "/" : "") + itineraryId
+                let saved = try TripDocumentStore.writeFile(
+                    data: pending.data, itineraryId: folder, documentId: docId + "/" + UUID().uuidString,
+                    fileName: pending.name, mimeType: pending.type
+                )
+                if cloudEnabled {
+                    try await SupabaseClient.shared.uploadObject(bucket: "trip-documents", path: saved.path,
+                        data: pending.data, contentType: pending.type)
+                }
                 files.append(saved)
             }
+        } catch {
+            documentError = error.localizedDescription
+            return
         }
+        guard session.activeItineraryId == itineraryId else { return }
 
         let document = TripDocument(
             id: docId,
@@ -391,6 +401,20 @@ struct DocumentsView: View {
             updatedAt: now
         )
 
+        if cloudEnabled {
+            guard let owner = auth.user?.id else { return }
+            var payload = documentCloudPayload(document)
+            payload["user_id"] = .string(owner)
+            payload["trip_id"] = .string(itineraryId)
+            do {
+                _ = try await SupabaseClient.shared.from("trip_documents").upsert(payload, onConflict: "id").execute()
+            } catch {
+                documentError = error.localizedDescription
+                return
+            }
+        }
+        guard session.activeItineraryId == itineraryId else { return }
+        documentError = nil
         if let index = documents.firstIndex(where: { $0.id == docId }) {
             documents[index] = document
         } else {
@@ -398,7 +422,6 @@ struct DocumentsView: View {
         }
         persist()
         showForm = false
-        await upsertToCloud(document)
     }
 
     private var resolvedCategory: String {
@@ -410,13 +433,23 @@ struct DocumentsView: View {
     }
 
     private func deleteDocument(_ doc: TripDocument) {
-        for file in doc.files {
-            TripDocumentStore.deleteFile(path: file.path)
-        }
-        documents.removeAll { $0.id == doc.id }
-        persist()
-        Task {
-            await deleteFromCloud(doc.id)
+        guard let id = session.activeItineraryId else { return }
+        Task { @MainActor in
+            if cloudEnabled {
+                guard let owner = auth.user?.id else { return }
+                do {
+                    _ = try await SupabaseClient.shared.from("trip_documents").delete()
+                        .eq("id", value: doc.id).eq("user_id", value: owner)
+                        .eq("trip_id", value: id).execute()
+                } catch {
+                    documentError = error.localizedDescription
+                    return
+                }
+            }
+            guard session.activeItineraryId == id else { return }
+            documents.removeAll { $0.id == doc.id }
+            persist()
+            for file in doc.files { TripDocumentStore.deleteFile(path: file.path) }
         }
     }
 
@@ -425,40 +458,30 @@ struct DocumentsView: View {
     }
 
     private func syncFromCloudIfNeeded(itineraryId: String) async {
-        guard cloudEnabled else { return }
+        guard cloudEnabled, let owner = auth.user?.id else { return }
+        let before = documents
         do {
-            let response = try await SupabaseClient.shared
-                .from("trip_documents")
-                .select("*")
-                .execute()
-            let rows = (try? JSONDecoder.supabase.decode([JSONAny].self, from: response.data)) ?? []
-            let decoded = rows.compactMap { decodeTripDocumentRow($0) }
-            if !decoded.isEmpty, documents.isEmpty {
-                documents = decoded
-                persist()
+            let response = try await SupabaseClient.shared.from("trip_documents").select("*")
+                .eq("user_id", value: owner).eq("trip_id", value: itineraryId)
+                .order("created_at", ascending: false).execute()
+            // TripDocument already declares snake_case coding keys.
+            let decoded = try JSONDecoder().decode([TripDocument].self, from: response.data)
+            guard session.activeItineraryId == itineraryId, auth.user?.id == owner,
+                  documents == before else { return }
+            documents = decoded
+            persist()
+            for file in decoded.flatMap({ $0.files }) where file.path.hasPrefix(owner + "/") {
+                guard session.activeItineraryId == itineraryId else { return }
+                let url = TripDocumentStore.fileURL(for: file.path)
+                if !FileManager.default.fileExists(atPath: url.path) {
+                    let bytes = try await SupabaseClient.shared.downloadObject(bucket: "trip-documents", path: file.path)
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try bytes.write(to: url, options: .atomic)
+                }
             }
         } catch {
-            // Best-effort cloud fetch
+            if session.activeItineraryId == itineraryId { documentError = error.localizedDescription }
         }
-        _ = itineraryId
-    }
-
-    private func upsertToCloud(_ document: TripDocument) async {
-        guard cloudEnabled else { return }
-        let payload = documentCloudPayload(document)
-        _ = try? await SupabaseClient.shared
-            .from("trip_documents")
-            .upsert(payload, onConflict: "id")
-            .execute()
-    }
-
-    private func deleteFromCloud(_ id: String) async {
-        guard cloudEnabled else { return }
-        _ = try? await SupabaseClient.shared
-            .from("trip_documents")
-            .delete()
-            .eq("id", value: id)
-            .execute()
     }
 
     private func documentCloudPayload(_ document: TripDocument) -> [String: JSONAny] {
@@ -484,11 +507,6 @@ struct DocumentsView: View {
         ]
     }
 
-    private func decodeTripDocumentRow(_ value: JSONAny) -> TripDocument? {
-        guard case .object = value else { return nil }
-        guard let data = try? JSONEncoder.supabase.encode(value) else { return nil }
-        return try? JSONDecoder.supabase.decode(TripDocument.self, from: data)
-    }
 }
 
 // MARK: - Storage
@@ -527,7 +545,12 @@ private enum TripDocumentStore {
     }
 
     static func fileURL(for path: String) -> URL {
-        rootDirectory().appendingPathComponent(path)
+        let root = rootDirectory().standardizedFileURL
+        let candidate = root.appendingPathComponent(path).standardizedFileURL
+        guard candidate.path.hasPrefix(root.path + "/") else {
+            return root.appendingPathComponent("invalid-path")
+        }
+        return candidate
     }
 
     static func writeFile(

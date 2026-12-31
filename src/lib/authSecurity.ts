@@ -31,7 +31,9 @@ export async function getMfaStatus(): Promise<MfaStatus> {
   );
   const currentLevel = aal?.currentLevel ?? null;
   const nextLevel = aal?.nextLevel ?? null;
-  const needsChallenge = currentLevel === 'aal1' && nextLevel === 'aal2';
+  if (!currentLevel || !nextLevel || !factors) throw new Error('Incomplete verification status');
+  const needsChallenge = currentLevel !== 'aal2' && (nextLevel === 'aal2' || verifiedFactors.length > 0);
+  if (needsChallenge && !verifiedFactors.length) throw new Error('Verification factor unavailable');
 
   return {
     currentLevel,

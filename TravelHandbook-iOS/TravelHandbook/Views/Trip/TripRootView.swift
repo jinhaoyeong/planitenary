@@ -304,11 +304,11 @@ struct TripRootView: View {
                     }
 
                     if SupabaseClient.shared.isConfigured, !auth.skipsCloudGates {
-                        PillButton(title: "Backup to Cloud", kind: .soft, isEnabled: !isRestoreBusy) {
+                        PillButton(title: "Back up itinerary to cloud", kind: .soft, isEnabled: !isRestoreBusy) {
                             Task {
                                 isRestoreBusy = true
                                 let ok = await tripSession.backupTripToCloud(auth: auth)
-                                restoreMessage = ok ? "Trip backup pushed to cloud." : "Cloud backup is not available."
+                                restoreMessage = ok ? "Itinerary version saved to cloud." : "Could not save the itinerary version. Check your connection and sign-in."
                                 isRestoreBusy = false
                             }
                         }

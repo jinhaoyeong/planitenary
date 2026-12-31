@@ -5,7 +5,7 @@ import { useSwipe } from '../hooks/useSwipe';
 import { X, ChevronLeft, ChevronRight, Trash2, Plus, ImagePlus, Edit3, Check, Camera } from 'lucide-react';
 import type { Itinerary, DayPhoto } from '../data';
 import { Picture } from './Picture';
-import { getAllPhotosForItinerary, savePhoto, deletePhoto, updatePhotoCaption, subscribeToPhotoChanges } from '../lib/photoStorage';
+import { syncAllPhotosFromRemote, getAllPhotosForItinerary, savePhoto, deletePhoto, updatePhotoCaption, subscribeToPhotoChanges } from '../lib/photoStorage';
 import { clsx } from 'clsx';
 import { PageHeader } from './ui/PageHeader';
 
@@ -39,14 +39,19 @@ export function PhotoWall({ itinerary }: Props) {
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [editingCaption, setEditingCaption] = useState(false);
+  const [lightboxIndex, changeLightbox] = useState<number | null>(null);
+  const [editingCaption, setEditingCaption] = useState<string | null>(null);
+  const setLightboxIndex = (index: number | null) => {
+    setEditingCaption(null);
+    changeLightbox(index);
+  };
   const [captionDraft, setCaptionDraft] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const loadAllPhotos = useCallback(async () => {
     setIsLoading(true);
     try {
+      await syncAllPhotosFromRemote(itinerary.id);
       const all = await getAllPhotosForItinerary(itinerary.id);
       setPhotosByDay(all);
     } catch (e) {
@@ -62,7 +67,13 @@ export function PhotoWall({ itinerary }: Props) {
 
   useEffect(() => {
     const unsub = subscribeToPhotoChanges(itinerary.id, loadAllPhotos);
-    return () => unsub?.();
+    window.addEventListener('retry-account-write', loadAllPhotos);
+    window.addEventListener('online', loadAllPhotos);
+    return () => {
+      unsub?.();
+      window.removeEventListener('retry-account-write', loadAllPhotos);
+      window.removeEventListener('online', loadAllPhotos);
+    };
   }, [itinerary.id, loadAllPhotos]);
 
   // Flatten for lightbox navigation
@@ -102,17 +113,24 @@ export function PhotoWall({ itinerary }: Props) {
   };
 
   const handleSavePhoto = async () => {
-    if (selectedFiles.length === 0) return;
+    if (!selectedDay || isSaving || selectedFiles.length === 0) return;
+    let completed = 0;
     setIsSaving(true);
     try {
       // Save all photos sequentially to avoid overloading storage/db at once
       for (const file of selectedFiles) {
         await savePhoto(itinerary.id, selectedDayNumber, file, caption || undefined);
+        completed++;
       }
       await loadAllPhotos();
       resetAddModal();
     } catch (e) {
       console.error('Failed to save photo:', e);
+      previewUrls.slice(0, completed).forEach(url => URL.revokeObjectURL(url));
+      setPreviewUrls(previewUrls.slice(completed));
+      setSelectedFiles(selectedFiles.slice(completed));
+      await loadAllPhotos();
+      window.alert('Some photos could not be saved. Only unsaved photos are selected for retry.');
     } finally {
       setIsSaving(false);
     }
@@ -142,15 +160,25 @@ export function PhotoWall({ itinerary }: Props) {
   const handleDelete = async () => {
     if (!currentLightbox) return;
     if (!window.confirm('Delete this photo?')) return;
-    await deletePhoto(itinerary.id, currentLightbox.dayNumber, currentLightbox.photo.id);
+    try {
+      await deletePhoto(itinerary.id, currentLightbox.dayNumber, currentLightbox.photo.id);
+    } catch {
+      window.alert('Could not delete the photo. Check storage and your connection.');
+      return;
+    }
     setLightboxIndex(null);
     loadAllPhotos();
   };
 
   const handleSaveCaption = async () => {
-    if (!currentLightbox) return;
-    await updatePhotoCaption(itinerary.id, currentLightbox.dayNumber, currentLightbox.photo.id, captionDraft);
-    setEditingCaption(false);
+    if (!currentLightbox || editingCaption !== currentLightbox.photo.id) return;
+    try {
+      await updatePhotoCaption(itinerary.id, currentLightbox.dayNumber, currentLightbox.photo.id, captionDraft);
+    } catch {
+      window.alert('The caption could not be saved or synced. Please retry.');
+      return;
+    }
+    setEditingCaption(null);
     loadAllPhotos();
   };
 
@@ -158,6 +186,7 @@ export function PhotoWall({ itinerary }: Props) {
   useEffect(() => {
     if (lightboxIndex === null) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key === 'Escape') setLightboxIndex(null);
       if (e.key === 'ArrowLeft' && lightboxIndex > 0) setLightboxIndex(lightboxIndex - 1);
       if (e.key === 'ArrowRight' && lightboxIndex < flatPhotos.length - 1) setLightboxIndex(lightboxIndex + 1);
@@ -206,7 +235,7 @@ export function PhotoWall({ itinerary }: Props) {
           ? `${totalPhotos} ${totalPhotos === 1 ? 'photo' : 'photos'} from ${sortedDayNumbers.length} ${sortedDayNumbers.length === 1 ? 'day' : 'days'}, sorted by day. Tap one to see it full screen.`
           : 'Your pictures from the trip, sorted by day. Shared between both phones.'}
         action={(
-          <button onClick={() => setShowAddModal(true)} className="pill-btn pill-primary">
+          <button disabled={!itinerary.days.length} onClick={() => { setSelectedDayNumber(itinerary.days[0].day); setShowAddModal(true); }} className="pill-btn pill-primary">
             <Plus className="w-4 h-4" />
             Add photo
           </button>
@@ -230,7 +259,7 @@ export function PhotoWall({ itinerary }: Props) {
         >
           <Camera className="w-10 h-10 mx-auto mb-3" style={{ color: 'var(--accent)' }} />
           <p className="text-base font-bold" style={{ color: 'var(--ink)' }}>No photos yet</p>
-          <p className="text-sm mt-1">Tap “Add photo” to start. Photos added inside a day show up here too.</p>
+          <p className="text-sm mt-1">{itinerary.days.length ? 'Tap “Add photo” to start. Photos added inside a day show up here too.' : 'Add a day to the plan before adding photos.'}</p>
         </div>
       )}
 
@@ -459,7 +488,7 @@ export function PhotoWall({ itinerary }: Props) {
               {/* Save */}
               <button
                 onClick={handleSavePhoto}
-                disabled={selectedFiles.length === 0 || isSaving}
+                disabled={!selectedDay || selectedFiles.length === 0 || isSaving}
                 className="w-full pill-btn pill-primary justify-center mt-2 disabled:opacity-50"
               >
                 {isSaving ? 'Saving...' : `Save ${selectedFiles.length > 0 ? selectedFiles.length : ''} to Wall`}
@@ -550,7 +579,7 @@ export function PhotoWall({ itinerary }: Props) {
             {/* Caption Bar */}
             <div className="absolute bottom-0 inset-x-0 p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] flex justify-center z-10">
               <div className="w-full max-w-2xl bg-black/40 backdrop-blur-md rounded-2xl p-4 border border-white/10">
-                {editingCaption ? (
+                {editingCaption === currentLightbox.photo.id ? (
                   <div className="flex gap-2">
                     <input
                       type="text"
@@ -561,7 +590,7 @@ export function PhotoWall({ itinerary }: Props) {
                       autoFocus
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') handleSaveCaption();
-                        if (e.key === 'Escape') setEditingCaption(false);
+                        if (e.key === 'Escape') setEditingCaption(null);
                       }}
                     />
                     <button
@@ -580,7 +609,7 @@ export function PhotoWall({ itinerary }: Props) {
                     <button
                       onClick={() => {
                         setCaptionDraft(currentLightbox.photo.caption || '');
-                        setEditingCaption(true);
+                        setEditingCaption(currentLightbox.photo.id);
                       }}
                       aria-label="Change the caption"
                       className="w-11 h-11 grid place-items-center rounded-xl bg-white/10 hover:bg-white/20 transition-colors shrink-0"

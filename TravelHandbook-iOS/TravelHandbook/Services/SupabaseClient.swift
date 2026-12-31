@@ -260,6 +260,13 @@ final class PostgrestQueryBuilder {
         upsert([row], onConflict: onConflict)
     }
 
+    func update(_ fields: [String: JSONAny]) throws -> PostgrestQueryBuilder {
+        method = "PATCH"
+        extraHeaders["Prefer"] = "return=representation"
+        body = try JSONEncoder().encode(fields)
+        return self
+    }
+
     func delete() -> PostgrestQueryBuilder {
         method = "DELETE"
         return self

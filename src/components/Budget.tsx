@@ -3,7 +3,10 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Plane, Hotel, Train, Utensils, Ticket, CreditCard, Edit2, Save, Plus, X, Wallet, Receipt } from 'lucide-react';
 import type { Itinerary } from '../data';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { refreshPlanCosts, type BudgetCategory, type BudgetItem } from '../lib/budgetPlans';
+import { queueRow, type AccountRow } from '../lib/accountRows';
+import { useAccountRow } from '../hooks/useAccountRow';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
 import { clsx } from 'clsx';
 import { useTripMoney } from '../hooks/useTripMoney';
@@ -18,18 +21,6 @@ import { PageHeader } from './ui/PageHeader';
 import { CurrencySelector, CompactCurrencySelector } from './CurrencySelector';
 import { useDayCountries } from '../hooks/useDayCountries';
 import { currencyOfCountry } from '../lib/countries';
-
-interface BudgetItem {
-  id: string;
-  label: string;
-  cost: string;
-}
-
-interface BudgetCategory {
-  min: number;
-  max: number;
-  items: BudgetItem[];
-}
 
 interface BudgetRange {
   min: number;
@@ -63,24 +54,6 @@ export interface CustomBudget {
   misc: BudgetCategory;
   expenses: ExpenseRecord[];
 }
-
-interface BudgetStorageMeta {
-  updatedAt: string;
-}
-
-const getBudgetStorageKey = (itineraryId: string) => `budget-${itineraryId}`;
-
-const getBudgetMetaStorageKey = (itineraryId: string) => `budget-meta-${itineraryId}`;
-
-const getTimestampValue = (value?: string) => {
-  const parsed = value ? Date.parse(value) : Number.NaN;
-  return Number.isNaN(parsed) ? 0 : parsed;
-};
-
-const persistBudgetToStorage = (itineraryId: string, budget: CustomBudget, updatedAt: string) => {
-  saveToStorage(getBudgetStorageKey(itineraryId), budget);
-  saveToStorage(getBudgetMetaStorageKey(itineraryId), { updatedAt });
-};
 
 const normalizeBudget = (budget: CustomBudget | null | undefined): CustomBudget | null => {
   if (!budget) return null;
@@ -340,13 +313,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
   const { home: homeCurrency, local: localCurrencies } = tripCurrencies(itinerary);
   /** What the trip's own plans are priced in when they name no currency. */
   const localCurrency = localCurrencies[0] ?? homeCurrency;
-  const [customBudget, setCustomBudget] = React.useState<CustomBudget>(() => createDefaultBudget(0, 0, 0, {
-    transport: { details: [] },
-    food: { details: [] },
-    activities: { details: [] }
-  }, homeCurrency, wallet));
-  /** Saved figures stay in the currency they were written in, whatever is showing. */
-  const budgetCurrency = customBudget.currency ?? LEGACY_BUDGET_CURRENCY;
+  const storageKey = 'budget-' + itinerary.id;
+  const [saved, setSaved] = React.useState(() => normalizeBudget(loadFromStorage<CustomBudget>(storageKey)));
+  const budgetCurrency = saved ? saved.currency ?? LEGACY_BUDGET_CURRENCY : homeCurrency;
   const money = useTripMoney(itinerary, [budgetCurrency]);
   const { display, rates } = money;
   const currencySymbol = money.label(display);
@@ -358,9 +327,6 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
   const [showAddItemModal, setShowAddItemModal] = React.useState(false);
   const [addItemCategory, setAddItemCategory] = React.useState<BudgetCategoryKey | null>(null);
   const [draftItem, setDraftItem] = React.useState({ label: '', cost: '' });
-  const budgetSyncReadyRef = React.useRef(false);
-  const hasLocalBudgetRef = React.useRef(false);
-
   /** Each day's own money, so a bare "Metro: 1500" on a day in Korea is won. */
   const { countryOf } = useDayCountries(itinerary);
   const dayCurrency = (dayNumber: number) => {
@@ -389,14 +355,14 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             const writtenIn = detectCurrency(activity.cost, [dayLocal, ...tripCurrenciesList]) ?? dayLocal;
             const costAtHome = convertCurrency(costAsWritten, writtenIn, homeCurrency, rates) ?? 0;
 
-            const item = { id: `auto-${day.day}-${i}`, label: activity.name, cost: activity.cost };
-            if (activity.type === 'travel') {
+            const item = { id: `auto-${day.day}-${activity.id ?? i}`, label: activity.name, cost: activity.cost };
+            if (activity.type === 'travel' || activity.type === 'flight') {
               transportCost += costAtHome;
               transportDetails.push(item);
-            } else if (activity.type === 'food') {
+            } else if (activity.type === 'food' || activity.type === 'cafe') {
               foodCost += costAtHome;
               foodDetails.push(item);
-            } else if (activity.type === 'sight' || activity.type === 'culture' || activity.type === 'nature') {
+            } else {
               activityCost += costAtHome;
               activityDetails.push(item);
             }
@@ -418,143 +384,47 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
   const foodAtHome = Math.ceil(costs.food.total);
   const activitiesAtHome = Math.ceil(costs.activities.total);
 
-  useEffect(() => {
-    budgetSyncReadyRef.current = false;
-    hasLocalBudgetRef.current = false;
-    const storageKey = getBudgetStorageKey(itinerary.id);
-    const saved = normalizeBudget(loadFromStorage<CustomBudget>(storageKey));
-    const savedMeta = loadFromStorage<BudgetStorageMeta>(getBudgetMetaStorageKey(itinerary.id));
-    const localUpdatedAt = savedMeta?.updatedAt;
-    const defaultBudget = createDefaultBudget(transportAtHome, foodAtHome, activitiesAtHome, costs, homeCurrency, wallet);
-    const initialBudget = saved || defaultBudget;
-    
-    // Set initial budget immediately
-    setCustomBudget(initialBudget);
+  const fromHome = (value: number) => homeCurrency === budgetCurrency ? value : Math.round(money.convert(value, homeCurrency, budgetCurrency));
+  const totals = {
+    transportation: fromHome(transportAtHome),
+    food: fromHome(foodAtHome),
+    activities: fromHome(activitiesAtHome),
+  };
+  const defaults = createDefaultBudget(totals.transportation, totals.food, totals.activities, costs, budgetCurrency, wallet);
+  const customBudget = { ...defaults, ...saved };
+  for (const part of ['transportation', 'food', 'activities'] as const) {
+    const old = saved?.[part];
+    const oldTotal = !old || old.plan ? 0 : Math.ceil(old.items.reduce((sum, item) => {
+      const day = /^auto-(\d+)-/.exec(item.id);
+      const values = numbersIn(item.cost);
+      if (!day || !values.length) return sum;
+      const currency = dayCurrency(Number(day[1]));
+      const written = detectCurrency(item.cost, [currency, ...knownCurrencies]) ?? currency;
+      return sum + money.convert(values.reduce((a, b) => a + b, 0) / values.length, written, budgetCurrency);
+    }, 0));
+    customBudget[part] = refreshPlanCosts(old, defaults[part], oldTotal, totals[part]);
+  }
 
-    const syncBudgetToSupabase = async (budget: CustomBudget, updatedAt: string) => {
-      const { error } = await supabase
-        .from('budgets')
-        .upsert({ id: itinerary.id, user_id: user?.id, data: budget, updated_at: updatedAt });
-      if (error) console.error('Error syncing budget:', error);
+  const row: AccountRow | null = user && isSupabaseConfigured() && !isDemoUser && !isLocalTestUser
+    ? { owner: user.id, table: 'budgets', id: itinerary.id, key: storageKey } : null;
+  useAccountRow(row, value => {
+    const next = normalizeBudget(value as CustomBudget);
+    if (next && saveToStorage(storageKey, next)) setSaved(next);
+  });
+  useEffect(() => {
+    const receive = (event: StorageEvent) => {
+      if (event.key === storageKey) setSaved(normalizeBudget(loadFromStorage<CustomBudget>(storageKey)));
     };
+    window.addEventListener('storage', receive);
+    return () => window.removeEventListener('storage', receive);
+  }, [storageKey]);
 
-    if (saved) {
-      hasLocalBudgetRef.current = true;
-    }
-
-    if (isSupabaseConfigured() && user && !isDemoUser && !isLocalTestUser) {
-      const fetchBudget = async () => {
-        const { data, error } = await supabase
-          .from('budgets')
-          .select('data, updated_at')
-          .eq('user_id', user.id)
-          .eq('id', itinerary.id)
-          .single();
-
-        if (data && data.data) {
-          const remoteBudget = normalizeBudget(data.data as CustomBudget) || defaultBudget;
-          const remoteUpdatedAt = data.updated_at || new Date().toISOString();
-          const shouldPreferLocal = Boolean(saved) && (!localUpdatedAt || getTimestampValue(localUpdatedAt) >= getTimestampValue(remoteUpdatedAt));
-
-          if (shouldPreferLocal && saved) {
-            const localSnapshotUpdatedAt = localUpdatedAt || new Date().toISOString();
-            persistBudgetToStorage(itinerary.id, saved, localSnapshotUpdatedAt);
-            hasLocalBudgetRef.current = true;
-            budgetSyncReadyRef.current = true;
-            await syncBudgetToSupabase(saved, localSnapshotUpdatedAt);
-            return;
-          }
-
-          setCustomBudget(remoteBudget);
-          persistBudgetToStorage(itinerary.id, remoteBudget, remoteUpdatedAt);
-          hasLocalBudgetRef.current = true;
-          budgetSyncReadyRef.current = true;
-        } else if (error && error.code === 'PGRST116') {
-          const fallbackBudget = saved || defaultBudget;
-          const fallbackUpdatedAt = localUpdatedAt || new Date().toISOString();
-          persistBudgetToStorage(itinerary.id, fallbackBudget, fallbackUpdatedAt);
-          hasLocalBudgetRef.current = true;
-          budgetSyncReadyRef.current = true;
-          await syncBudgetToSupabase(fallbackBudget, fallbackUpdatedAt);
-        } else if (error && error.code !== 'PGRST116') {
-          console.error('Error fetching budget:', error);
-          budgetSyncReadyRef.current = true; // allow local saving to proceed
-        }
-      };
-      fetchBudget();
-
-      const subscription = supabase
-        .channel('budgets')
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'budgets', filter: `id=eq.${itinerary.id}` }, (payload) => {
-          const nextPayload = payload.new as { data?: CustomBudget } | null;
-          if (nextPayload?.data) {
-            const newData = nextPayload.data;
-            const nextUpdatedAt = payload.commit_timestamp || new Date().toISOString();
-            setCustomBudget(prev => {
-              const isDifferent = JSON.stringify(newData) !== JSON.stringify(prev);
-              if (!isDifferent) return prev;
-              persistBudgetToStorage(itinerary.id, newData, nextUpdatedAt);
-              return newData;
-            });
-          }
-        })
-        .subscribe();
-
-      return () => {
-        subscription.unsubscribe();
-      };
-    }
-    if (!saved) {
-      persistBudgetToStorage(itinerary.id, defaultBudget, new Date().toISOString());
-      hasLocalBudgetRef.current = true;
-    }
-    // Delay marking ready to prevent the defaultBudget re-triggering the save hook below
-    // before the async loads complete.
-    setTimeout(() => {
-      budgetSyncReadyRef.current = true;
-    }, 100);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itinerary.id, transportAtHome, foodAtHome, activitiesAtHome, costs, homeCurrency, user?.id, isDemoUser, isLocalTestUser]); // Explicitly include dependencies
-
-  // The other phone (or another tab) changed this budget.
-  useEffect(() => {
-    const key = getBudgetStorageKey(itinerary.id);
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== key || !event.newValue) return;
-      const incoming = normalizeBudget(loadFromStorage<CustomBudget>(key));
-      if (!incoming) return;
-      hasLocalBudgetRef.current = true;
-      setCustomBudget((prev) => (JSON.stringify(prev) === JSON.stringify(incoming) ? prev : incoming));
-    };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [itinerary.id]);
-
-  useEffect(() => {
-    if (!budgetSyncReadyRef.current) return;
-    const updatedAt = new Date().toISOString();
-    
-    // Prevent overriding real data with defaults just because the initial sync isn't ready
-    if (!hasLocalBudgetRef.current && 
-        JSON.stringify(customBudget.food.items) === '[]' && 
-        JSON.stringify(customBudget.transportation.items) === '[]' && 
-        JSON.stringify(customBudget.activities.items) === '[]') return;
-        
-    persistBudgetToStorage(itinerary.id, customBudget, updatedAt);
-    hasLocalBudgetRef.current = true;
-    
-    if (isSupabaseConfigured() && user && !isDemoUser && !isLocalTestUser) {
-      const syncToSupabase = async () => {
-        const { error } = await supabase
-          .from('budgets')
-          .upsert({ id: itinerary.id, user_id: user.id, data: customBudget, updated_at: updatedAt });
-        
-        if (error) console.error('Error syncing budget:', error);
-      };
-      const timeout = setTimeout(syncToSupabase, 1000);
-      return () => clearTimeout(timeout);
-    }
-  }, [customBudget, itinerary.id, user?.id, isDemoUser, isLocalTestUser]);
+  const setCustomBudget = (update: (current: CustomBudget) => CustomBudget) => {
+    const next = update(customBudget);
+    if (!saveToStorage(storageKey, next)) return;
+    setSaved(next);
+    if (row) queueRow(row);
+  };
 
   const updateRange = (category: BudgetCategoryKey, type: 'min' | 'max', value: string) => {
     const numValue = parseInt(value) || 0;
@@ -724,9 +594,6 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
 
   const getItemEditAmount = (item: BudgetItem) => readItemCost(item)?.amount ?? 0;
   const getItemEditPrefix = (item: BudgetItem) => money.label(readItemCost(item)?.currency ?? display);
-
-  /** The trip's own plan totals are kept in the home currency; the budget may be in another. */
-  const fromHome = (valueAtHome: number) => homeCurrency === budgetCurrency ? valueAtHome : Math.round(money.convert(valueAtHome, homeCurrency, budgetCurrency));
 
   const getCategoryRange = (category: BudgetCategoryKey, fallbackMin: number, fallbackMax: number): BudgetRange => {
     const categoryData = customBudget[category];

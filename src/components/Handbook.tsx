@@ -10,6 +10,8 @@ import type { ActivityType, Itinerary } from '../data';
 import { Plus, Link as LinkIcon, Trash2, CheckCircle2, Edit2, Save, X, ExternalLink, BookOpen, ImagePlus, MapPin } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { isCloudSyncOn, isSharedFilePath, uploadSharedFile } from '../lib/cloudSync';
+import { ideaTime } from '../lib/planEdits';
+import { saveToStorage } from '../lib/storageResilience';
 import { useAuth } from '../contexts/AuthContext';
 import { PageHeader } from './ui/PageHeader';
 
@@ -196,7 +198,7 @@ export const Draft = ({
   blankCities?: ModelCity[];
   /** Keeps a sight picked before there are days. */
   onWish?: Adding['add'];
-  onItineraryChange?: (itinerary: Itinerary) => void;
+  onItineraryChange?: (itinerary: Itinerary) => boolean;
 }) => {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
   const [name, setName] = useState('');
@@ -211,7 +213,7 @@ export const Draft = ({
   const [readingDraft, setReadingDraft] = useState<DraftItem | null>(null);
   const [readerMode, setReaderMode] = useState<'rednote' | 'image' | null>(null);
   const [readingImageUrl, setReadingImageUrl] = useState<string | null>(null);
-  const [isDraftSyncAvailable, setIsDraftSyncAvailable] = useState(true);
+  const [isDraftSyncAvailable, setIsDraftSyncAvailable] = useState(() => !localStorage.getItem('local-restore:drafts-' + itinerary.id));
   const [useItineraryDraftStore, setUseItineraryDraftStore] = useState(false);
   const clientIdRef = useRef('draft-client-pending');
   const fallbackHydratedRef = useRef(false);
@@ -222,17 +224,7 @@ export const Draft = ({
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(drafts));
-    } catch (error) {
-      console.error('Failed to persist drafts, retrying with optimized media', error);
-      try {
-        const withoutInlineMedia = drafts.map(stripInlineMediaFromDraft);
-        localStorage.setItem(storageKey, JSON.stringify(withoutInlineMedia));
-      } catch (secondError) {
-        console.error('Failed to persist drafts after optimization', secondError);
-      }
-    }
+    if (drafts.length || localStorage.getItem(storageKey)) saveToStorage(storageKey, drafts);
   }, [drafts, storageKey]);
 
   useEffect(() => {
@@ -310,7 +302,7 @@ export const Draft = ({
     if (!isSupabaseConfigured() || !user || isDemoUser || isLocalTestUser || !isDraftSyncAvailable) return;
     const { error } = await supabase.from('draft_items').upsert(toDraftRecord(item));
     if (error) {
-      if (error.code === '42P01' || error.code === '42703' || error.code === '42501') {
+      if (error.code === 'PGRST205' || error.code === '42P01' || error.code === '42703' || error.code === '42501') {
         setIsDraftSyncAvailable(false);
         setUseItineraryDraftStore(true);
       }
@@ -327,7 +319,7 @@ export const Draft = ({
       .eq('user_id', user.id)
       .eq('itinerary_id', itinerary.id);
     if (error) {
-      if (error.code === '42P01' || error.code === '42703' || error.code === '42501') {
+      if (error.code === 'PGRST205' || error.code === '42P01' || error.code === '42703' || error.code === '42501') {
         setIsDraftSyncAvailable(false);
         setUseItineraryDraftStore(true);
       }
@@ -351,7 +343,7 @@ export const Draft = ({
       if (!active) return;
 
       if (error) {
-        if (error.code === '42P01' || error.code === '42703' || error.code === '42501') {
+        if (error.code === 'PGRST205' || error.code === '42P01' || error.code === '42703' || error.code === '42501') {
           setIsDraftSyncAvailable(false);
           setUseItineraryDraftStore(true);
         }
@@ -408,7 +400,7 @@ export const Draft = ({
       clearInterval(pollId);
       channel.unsubscribe();
     };
-  }, [itinerary.id, isDraftSyncAvailable, user?.id, isDemoUser, isLocalTestUser]);
+  }, [itinerary.id, isDraftSyncAvailable, user, isDemoUser, isLocalTestUser]);
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !user || isDemoUser || isLocalTestUser || !useItineraryDraftStore) return;
@@ -471,7 +463,7 @@ export const Draft = ({
       clearInterval(pollId);
       channel.unsubscribe();
     };
-  }, [fallbackDraftStoreId, itinerary.id, useItineraryDraftStore, user?.id, isDemoUser, isLocalTestUser]);
+  }, [fallbackDraftStoreId, itinerary.id, useItineraryDraftStore, user, isDemoUser, isLocalTestUser]);
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !user || isDemoUser || isLocalTestUser || !useItineraryDraftStore || !fallbackHydratedRef.current) return;
@@ -487,7 +479,7 @@ export const Draft = ({
       }
     }, 300);
     return () => clearTimeout(timeoutId);
-  }, [drafts, fallbackDraftStoreId, useItineraryDraftStore, user?.id, isDemoUser, isLocalTestUser]);
+  }, [drafts, fallbackDraftStoreId, useItineraryDraftStore, user, isDemoUser, isLocalTestUser]);
 
   const updateDraftPreview = async (id: string, linkValue: string) => {
     const normalized = toSafeHttpLink(linkValue);
@@ -722,8 +714,10 @@ export const Draft = ({
     const stop = ideaStops.find(({ key }) => key === ideaKey(item.id));
     const type = item.type === 'other' && stop ? typeForLook(modelForStop(item.name, 'other', stop.look)) : item.type;
     // Its day may have been taken out since; without any days it stays an idea.
-    const into = itinerary.days.find((plan) => plan.day === item.day) ?? itinerary.days[itinerary.days.length - 1];
-    if (!into) return;
+    const into = itinerary.days.find((plan) => plan.day === item.day);
+    if (!into) return window.alert('Edit this idea and choose an available day first.');
+    const time = ideaTime(item.time);
+    if (time === null) return window.alert('Edit the time first. Use 15:00, 3 pm or leave it blank.');
     const updatedItinerary: Itinerary = {
       ...itinerary,
       days: itinerary.days.map((plan) => {
@@ -734,7 +728,8 @@ export const Draft = ({
           activities: [
             ...plan.activities,
             {
-              time: item.time,
+              time,
+              screenshotUrls: item.screenshotUrls,
               name: item.name,
               description: detail || 'Added from Ideas',
               type,
@@ -744,8 +739,7 @@ export const Draft = ({
         };
       })
     };
-    onItineraryChange?.(updatedItinerary);
-    localStorage.setItem(`itinerary-${itinerary.id}`, JSON.stringify(updatedItinerary));
+    if (!onItineraryChange?.(updatedItinerary)) return;
     removeDraft(item.id, { skipConfirm: true });
   };
   /* Where an idea stands, and choosing another spot for it on the model. */

@@ -1,3 +1,4 @@
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { useEffect, useMemo, useState } from 'react';
 import type { Itinerary } from '../data';
 import { useAuth } from '../contexts/AuthContext';
@@ -27,9 +28,20 @@ const BUDGET_PARTS = ['flights', 'accommodation', 'transportation', 'food', 'act
 
 /** What each part of the trip holds right now, for the trip's front page. Follows changes from the other phone. */
 export function useTripCounts(itinerary: Itinerary): TripCounts {
-  const { user, isDemoUser } = useAuth();
+  const { user, isDemoUser, isLocalTestUser } = useAuth();
   const { id } = itinerary;
   const documentsKey = `documents-${isDemoUser ? 'demo' : user?.id ?? 'local'}-${id}`;
+  const owner = isSupabaseConfigured() && !isDemoUser && !isLocalTestUser ? user?.id : undefined;
+  const [remoteDocs, setRemoteDocs] = useState<{ key: string; count: number }>();
+  useEffect(() => {
+    if (!owner) return;
+    let active = true;
+    void supabase.from('trip_documents').select('id', { count: 'exact', head: true })
+      .eq('user_id', owner).eq('trip_id', id).then(({ count, error }) => {
+        if (active && !error && count !== null) setRemoteDocs({ key: documentsKey, count });
+      });
+    return () => { active = false; };
+  }, [owner, id, documentsKey]);
   const keys = useMemo(
     () => [`checklist-data-${id}`, `drafts-${id}`, `budget-${id}`, documentsKey],
     [id, documentsKey],
@@ -67,7 +79,7 @@ export function useTripCounts(itinerary: Itinerary): TripCounts {
   return {
     places: itinerary.days.reduce((count, day) => count + day.activities.filter((activity) => activity.location || activity.type !== 'travel').length, 0),
     ideas: saved.ideas,
-    documents: saved.documents,
+    documents: owner && remoteDocs?.key === documentsKey ? remoteDocs.count : saved.documents,
     checklistDone: saved.checklistDone,
     checklistTotal: saved.checklistTotal,
     budgetFrom: total === null ? null : `${money.label(money.display)}${money.amount(money.convert(total, budgetCurrency))}`,

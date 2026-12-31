@@ -77,17 +77,20 @@ export const PhotoGallery = ({
 
     setUploadProgress(0);
     const totalFiles = validFiles.length;
+    const failed: string[] = [];
 
     for (let i = 0; i < validFiles.length; i++) {
       try {
         await savePhoto(itineraryId, dayNumber, validFiles[i]);
         setUploadProgress(((i + 1) / totalFiles) * 100);
       } catch (error) {
+        failed.push(validFiles[i].name);
         console.error('Failed to upload photo:', error);
       }
     }
 
     await loadPhotos();
+    if (failed.length) window.alert('Please retry these photos — ' + failed.join(', '));
     setTimeout(() => setUploadProgress(null), 500);
   }, [itineraryId, dayNumber, loadPhotos]);
 
@@ -111,6 +114,7 @@ export const PhotoGallery = ({
   }, []);
 
   const handleDeletePhoto = async (photoId: string) => {
+    if (!window.confirm('Delete this photo?')) return;
     try {
       await deletePhoto(itineraryId, dayNumber, photoId);
       setPhotos((prev) => prev.filter((p) => p.id !== photoId));
@@ -125,6 +129,7 @@ export const PhotoGallery = ({
       }
     } catch (error) {
       console.error('Failed to delete photo:', error);
+      window.alert('Could not delete photo. Please retry.');
     }
   };
 
@@ -137,6 +142,7 @@ export const PhotoGallery = ({
       setEditingCaptionId(null);
     } catch (error) {
       console.error('Failed to update caption:', error);
+      window.alert('Could not update caption. Please retry.');
     }
   };
 
@@ -153,6 +159,7 @@ export const PhotoGallery = ({
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (selectedPhotoIndex === null) return;
+      if (editingCaptionId && e.key !== 'Escape') return;
       if (e.key === 'ArrowLeft') navigatePhoto('prev');
       if (e.key === 'ArrowRight') navigatePhoto('next');
       if (e.key === 'Escape') {

@@ -1,6 +1,8 @@
 export type ActivityType = 'food' | 'sight' | 'culture' | 'walk' | 'nature' | 'travel' | 'flight' | 'cafe' | 'shop' | 'nightlife' | 'other';
 
 export interface Activity {
+  id?: string;
+  screenshotUrls?: string[];
   time: string;
   name: string;
   description: string;
@@ -40,6 +42,7 @@ export interface DayPhoto {
 }
 
 export interface DayPlan {
+  id?: string;
   day: number;
   date: string;
   city: string;

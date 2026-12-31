@@ -327,6 +327,7 @@ const writeQuietly = (key: string, value: string | null) => {
 
 const clearPending = (key: string) => {
   pending.delete(key);
+  if (status.tooBig.includes(key)) setStatus({ tooBig: status.tooBig.filter(item => item !== key) });
   savePending();
   remove(BASE_PREFIX + key);
 };
@@ -438,7 +439,7 @@ async function pushOne(key: string) {
     });
 
     if (response.status === 413) {
-      clearPending(key);
+      // Keep the unsent revision and its base for a later retry.
       if (!status.tooBig.includes(key)) setStatus({ tooBig: [...status.tooBig, key] });
       return;
     }
@@ -525,7 +526,8 @@ async function round() {
         console.warn('Sync task failed', error);
       }
     }
-    setStatus({ state: 'synced', lastSynced: Date.now() });
+    if (pending.size || status.tooBig.length) setStatus({ state: 'error' });
+    else setStatus({ state: 'synced', lastSynced: Date.now() });
   } catch (error) {
     if (error instanceof Locked) {
       handleLocked();

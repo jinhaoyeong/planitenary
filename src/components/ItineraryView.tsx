@@ -8,7 +8,7 @@ import { countryFlag, countryInSentence, countryName, currencyOfCountry } from '
 import { useDayCountries } from '../hooks/useDayCountries';
 import { setFocusedCountry } from '../hooks/useFocusedCountry';
 import { useMinuteClock } from '../hooks/useMinuteClock';
-import { activityMoment, dayAfterTrip, insertDayAfter, longDayDate, movePlan, removeDayAt, setDayCity, tripDates, tripMoment, withDays, withStarterTitles } from '../lib/tripCalendar';
+import { addDays, fromIsoDate, toIsoDate, activityMoment, dayAfterTrip, insertDayAfter, longDayDate, movePlan, removeDayAt, setDayCity, tripDates, tripMoment, withDays, withStarterTitles } from '../lib/tripCalendar';
 import type { SearchResult } from '../lib/askMap';
 import { TodayCard } from './TodayCard';
 import { TripHome, type TripTab } from './TripHome';
@@ -27,7 +27,7 @@ import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, ChevronL
 import { itineraries } from '../data';
 import type { Itinerary, Activity, ActivityType, DayPhoto, DayPlan } from '../data';
 import { clsx } from 'clsx';
-import { getPhotos, subscribeToPhotoChanges, syncAllPhotosFromRemote } from '../lib/photoStorage';
+import { getAllPhotosForItinerary, subscribeToPhotoChanges, syncAllPhotosFromRemote } from '../lib/photoStorage';
 import { PhotoGallery } from './PhotoGallery';
 import { hapticSuccess } from '../lib/haptics';
 import { useSwipe } from '../hooks/useSwipe';
@@ -198,6 +198,13 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, spot, onPlace, isEd
   localMap?: LocalMapLink;
 }) => {
   const [editedActivity, setEditedActivity] = useState(activity);
+  const original = useRef(activity);
+  const saveEdit = () => {
+    const changes = Object.fromEntries(Object.entries(editedActivity).filter(
+      ([field, value]) => value !== original.current[field as keyof Activity],
+    ));
+    onEdit?.({ ...activity, ...changes });
+  };
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isMoodOpen, setIsMoodOpen] = useState(false);
@@ -616,7 +623,7 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, spot, onPlace, isEd
         <div className="flex flex-wrap items-center gap-2.5 pt-1">
           <button
             type="button"
-            onClick={() => onEdit?.({ ...editedActivity, rating: normalizeActivityRating(editedActivity.rating) })}
+            onClick={saveEdit}
             className="pill-btn pill-primary"
           >
             <Check className="w-4 h-4" aria-hidden="true" /> Save
@@ -819,6 +826,9 @@ const ActivityItem = ({ activity, number, isUpClose, onLook, spot, onPlace, isEd
           </div>
         )}
 
+        {activity.screenshotUrls?.map((url, index) => (
+          <img key={url} src={url} alt={`Saved screenshot ${index + 1}`} loading="lazy" className="my-2 max-h-80 rounded-lg object-contain" />
+        ))}
         {activity.voiceNote?.dataUrl && (
           <div className="mb-3 flex flex-col sm:flex-row sm:items-center gap-2 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 px-2.5 py-2">
             <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-300 whitespace-nowrap">Voice note ({activity.voiceNote.durationSec}s)</span>
@@ -1103,6 +1113,15 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [placeQuery, setPlaceQuery] = useState('');
+  const searchVersion = useRef(0);
+  const closeAdd = () => {
+    searchVersion.current++;
+    setShowAddModal(false);
+    setPlaceQuery('');
+    setSearchResults([]);
+    setIsSearching(false);
+  };
   const [selectedDay, setSelectedDay] = useState<number | null>(null);
   /** Where the page was when a day was opened, to come back to. */
   const overviewScrollRef = useRef(0);
@@ -1110,8 +1129,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   const [focusedStop, setFocusedStop] = useState<string | null>(null);
   const openDay = (day: number) => {
     overviewScrollRef.current = window.scrollY;
-    setSelectedDay(day);
-    setFocusedStop(null);
+    showDay(day);
   };
   const isDayOpen = selectedDay !== null;
   useLayoutEffect(() => {
@@ -1123,26 +1141,29 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!searchQuery.trim()) return;
+    if (!placeQuery.trim()) return;
+    const version = ++searchVersion.current;
     
     setIsSearching(true);
     try {
-      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(searchQuery)}&limit=5&addressdetails=1`);
+      const response = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(placeQuery)}&limit=5&addressdetails=1`);
       const data = await response.json();
-      setSearchResults(data);
+      if (version === searchVersion.current) setSearchResults(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error("Search failed", err);
     } finally {
-      setIsSearching(false);
+      if (version === searchVersion.current) setIsSearching(false);
     }
   };
 
   const [isEditingMode, setIsEditingMode] = useState(false);
   const [editingActivityIndex, setEditingActivityIndex] = useState<number | null>(null);
+  const [isTitleEditing, setIsTitleEditing] = useState(false);
   const [seenHomeSignal, setSeenHomeSignal] = useState(homeSignal);
   if (seenHomeSignal !== homeSignal) {
     setSeenHomeSignal(homeSignal);
     overviewScrollRef.current = 0;
+    setIsTitleEditing(false);
     setSelectedDay(null);
     setIsEditingMode(false);
     setEditingActivityIndex(null);
@@ -1152,11 +1173,13 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     setSeenStop(openStop);
     if (openStop) {
       overviewScrollRef.current = 0;
+      setIsTitleEditing(false);
+      setIsEditingMode(false);
+      setEditingActivityIndex(null);
       setSelectedDay(dayOfKey(openStop.key));
       setFocusedStop(openStop.key);
     }
   }
-  const [isTitleEditing, setIsTitleEditing] = useState(false);
   const [editedTitle, setEditedTitle] = useState('');
   const [editedName, setEditedName] = useState('');
   const [editedDescription, setEditedDescription] = useState('');
@@ -1192,6 +1215,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   const [seenTrip, setSeenTrip] = useState(initialItinerary.id);
   if (seenTrip !== initialItinerary.id) {
     setSeenTrip(initialItinerary.id);
+    setIsTitleEditing(false);
     setSelectedDay(null);
     setFocusedStop(null);
     setEditingActivityIndex(null);
@@ -1199,57 +1223,27 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     setDayPhotos({});
   }
 
-  // Load photos for all days when itinerary changes
+  // One album read per refresh, even on a long itinerary.
   useEffect(() => {
-    const loadAllPhotos = async () => {
-      const photos: Record<number, DayPhoto[]> = {};
-      for (const day of customItinerary.days) {
-        try {
-          const dayPhotos = await getPhotos(customItinerary.id, day.day);
-          if (dayPhotos.length > 0) {
-            photos[day.day] = dayPhotos;
-          }
-        } catch (e) {
-          console.error(`Failed to load photos for day ${day.day}:`, e);
-        }
+    let request = 0;
+    const id = customItinerary.id;
+    const load = async () => {
+      const current = ++request;
+      try {
+        await syncAllPhotosFromRemote(id);
+        const photos = await getAllPhotosForItinerary(id);
+        if (current === request) setDayPhotos(photos);
+      } catch (error) {
+        console.error('Could not load trip photos', error);
       }
-      setDayPhotos(photos);
     };
-    loadAllPhotos();
-  }, [customItinerary.id, customItinerary.days]);
-
-  // Subscribe to real-time photo changes from other devices
-  useEffect(() => {
-    const loadAllPhotos = async () => {
-      const photos: Record<number, DayPhoto[]> = {};
-      for (const day of customItinerary.days) {
-        try {
-          const dayPhotos = await getPhotos(customItinerary.id, day.day);
-          if (dayPhotos.length > 0) {
-            photos[day.day] = dayPhotos;
-          }
-        } catch (e) {
-          console.error(`Failed to load photos for day ${day.day}:`, e);
-        }
-      }
-      setDayPhotos(photos);
-    };
-
-    // Sync all photos from remote on mount
-    syncAllPhotosFromRemote(customItinerary.id).then(() => {
-      loadAllPhotos();
-    });
-
-    // Subscribe to real-time changes
-    const unsubscribe = subscribeToPhotoChanges(customItinerary.id, () => {
-      loadAllPhotos();
-    });
-
+    void load();
+    const unsubscribe = subscribeToPhotoChanges(id, load);
     return () => {
+      request++;
       unsubscribe();
     };
   }, [customItinerary.id]);
-
 
   const getDayIndexByNumber = (dayNumber: number | null) => {
     if (dayNumber === null) return -1;
@@ -1269,7 +1263,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
       return;
     }
 
-    const updatedTime = normalizeTimeInput(updated.time) || '09:00';
+    const updatedTime = updated.time === '' ? '' : normalizeTimeInput(updated.time) || '09:00';
     // Another place now: the spot of the one before is not its own.
     const before = targetDay.activities[activityIndex];
     if (updated.coordinates && String(updated.coordinates) === String(before.coordinates) && !isStillThere(before.name, updated.name)) updated = { ...updated, coordinates: undefined };
@@ -1332,9 +1326,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
       setFocusedStop(key);
       window.setTimeout(() => showStopCard(key), 450);
     }
-    setShowAddModal(false);
-    setSearchQuery('');
-    setSearchResults([]);
+    closeAdd();
   };
 
   const handleDeleteActivity = (dayNumber: number, activityIndex: number) => {
@@ -1382,12 +1374,13 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     setShowAddModal(true);
   };
 
+  const template = itineraries.find(i => i.id === initialItinerary.id);
   const resetToDefault = () => {
+    if (!template) return;
     if (window.confirm('Reset all changes to default itinerary? This cannot be undone.')) {
-      const defaultItinerary = itineraries.find(i => i.id === initialItinerary.id) || initialItinerary;
+      const defaultItinerary = template;
       setCustomItinerary(defaultItinerary);
       onItineraryChange?.(defaultItinerary);
-      localStorage.removeItem(`itinerary-${initialItinerary.id}`);
       setIsEditingMode(false);
     }
   };
@@ -1413,17 +1406,18 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
 
   useEffect(() => {
     const firstDayNumber = customItinerary.days[0]?.day ?? null;
+    const missing = (day: number | null) => !customItinerary.days.some(item => item.day === day);
 
-    if (selectedDay !== null && getDayIndexByNumber(selectedDay) < 0) {
+    if (selectedDay !== null && missing(selectedDay)) {
       setSelectedDay(firstDayNumber);
       setEditingActivityIndex(null);
     }
 
-    if (getDayIndexByNumber(dayForModal) < 0 && firstDayNumber !== null) {
+    if (missing(dayForModal) && firstDayNumber !== null) {
       setDayForModal(firstDayNumber);
     }
 
-    if (galleryDay !== null && getDayIndexByNumber(galleryDay) < 0) {
+    if (galleryDay !== null && missing(galleryDay)) {
       setGalleryDay(firstDayNumber);
     }
   }, [customItinerary.days, selectedDay, dayForModal, galleryDay]);
@@ -1436,7 +1430,13 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   }, [currentDay, editingActivityIndex]);
 
   /** Another day, seen whole. */
-  const showDay = (day: number) => {
+  const showDay = (day: number | null) => {
+    setIsTitleEditing(false);
+    setEditingActivityIndex(null);
+    setIsEditingMode(false);
+    setIsPlanningDayTrip(false);
+    setEditingDateIndex(null);
+    setEditingCityIndex(null);
     setSelectedDay(day);
     setFocusedStop(null);
   };
@@ -1452,11 +1452,11 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
       }
     },
   });
-  const sortedCurrentActivities = currentDay
+  const sortedCurrentActivities = useMemo(() => currentDay
     ? currentDay.activities
       .map((activity, originalIndex) => ({ activity, originalIndex }))
       .sort((a, b) => getTimeSortValue(a.activity.time) - getTimeSortValue(b.activity.time))
-    : [];
+    : [], [currentDay]);
 
   const routeRealityChecks = useMemo(() => {
     const visitingActivities = sortedCurrentActivities
@@ -1667,12 +1667,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   };
 
   /** Puts a new list of days in place and saves it. */
-  const saveDays = (days: DayPlan[], extra: Partial<Itinerary> = {}, { deferSave = false } = {}) => {
+  const saveDays = (days: DayPlan[], extra: Partial<Itinerary> = {}) => {
     const updatedItinerary = { ...withDays(customItinerary, withStarterTitles(days)), ...extra };
     setCustomItinerary(updatedItinerary);
-    // After a drag, saving waits a moment so the drop animation stays smooth.
-    if (deferSave) window.setTimeout(() => onItineraryChange?.(updatedItinerary), 50);
-    else onItineraryChange?.(updatedItinerary);
+    onItineraryChange?.(updatedItinerary);
   };
 
   /** A sight tapped on the model goes on the day. */
@@ -1787,7 +1785,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
   const onDragEnd = (result: { source: { index: number }; destination?: { index: number } | null }) => {
     if (!result.destination || result.source.index === result.destination.index) return;
     hapticSuccess();
-    saveDays(movePlan(customItinerary.days, result.source.index, result.destination.index), {}, { deferSave: true });
+    saveDays(movePlan(customItinerary.days, result.source.index, result.destination.index));
   };
 
   /** Opens the plan for changing, with the trip's details filled in as they are. */
@@ -1796,6 +1794,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
     setEditedDescription(isAutoDescription(customItinerary.description) ? '' : customItinerary.description);
     setEditedCities(customItinerary.cities.join(', '));
     setEditedMarqueeItems((customItinerary.marqueeItems ?? []).filter((item) => !TEMPLATE_STRIP_WORDS.includes(item)).join(', '));
+    setEditingDateIndex(null);
+    setEditingCityIndex(null);
     setIsEditingMode(true);
   };
 
@@ -1841,7 +1841,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               {isEditingMode ? 'Done' : 'Edit plan'}
             </button>
             
-            {isEditingMode && (
+            {isEditingMode && template && (
               <button
                 onClick={resetToDefault}
                 className="pill-btn pill-sm pill-ghost"
@@ -1894,6 +1894,20 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                     placeholder="Street food, Old town, Sunsets"
                   />
                   <span className="mt-1 block text-xs normal-case tracking-normal" style={{ color: 'var(--ink-muted)' }}>Separate with commas. Leave empty for no strip.</span>
+                </label>
+                <label className="sm:col-span-2 text-sm font-semibold">
+                  Set consecutive dates starting on
+                  <input type="date" className="editorial-input mt-1" onChange={(event) => {
+                    const start = fromIsoDate(event.target.value);
+                    if (!start) return;
+                    if (dayDates.size && !window.confirm('Replace all day dates with consecutive dates?')) {
+                      event.target.value = '';
+                      return;
+                    }
+                    saveDays(customItinerary.days.map((day, index) => ({
+                      ...day, date: toIsoDate(addDays(start, index)),
+                    })), { startDate: toIsoDate(start), coverYear: String(start.getFullYear()) });
+                  }} />
                 </label>
                 <button
                   type="button"
@@ -2026,19 +2040,19 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                               </div>
                             </div>
                             
-                            {isEditingMode && editingDateIndex === index ? (
+                            {isEditingMode && editingDateIndex === day.day ? (
                               <div className="flex items-center gap-1.5">
                                 <input
                                   autoFocus
                                   type="text"
                                   value={editedDate}
                                   onChange={(e) => setEditedDate(e.target.value)}
-                                  onKeyDown={(e) => e.key === 'Enter' && handleDateEdit(index)}
+                                  onKeyDown={(e) => e.key === 'Enter' && handleDateEdit(getDayIndexByNumber(day.day))}
                                   placeholder="e.g. Apr 23"
                                   className="editorial-input is-compact w-24" style={{ fontWeight: 700 }}
                                 />
                                 <button 
-                                  onClick={() => handleDateEdit(index)}
+                                  onClick={() => handleDateEdit(getDayIndexByNumber(day.day))}
                                   aria-label="Save the date"
                                   className="w-10 h-10 grid place-items-center rounded-xl"
                                   style={{ color: 'var(--accent)' }}
@@ -2057,7 +2071,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                                 onClick={() => {
                                   if (isEditingMode) {
                                     setEditedDate(day.date);
-                                    setEditingDateIndex(index);
+                                    setEditingDateIndex(day.day);
                                   }
                                 }}
                               >
@@ -2168,7 +2182,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                             )}
                             onClick={() => !isEditingMode && openDay(day.day)}
                           >
-                            {isEditingMode && editingCityIndex === index ? (
+                            {isEditingMode && editingCityIndex === day.day ? (
                               <div className="flex items-center gap-1.5">
                                 <MapPin className="w-4 h-4 text-slate-400" />
                                 <input
@@ -2179,10 +2193,10 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                                   onKeyDown={(e) => {
                                     if (e.key === 'Enter') {
                                       e.preventDefault();
-                                      handleCityEdit(index);
+                                      handleCityEdit(getDayIndexByNumber(day.day));
                                     }
                                   }}
-                                  onBlur={() => handleCityEdit(index)}
+                                  onBlur={() => handleCityEdit(getDayIndexByNumber(day.day))}
                                   className="editorial-input is-compact w-24"
                                   onClick={(e) => e.stopPropagation()}
                                 />
@@ -2197,7 +2211,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                                   if (isEditingMode) {
                                     e.stopPropagation();
                                     setEditedCity(day.city);
-                                    setEditingCityIndex(index);
+                                    setEditingCityIndex(day.day);
                                   }
                                 }}
                               >
@@ -2320,7 +2334,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
         </div>
         <div className="flex justify-center">
           <button
-            onClick={() => setSelectedDay(null)}
+            onClick={() => showDay(null)}
             className="px-4 py-2 rounded-3xl text-sm font-medium"
             style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-ink)' }}
           >
@@ -2341,14 +2355,14 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
           <button
-            onClick={() => setSelectedDay(null)}
+            onClick={() => showDay(null)}
             className="pill-btn pill-sm pill-ghost !pl-2"
           >
             <ChevronLeft className="w-4 h-4" /> All days
           </button>
           <div className="flex items-center gap-2">
             <button
-              onClick={() => setIsEditingMode(!isEditingMode)}
+              onClick={() => { setIsTitleEditing(false); setEditingActivityIndex(null); setIsEditingMode(!isEditingMode); }}
               aria-pressed={isEditingMode}
               className={clsx('pill-btn pill-sm', isEditingMode ? 'pill-primary' : 'pill-ghost')}
             >
@@ -2525,7 +2539,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: idx * 0.08, duration: 0.4, ease: 'easeOut' }}
-                key={`${activity.name}-${activity.time}-${originalIndex}`}
+                key={activity.id || `${activity.name}-${activity.time}-${originalIndex}`}
                 id={`stop-${stopKey(currentDay.day, originalIndex)}`}
                 className={clsx('relative clears-stage', isEditingMode && '[&_h4]:pr-11')}
               >
@@ -2547,6 +2561,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                 )}
                 <div className="relative">
                 <ActivityItem
+                  key={isEditingMode && editingActivityIndex === originalIndex ? 'editor' : 'view'}
                   activity={activity}
                   number={idx + 1}
                   isUpClose={focusedStop === stopKey(currentDay.day, originalIndex)}
@@ -2624,7 +2639,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
-              onClick={() => setShowAddModal(false)}
+              onClick={closeAdd}
             />
             <motion.div 
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -2633,7 +2648,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
               className="bg-white dark:bg-slate-900 w-full max-w-md rounded-2xl shadow-2xl p-6 relative z-10 border border-slate-100 dark:border-slate-800"
             >
               <button 
-                onClick={() => setShowAddModal(false)}
+                onClick={closeAdd}
                 aria-label="Close"
                 className="absolute top-2.5 right-2.5 w-11 h-11 grid place-items-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 transition-colors"
               >
@@ -2647,8 +2662,8 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                   <form onSubmit={handleSearch} className="relative">
                     <input
                       type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      value={placeQuery}
+                      onChange={(e) => setPlaceQuery(e.target.value)}
                       placeholder="Search for a place"
                       className="editorial-input w-full" style={{ paddingLeft: '2.5rem' }}
                     />
@@ -2680,7 +2695,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                               place: placeFromAddress(place.display_name) ?? prev.place
                             }));
                             setSearchResults([]);
-                            setSearchQuery('');
+                            setPlaceQuery('');
                           }}
                         >
                           <h4 className="font-bold text-slate-900 dark:text-white text-sm line-clamp-1">{place.display_name.split(',')[0]}</h4>
@@ -2706,7 +2721,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                                 place: placeFromAddress(place.display_name) ?? prev.place
                               }));
                               setSearchResults([]);
-                              setSearchQuery('');
+                              setPlaceQuery('');
                             }}
                             className="flex-1 min-h-10 bg-emerald-700 text-white text-[13px] font-bold rounded-xl hover:bg-emerald-800 flex items-center justify-center gap-1.5 transition-colors"
                           >

@@ -13,11 +13,16 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
+  return <AccountTheme key={user?.id} children={children} />;
+}
+
+function AccountTheme({ children }: { children: React.ReactNode }) {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
   const cloudReadyRef = useRef(false);
   const [theme, setTheme] = useState<Theme>(() => {
     // 1. Prioritize user's manual selection from localStorage
-    const savedTheme = localStorage.getItem('theme') as Theme;
+    const savedTheme = (localStorage.getItem('theme-' + user?.id) ?? localStorage.getItem('theme')) as Theme;
     if (savedTheme) {
       return savedTheme;
     }
@@ -67,9 +72,6 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     cloudReadyRef.current = false;
     if (!user) return;
     const accountKey = `theme-${user.id}`;
-    const accountTheme = localStorage.getItem(accountKey) as Theme | null;
-    if (accountTheme === 'light' || accountTheme === 'dark') setTheme(accountTheme);
-
     if (!isSupabaseConfigured() || isDemoUser || isLocalTestUser) {
       cloudReadyRef.current = true;
       return;
@@ -86,7 +88,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       cloudReadyRef.current = true;
     });
     return () => { mounted = false; };
-  }, [user?.id, isDemoUser, isLocalTestUser]);
+  }, [user, isDemoUser, isLocalTestUser]);
 
   useEffect(() => {
     if (!user || !cloudReadyRef.current) return;
@@ -101,7 +103,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (error) console.error('Failed to save cloud theme preference:', error);
     }, 500);
     return () => window.clearTimeout(timeoutId);
-  }, [theme, user?.id, isDemoUser, isLocalTestUser]);
+  }, [theme, user, isDemoUser, isLocalTestUser]);
 
   const toggleTheme = () => {
     setTheme((prev) => {

@@ -14,6 +14,8 @@ struct DashboardView: View {
 
     @State private var tripPendingDelete: TripItem?
     @State private var tripPendingRename: TripItem?
+    @State private var openingTrip: String?
+    @State private var remoteChoice: Itinerary?
     @State private var renameDraft = ""
 
     private let pageSize = 10
@@ -23,6 +25,10 @@ struct DashboardView: View {
             VStack(alignment: .leading, spacing: 24) {
                 header
                 startNewTripCard
+                if let errorMessage, !trips.isEmpty {
+                    Text(errorMessage).foregroundStyle(.red)
+                }
+                if openingTrip != nil { ProgressView("Opening trip…") }
 
                 if isLoading, trips.isEmpty {
                     ProgressView("Loading trips…")
@@ -76,14 +82,14 @@ struct DashboardView: View {
             await reloadTrips()
         }
         .confirmationDialog(
-            "Delete this trip?",
+            showsCloudPagination ? "Archive this trip?" : "Delete this trip?",
             isPresented: Binding(
                 get: { tripPendingDelete != nil },
                 set: { if !$0 { tripPendingDelete = nil } }
             ),
             titleVisibility: .visible
         ) {
-            Button("Delete Trip", role: .destructive) {
+            Button(showsCloudPagination ? "Archive" : "Delete Trip", role: .destructive) {
                 if let trip = tripPendingDelete {
                     Task { await deleteTrip(trip) }
                 }
@@ -91,7 +97,17 @@ struct DashboardView: View {
             }
             Button("Cancel", role: .cancel) { tripPendingDelete = nil }
         } message: {
-            Text("This removes the trip from your dashboard and clears local budget and draft data.")
+            Text(showsCloudPagination ? "This hides the trip from all active trip shelves. The data is kept." : "This removes the trip from your dashboard and clears local budget and draft data.")
+        }
+        .confirmationDialog("This device has a different copy. Which should open?", isPresented: Binding(
+            get: { remoteChoice != nil }, set: { if !$0 { remoteChoice = nil } }
+        ), presenting: remoteChoice) { remote in
+            Button("Keep device edits") { openDeviceCopy(remote.id) }
+            Button("Replace device copy with cloud version", role: .destructive) {
+                LocalStore.saveItinerary(remote)
+                openDeviceCopy(remote.id)
+            }
+            Button("Cancel", role: .cancel) {}
         }
         .alert("Rename trip", isPresented: Binding(
             get: { tripPendingRename != nil },
@@ -195,7 +211,7 @@ struct DashboardView: View {
                         tripPendingRename = trip
                         renameDraft = trip.name
                     }
-                    Button("Delete", role: .destructive) {
+                    Button(showsCloudPagination ? "Archive" : "Delete", role: .destructive) {
                         tripPendingDelete = trip
                     }
                 } label: {
@@ -246,23 +262,58 @@ struct DashboardView: View {
         return date.formatted(date: .abbreviated, time: .shortened)
     }
 
-    private func openTrip(_ id: String) {
+    private func openDeviceCopy(_ id: String) {
+        guard LocalStore.loadItinerary(id: id) != nil else {
+            errorMessage = "Could not read the trip on this device."
+            return
+        }
         tripSession.itineraryOwnerHint = auth.user?.id
         tripSession.openTrip(id: id)
     }
 
-    private func startNewTrip() {
-        guard let user = auth.user else { return }
-        let newId = "trip-\(Int(Date().timeIntervalSince1970 * 1000))"
-        let starter = Itinerary.starter(id: newId)
-        LocalStore.saveItinerary(starter)
-        LocalStore.upsertLocalTrip(ownerId: user.id, itinerary: starter)
-        Task {
-            if showsCloudPagination {
-                await upsertCloudTrip(starter, userId: user.id)
+    private func openTrip(_ id: String) {
+        guard let owner = auth.user?.id, openingTrip == nil else { return }
+        guard showsCloudPagination else { openDeviceCopy(id); return }
+        openingTrip = id
+        Task { @MainActor in
+            defer { openingTrip = nil }
+            do {
+                let row = try await SupabaseClient.shared.from("itineraries")
+                    .select("data").eq("id", value: id).eq("user_id", value: owner).maybeSingle()
+                guard let data = row?["data"] else { throw CocoaError(.fileReadCorruptFile) }
+                let trip = try JSONDecoder.supabase.decode(Itinerary.self, from: JSONEncoder().encode(data))
+                guard trip.id == id else { throw CocoaError(.fileReadCorruptFile) }
+                guard auth.user?.id == owner else { return }
+                if let local = LocalStore.loadItinerary(id: id), local != trip {
+                    remoteChoice = trip
+                } else {
+                    LocalStore.saveItinerary(trip)
+                    openDeviceCopy(id)
+                }
+            } catch {
+                guard auth.user?.id == owner else { return }
+                errorMessage = "Could not load this trip from the cloud."
+                if LocalStore.loadItinerary(id: id) != nil { openDeviceCopy(id) }
             }
         }
-        openTrip(newId)
+    }
+
+    private func startNewTrip() {
+        guard let user = auth.user, openingTrip == nil else { return }
+        let starter = Itinerary.starter(id: "trip-" + UUID().uuidString)
+        openingTrip = starter.id
+        Task { @MainActor in
+            defer { openingTrip = nil }
+            do {
+                if showsCloudPagination { try await createCloudTrip(starter, userId: user.id) }
+                guard auth.user?.id == user.id else { return }
+                LocalStore.saveItinerary(starter)
+                LocalStore.upsertLocalTrip(ownerId: user.id, itinerary: starter)
+                openDeviceCopy(starter.id)
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 
     @MainActor
@@ -306,8 +357,9 @@ struct DashboardView: View {
             let from = page * pageSize
             let to = from + pageSize - 1
             let (rows, total): ([CloudItineraryRow], Int?) = try await SupabaseClient.shared
-                .from("itineraries")
-                .select("id,data,updated_at")
+                .from("trip_registry")
+                .select("id,title,day_count,updated_at")
+                .eq("status", value: "active")
                 .eq("user_id", value: user.id)
                 .order("updated_at", ascending: false)
                 .range(from: from, to: to)
@@ -348,12 +400,17 @@ struct DashboardView: View {
         guard let user = auth.user else { return }
 
         if showsCloudPagination {
-            _ = try? await SupabaseClient.shared.from("itineraries").delete().eq("id", value: trip.id).execute()
-            _ = try? await SupabaseClient.shared.from("budgets").delete().eq("id", value: trip.id).execute()
-            _ = try? await SupabaseClient.shared.from("draft_items").delete().eq("itinerary_id", value: trip.id).execute()
+            do {
+                _ = try await SupabaseClient.shared.from("trip_registry")
+                    .update(["status": .string("archived")]).eq("id", value: trip.id)
+                    .eq("user_id", value: user.id).maybeSingle()
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        } else {
+            LocalStore.wipeTripLocalData(tripId: trip.id)
         }
-
-        LocalStore.wipeTripLocalData(tripId: trip.id)
         LocalStore.removeLocalTrip(ownerId: user.id, tripId: trip.id)
         trips.removeAll { $0.id == trip.id }
 
@@ -367,13 +424,31 @@ struct DashboardView: View {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let user = auth.user else { return }
 
+        if showsCloudPagination {
+            do {
+                let row = try await SupabaseClient.shared.from("itineraries")
+                    .select("data,updated_at").eq("id", value: trip.id).eq("user_id", value: user.id).maybeSingle()
+                guard case .object(var fields)? = row?["data"], let previous = row?["updated_at"]?.stringValue else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                fields["name"] = .string(trimmed)
+                let now = JSONAny.string(ISO8601DateFormatter().string(from: Date()))
+                _ = try await SupabaseClient.shared.from("itineraries")
+                    .update(["data": .object(fields), "updated_at": now])
+                    .eq("id", value: trip.id).eq("user_id", value: user.id)
+                    .eq("updated_at", value: previous).maybeSingle()
+                _ = try await SupabaseClient.shared.from("trip_registry")
+                    .update(["title": .string(trimmed), "updated_at": now])
+                    .eq("id", value: trip.id).eq("user_id", value: user.id).maybeSingle()
+            } catch {
+                errorMessage = error.localizedDescription
+                return
+            }
+        }
         if var itinerary = LocalStore.loadItinerary(id: trip.id) {
             itinerary.name = trimmed
             LocalStore.saveItinerary(itinerary)
             LocalStore.upsertLocalTrip(ownerId: user.id, itinerary: itinerary)
-            if showsCloudPagination {
-                await upsertCloudTrip(itinerary, userId: user.id)
-            }
         }
 
         if let index = trips.firstIndex(where: { $0.id == trip.id }) {
@@ -392,37 +467,37 @@ struct DashboardView: View {
         }
     }
 
-    private func upsertCloudTrip(_ itinerary: Itinerary, userId: String) async {
-        guard SupabaseClient.shared.isConfigured else { return }
-        guard let data = try? JSONEncoder.supabase.encode(itinerary),
-              let json = try? JSONDecoder.supabase.decode(JSONAny.self, from: data) else { return }
-
+    private func createCloudTrip(_ itinerary: Itinerary, userId: String) async throws {
+        let json = try JSONDecoder().decode(JSONAny.self, from: JSONEncoder().encode(itinerary))
         let row: [String: JSONAny] = [
             "id": .string(itinerary.id),
             "user_id": .string(userId),
             "data": json,
             "updated_at": .string(ISO8601DateFormatter().string(from: Date())),
         ]
-        _ = try? await SupabaseClient.shared.from("itineraries").upsert(row, onConflict: "id").execute()
+        _ = try await SupabaseClient.shared.from("itineraries").upsert(row, onConflict: "id").execute()
+        let summary: [String: JSONAny] = [
+            "id": .string(itinerary.id), "user_id": .string(userId),
+            "title": .string(itinerary.name), "description": .string(itinerary.description),
+            "status": .string("active"), "day_count": .int(itinerary.days.count),
+            "city_count": .int(itinerary.cities.count)
+        ]
+        _ = try await SupabaseClient.shared.from("trip_registry").upsert(summary, onConflict: "id").execute()
     }
 }
 
 private struct CloudItineraryRow: Decodable {
     let id: String
-    let data: Itinerary?
+    let title: String
+    let dayCount: Int
     let updatedAt: String?
-
-    enum CodingKeys: String, CodingKey {
-        case id, data
-        case updatedAt = "updated_at"
-    }
 
     var asTripItem: TripItem {
         TripItem(
             id: id,
-            name: data?.name.isEmpty == false ? data!.name : "Untitled Trip",
-            cities: data?.cities ?? [],
-            days: data?.days.count ?? 0,
+            name: title,
+            cities: LocalStore.loadItinerary(id: id)?.cities ?? [],
+            days: dayCount,
             updatedAt: updatedAt ?? ISO8601DateFormatter().string(from: Date())
         )
     }

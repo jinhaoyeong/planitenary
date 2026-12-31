@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react';
+import { currentRevision, pendingRow } from '../lib/accountRows';
+import { saveToStorage } from '../lib/storageResilience';
+import { useCallback, useEffect, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { ArrowRight, Archive, CalendarDays, MapPin, Pencil, Plus, RefreshCw } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -79,7 +81,7 @@ const readLocalTrips = (userId: string, keyFor: KeyFor): TripSummary[] => {
 };
 
 export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor }: TripDashboardProps) {
-  const { user, isDemoUser, isLocalTestUser } = useAuth();
+  const { user, isDemoUser, isLocalTestUser, signOut } = useAuth();
   const [trips, setTrips] = useState<TripSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -101,7 +103,7 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
     localStorage.setItem(localTripsKey(user.id), JSON.stringify(kept));
   };
 
-  const loadTrips = async () => {
+  const loadTrips = useCallback(async () => {
     if (!user) return;
     setLoading(true);
     setError(null);
@@ -133,9 +135,12 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
       })));
     }
     setLoading(false);
-  };
+  }, [user, localOnly, storageKeyFor]);
 
-  useEffect(() => { void loadTrips(); }, [user?.id, localOnly]);
+  useEffect(() => {
+    const timer = window.setTimeout(() => void loadTrips(), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadTrips]);
 
   // The other phone (or another tab) added, renamed or changed a trip.
   useEffect(() => {
@@ -157,17 +162,30 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
         ?? (summary.id === pinnedTrip?.id ? pinnedTrip : createBlankItinerary(summary.id)));
       return;
     }
+    const key = storageKeyFor(summary.id);
+    const local = readStoredTrip(storageKeyFor, summary.id);
+    if (local && pendingRow({ owner: user.id, id: summary.id, table: 'itineraries', key })) {
+      onOpenTrip(local);
+      return;
+    }
     const { data, error: queryError } = await supabase
       .from('itineraries')
-      .select('data')
+      .select('data,updated_at')
       .eq('id', summary.id)
       .eq('user_id', user.id)
       .maybeSingle();
-    if (queryError) {
+    const row = { owner: user.id, id: summary.id, table: 'itineraries' as const, key };
+    if (pendingRow(row) || !currentRevision(row, data?.updated_at)) {
+      const recent = readStoredTrip(storageKeyFor, summary.id);
+      if (recent) return onOpenTrip(recent);
+    }
+    if (queryError || !Array.isArray(data?.data?.days)) {
+      if (local) return onOpenTrip(local);
       setError('That trip could not be opened.');
       return;
     }
-    onOpenTrip(data?.data as Itinerary || createBlankItinerary(summary.id));
+    saveToStorage(key, data.data);
+    onOpenTrip(data.data as Itinerary);
   };
 
   const createTrip = async (places: TripPlacesValue) => {
@@ -180,14 +198,26 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
 
     if (localOnly) {
       const next = [summary, ...readLocalTrips(user.id, storageKeyFor)];
+      if (!saveToStorage(storageKeyFor(itinerary.id), itinerary)) {
+        setCreating(false);
+        setError('Could not save the trip on this device.');
+        return;
+      }
       persistLocalTrips(next);
-      localStorage.setItem(storageKeyFor(itinerary.id), JSON.stringify(itinerary));
       setTrips(next);
       onOpenTrip(itinerary);
       setCreating(false);
       return;
     }
 
+    const { error: itineraryError } = await supabase.from('itineraries').insert({
+      id: itinerary.id, user_id: user.id, data: itinerary,
+    });
+    if (itineraryError) {
+      setCreating(false);
+      setError('The new trip could not be saved. Please try again.');
+      return;
+    }
     const { error: registryError } = await supabase.from('trip_registry').insert({
       id: itinerary.id,
       user_id: user.id,
@@ -197,14 +227,9 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
       day_count: 0,
       city_count: 0,
     });
-    const { error: itineraryError } = await supabase.from('itineraries').insert({
-      id: itinerary.id,
-      user_id: user.id,
-      data: itinerary,
-    });
-    if (registryError || itineraryError) {
+    if (registryError) {
       setError('The new trip could not be saved. Please try again.');
-      console.error('Failed to create trip:', registryError || itineraryError);
+      console.error('Failed to create trip:', registryError);
     } else {
       setTrips((current) => [summary, ...current]);
       onOpenTrip(itinerary);
@@ -265,6 +290,7 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
             Open a trip, or start planning a new one.
           </p>
         </div>
+        {!isDemoUser && <button className="pill-btn pill-ghost" onClick={() => void signOut()}>Sign out</button>}
         <button className="pill-btn pill-primary inline-flex items-center justify-center gap-2" onClick={() => setAskingPlaces(true)} disabled={creating}>
           {creating ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
           New trip
@@ -285,7 +311,8 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
       ) : (
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           {shelf.map((trip) => (
-            <motion.button key={trip.id} whileTap={{ scale: 0.99 }} onClick={() => void openTrip(trip)} className="text-left editorial-card card-press overflow-hidden flex flex-col" style={{ boxShadow: 'var(--shadow-lift)' }}>
+            <motion.article key={trip.id} whileTap={{ scale: 0.99 }} className="relative text-left editorial-card card-press overflow-hidden flex flex-col" style={{ boxShadow: 'var(--shadow-lift)' }}>
+              <button aria-label={'Open trip ' + trip.title} className="absolute inset-0 z-10 focus-visible:outline-offset-[-4px]" onClick={() => void openTrip(trip)} />
               <TripCover trip={trip} builtInCover={coverFor?.(trip.id)} />
               <div className="p-5 flex-1 flex flex-col">
               <h2 className="font-display text-xl leading-snug">{trip.title}</h2>
@@ -299,16 +326,16 @@ export function TripDashboard({ onOpenTrip, storageKeyFor, pinnedTrip, coverFor 
               </span>
               {trip.id !== pinned?.id && (
               <div className="flex gap-5 mt-3 pt-2" style={{ borderTop: '2px solid var(--border)' }}>
-                <span role="button" tabIndex={0} onClick={(event) => void renameTrip(event, trip)} className="inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+                <button type="button" onClick={(event) => void renameTrip(event, trip)} className="relative z-20 inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold" style={{ color: 'var(--ink)' }}>
                   <Pencil className="w-4 h-4" aria-hidden="true" /> Rename
-                </span>
-                <span role="button" tabIndex={0} onClick={(event) => void archiveTrip(event, trip)} className="inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold" style={{ color: 'var(--ink)' }}>
+                </button>
+                <button type="button" onClick={(event) => void archiveTrip(event, trip)} className="relative z-20 inline-flex items-center gap-1.5 min-h-10 text-sm font-semibold" style={{ color: 'var(--ink)' }}>
                   <Archive className="w-4 h-4" aria-hidden="true" /> Archive
-                </span>
+                </button>
               </div>
               )}
               </div>
-            </motion.button>
+            </motion.article>
           ))}
         </div>
       )}

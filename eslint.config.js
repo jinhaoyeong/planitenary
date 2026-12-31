@@ -20,4 +20,10 @@ export default defineConfig([
       globals: globals.browser,
     },
   },
+  {
+    files: ['src/contexts/{Currency,Auth}Context.tsx'],
+    rules: {
+      'react-refresh/only-export-components': ['error', { allowConstantExport: true, allowExportNames: ['useAuth', 'hasAuthCallbackUrl', 'useCurrency'] }],
+    },
+  },
 ])

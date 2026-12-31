@@ -5,7 +5,7 @@
  * the other phone's. Whatever only one side changed is kept; when both
  * changed the very same thing, this phone's version wins. Lists of things
  * with an `id` (trips, expenses, checklist items, drafts, photos) are matched
- * by id, so both phones' additions survive; other lists (days, activities)
+ * by id, so both phones' additions survive. Older lists without IDs
  * are lined up by content, like a text merge.
  */
 
@@ -42,7 +42,7 @@ export function merge3(base: Json | undefined, local: Json, remote: Json): Json 
   if (isRecord(local) && isRecord(remote)) return mergeRecords(isRecord(base) ? base : undefined, local, remote);
   if (Array.isArray(local) && Array.isArray(remote)) {
     const baseList = Array.isArray(base) ? base : undefined;
-    if (local.length > 0 && remote.length > 0 && hasIds(local) && hasIds(remote) && (!baseList || hasIds(baseList))) {
+    if (hasIds(local) && hasIds(remote) && (!baseList || hasIds(baseList))) {
       return mergeById(baseList, local, remote);
     }
     // Without the starting copy there's no telling an addition from a removal.
@@ -165,6 +165,10 @@ function mergeSequences(base: Json[], local: Json[], remote: Json[]): Json[] {
     else if (same(r, b)) out.push(...l);
     else if (same(l, r)) out.push(...l);
     else if (b.length === 0) out.push(...l, ...r); // both added something here: keep both
+    // Legacy records may predate IDs. Match an unchanged prefix before
+    // resolving the other side's edits, keeping any concurrently added tail.
+    else if (l.length === b.length && r.length > b.length && same(r.slice(0, b.length), b)) out.push(...l, ...r.slice(b.length));
+    else if (r.length === b.length && l.length > b.length && same(l.slice(0, b.length), b)) out.push(...r, ...l.slice(b.length));
     else if (l.length === r.length) l.forEach((item, k) => out.push(merge3(b.length === l.length ? b[k] : undefined, item, r[k])));
     else out.push(...l);
   };
@@ -200,7 +204,23 @@ export function mergeSaved(base: string | null | undefined, local: string | null
   if (remote === null) return local;
   try {
     const parse = (value: string) => JSON.parse(value) as Json;
-    const merged = merge3(base == null ? undefined : parse(base), parse(local), parse(remote));
+    const before = base == null ? undefined : parse(base);
+    const mine = parse(local);
+    const theirs = parse(remote);
+    // The first update from both upgraded clients may still have an older
+    // common ancestor. Give that copy the same legacy IDs used on load.
+    if (isRecord(before) && Array.isArray(before.days) &&
+        isRecord(mine) && Array.isArray(mine.days) && hasIds(mine.days) &&
+        isRecord(theirs) && Array.isArray(theirs.days) && hasIds(theirs.days)) {
+      before.days.forEach((day, index) => {
+        if (!isRecord(day) || !Array.isArray(day.activities)) return;
+        day.id ??= 'day-' + index;
+        day.activities.forEach((stop, position) => {
+          if (isRecord(stop)) stop.id ??= 'stop-' + index + '-' + position;
+        });
+      });
+    }
+    const merged = merge3(before, mine, theirs);
     return JSON.stringify(merged);
   } catch {
     return local;

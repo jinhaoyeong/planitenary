@@ -44,11 +44,11 @@ function NextStep({ itinerary, counts, now, onOpenTab, onOpenDay, onEditPlan }: 
 
   const total = itinerary.days.length;
   const empty = itinerary.days.filter((day) => day.activities.length === 0);
-  const dated = tripDates(itinerary, now).size > 0;
+  const dated = tripDates(itinerary, now).size === total;
   const left = counts.checklistTotal - counts.checklistDone;
   const parts = [
     { done: empty.length === 0, text: `${total - empty.length} of ${plural(total, 'day')} planned`, share: (total - empty.length) / total },
-    { done: dated, text: dated ? 'Dates set' : 'No dates yet', share: dated ? 1 : 0 },
+    { done: dated, text: dated ? 'Dates set' : 'Dates incomplete', share: dated ? 1 : 0 },
     { done: left === 0, text: `${counts.checklistDone} of ${counts.checklistTotal} ticked off`, share: counts.checklistTotal ? counts.checklistDone / counts.checklistTotal : 1 },
   ];
   const ready = Math.round((parts.reduce((sum, part) => sum + part.share, 0) / parts.length) * 100);

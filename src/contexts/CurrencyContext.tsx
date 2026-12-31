@@ -19,10 +19,15 @@ const CURRENCY_STORAGE_KEY = 'selected-currency';
 const isCurrencyCode = (value: unknown): value is CurrencyCode => typeof value === 'string' && /^[A-Z]{3}$/.test(value);
 
 export function CurrencyProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
+  return <AccountCurrency key={user?.id} children={children} />;
+}
+
+function AccountCurrency({ children }: { children: React.ReactNode }) {
   const { user, isDemoUser, isLocalTestUser } = useAuth();
   const cloudReadyRef = useRef(false);
   const [preferredCurrency, setPreferredState] = useState<CurrencyCode | null>(() => {
-    const saved = localStorage.getItem(CURRENCY_STORAGE_KEY);
+    const saved = localStorage.getItem('selected-currency-' + user?.id) ?? localStorage.getItem(CURRENCY_STORAGE_KEY);
     return isCurrencyCode(saved) ? saved : null;
   });
   const [rates, setRates] = useState<ExchangeRates>(initialRates);
@@ -65,8 +70,6 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
     cloudReadyRef.current = false;
     if (!user) return;
     const accountKey = `selected-currency-${user.id}`;
-    const accountCurrency = localStorage.getItem(accountKey);
-    if (isCurrencyCode(accountCurrency)) setPreferredState(accountCurrency);
     if (!isSupabaseConfigured() || isDemoUser || isLocalTestUser) {
       cloudReadyRef.current = true;
       return;
@@ -83,7 +86,7 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
       cloudReadyRef.current = true;
     });
     return () => { mounted = false; };
-  }, [user?.id, isDemoUser, isLocalTestUser]);
+  }, [user, isDemoUser, isLocalTestUser]);
 
   useEffect(() => {
     if (!user || !cloudReadyRef.current || !preferredCurrency) return;
@@ -98,7 +101,7 @@ export function CurrencyProvider({ children }: { children: ReactNode }) {
       if (error) console.error('Failed to save cloud currency preference:', error);
     }, 500);
     return () => window.clearTimeout(timeoutId);
-  }, [preferredCurrency, user?.id, isDemoUser, isLocalTestUser]);
+  }, [preferredCurrency, user, isDemoUser, isLocalTestUser]);
 
   return (
     <CurrencyContext.Provider value={{ rates, refreshRates, preferredCurrency, setPreferredCurrency }}>

@@ -161,51 +161,29 @@ final class TripSession: ObservableObject {
 
     // MARK: - Cloud sync stubs
 
-    func refreshItineraryFromCloud(auth: AuthViewModel) async {
-        guard let id = activeItineraryId,
-              let user = auth.user,
-              !auth.skipsCloudGates,
-              SupabaseClient.shared.isConfigured else { return }
-
-        do {
-            let row = try await SupabaseClient.shared
-                .from("itineraries")
-                .select("data")
-                .eq("id", value: id)
-                .eq("user_id", value: user.id)
-                .maybeSingle()
-            if let data = row?["data"], let remote = decodeItinerary(from: data) {
-                itinerary = remote
-                LocalStore.saveItinerary(remote)
-            }
-        } catch {
-            // Keep local copy when cloud refresh fails.
-        }
-    }
-
-    func syncItineraryToCloud(auth: AuthViewModel) async {
-        guard let id = activeItineraryId,
-              let itinerary,
-              let user = auth.user,
-              !auth.skipsCloudGates,
-              SupabaseClient.shared.isConfigured else { return }
-
-        let payload: [String: JSONAny] = [
-            "id": .string(id),
-            "user_id": .string(user.id),
-            "data": encodeItineraryJSON(itinerary),
-            "updated_at": .string(ISO8601DateFormatter().string(from: Date())),
-        ]
-
-        _ = try? await SupabaseClient.shared
-            .from("itineraries")
-            .upsert(payload, onConflict: "id")
-            .execute()
-    }
-
     func backupTripToCloud(auth: AuthViewModel) async -> Bool {
-        await syncItineraryToCloud(auth: auth)
-        return SupabaseClient.shared.isConfigured && !auth.skipsCloudGates
+        guard let id = activeItineraryId, let itinerary, itinerary.id == id,
+              let user = auth.user, !auth.skipsCloudGates,
+              SupabaseClient.shared.isConfigured else { return false }
+        let timestamp = ISO8601DateFormatter().string(from: Date())
+        do {
+            let json = try JSONDecoder().decode(JSONAny.self, from: JSONEncoder().encode(itinerary))
+            let backup: JSONAny = .object([
+                "kind": .string("trip-backup-v1"), "itineraryId": .string(id),
+                "createdAt": .string(timestamp), "source": .string("manual"),
+                "summary": .object(["dayCount": .int(itinerary.days.count),
+                    "checklistCount": .int(0), "draftCount": .int(0), "photoCount": .int(0)]),
+                "datasets": .object(["itinerary": json])
+            ])
+            let row: [String: JSONAny] = [
+                "id": .string("backup-" + id + "-" + UUID().uuidString),
+                "user_id": .string(user.id), "data": backup, "updated_at": .string(timestamp)
+            ]
+            _ = try await SupabaseClient.shared.from("itineraries").upsert(row, onConflict: "id").execute()
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: - Restore helpers
@@ -333,16 +311,4 @@ final class TripSession: ObservableObject {
         return UserDefaults.standard.string(forKey: key)
     }
 
-    private func encodeItineraryJSON(_ itinerary: Itinerary) -> JSONAny {
-        guard let data = try? JSONEncoder.supabase.encode(itinerary),
-              let decoded = try? JSONDecoder.supabase.decode(JSONAny.self, from: data) else {
-            return .null
-        }
-        return decoded
-    }
-
-    private func decodeItinerary(from value: JSONAny) -> Itinerary? {
-        guard let data = try? JSONEncoder.supabase.encode(value) else { return nil }
-        return try? JSONDecoder.supabase.decode(Itinerary.self, from: data)
-    }
 }

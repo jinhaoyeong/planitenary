@@ -1,5 +1,8 @@
 import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
 import type { FocusEvent } from 'react';
+import { currentRevision, queueRow, pendingRow, type AccountRow } from './lib/accountRows';
+import { useAccountRow } from './hooks/useAccountRow';
+import { identifyPlans } from './lib/planEdits';
 import { itineraries } from './data';
 import type { Itinerary, DayPhoto, Activity, ActivityType, DayPlan } from './data';
 import { ItineraryView } from './components/ItineraryView';
@@ -13,7 +16,8 @@ import { clsx } from 'clsx';
 import { useTheme } from './contexts/ThemeContext';
 import { hasAuthCallbackUrl, useAuth } from './contexts/AuthContext';
 import { supabase, isSupabaseConfigured } from './lib/supabase';
-import { loadFromStorage, saveToStorage, writeRawToStorage, getRestorePreview, restoreSelectedTripData, createRestoreSnapshot, restoreLastSnapshot } from './lib/storageResilience';
+import { finishRestore, pausedRestores } from './lib/restoreSync';
+import { createLatestBackup, hasUndo, getTripStorageKeyMap, loadFromStorage, saveToStorage, writeRawToStorage, getRestorePreview, restoreSelectedTripData, createRestoreSnapshot, restoreLastSnapshot } from './lib/storageResilience';
 import type { RestoreDatasetId, RestoreDatasetPreview } from './lib/storageResilience';
 import { getAllPhotosForItinerary, restorePhotosForItinerary } from './lib/photoStorage';
 import { Marquee } from './components/ui/Marquee';
@@ -42,6 +46,7 @@ const Maps = lazy(() => import('./components/Maps').then((module) => ({ default:
 const Checklist = lazy(() => import('./components/Checklist').then((module) => ({ default: module.Checklist })));
 const Documents = lazy(() => import('./components/Documents').then((module) => ({ default: module.Documents })));
 const PhotoWall = lazy(() => import('./components/PhotoWall').then((module) => ({ default: module.PhotoWall })));
+const SecurityPanel = lazy(() => import('./components/SecurityPanel').then(module => ({ default: module.SecurityPanel })));
 const ProfilePanel = lazy(() => import('./components/ProfilePanel').then((module) => ({ default: module.ProfilePanel })));
 const SettingsPage = lazy(() => import('./components/SettingsPage').then((module) => ({ default: module.SettingsPage })));
 const Auth = lazy(() => import('./components/Auth').then((module) => ({ default: module.Auth })));
@@ -211,7 +216,9 @@ const sanitizeActivity = (value: unknown, fallback: Activity): Activity => {
       : undefined;
 
   return {
-    time: normalizeStoredTime(source.time, fallback.time),
+    ...(typeof source.id === 'string' ? { id: source.id } : {}),
+    ...(Array.isArray(source.screenshotUrls) ? { screenshotUrls: source.screenshotUrls.filter(url => isCoverAddress(url) || typeof url === 'string' && /^(https:\/\/|data:image\/(?:png|jpe?g|gif|webp);base64,)/i.test(url)) } : {}),
+    time: source.time === '' ? '' : normalizeStoredTime(source.time, fallback.time),
     name: typeof source.name === 'string' && source.name.trim() ? source.name.trim() : fallback.name,
     description: typeof source.description === 'string' ? source.description : fallback.description,
     type,
@@ -236,6 +243,7 @@ const sanitizeDay = (value: unknown, givenFallback: DayPlan | undefined, index: 
   const sourceActivities = Array.isArray(source.activities) ? source.activities : fallback.activities;
 
   return {
+    ...(typeof source.id === 'string' ? { id: source.id } : {}),
     day: index + 1,
     // An empty date means "not decided yet", not "use the built-in one".
     date: typeof source.date === 'string' ? source.date : fallback.date,
@@ -266,7 +274,7 @@ const sanitizeItinerary = (value: unknown, fallback: Itinerary): Itinerary => {
     ? source.secondaryButtonTab as typeof VALID_HOME_TABS[number]
     : fallback.secondaryButtonTab || 'maps';
 
-  return {
+  return identifyPlans({
     id: fallback.id,
     name: typeof source.name === 'string' && source.name.trim() ? source.name : fallback.name,
     description: typeof source.description === 'string' && source.description.trim() ? currentDescription(source.description) : fallback.description,
@@ -288,7 +296,7 @@ const sanitizeItinerary = (value: unknown, fallback: Itinerary): Itinerary => {
     ...(typeof source.startDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(source.startDate) ? { startDate: source.startDate } : {}),
     cities: sanitizedCities.length > 0 ? Array.from(new Set(sanitizedCities)) : Array.from(new Set(sanitizedDays.map((day) => day.city).filter(Boolean))),
     days: sanitizedDays,
-  };
+  }, true);
 };
 
 function App() {
@@ -299,6 +307,8 @@ function App() {
     isLocalTestUser,
     needsMfaVerification,
     mfaStatusReady,
+    mfaError,
+    refreshMfaStatus,
     isPasswordRecovery,
     signInDemo,
     signOut,
@@ -333,7 +343,7 @@ function App() {
   const [isCloudBackupRestoring, setIsCloudBackupRestoring] = useState(false);
   const [isHomeHeroEditing, setIsHomeHeroEditing] = useState(false);
   const [heroDraft, setHeroDraft] = useState({
-    eyebrow: '', headline: '', heroHeadline: '', description: '', marqueeItems: [] as string[],
+    ownerKey: '', eyebrow: '', headline: '', heroHeadline: '', description: '', marqueeItems: [] as string[],
     primaryLabel: '', primaryTab: 'itinerary' as typeof activeTab,
     secondaryLabel: '', secondaryTab: 'maps' as typeof activeTab,
     coverHeadline: '', coverLabel: '', coverYear: '', dayBadge: '',
@@ -361,7 +371,14 @@ function App() {
     });
   };
 
-  const [customItinerary, setCustomItinerary] = useState<Itinerary | null>(null);
+  const [customItinerary, setCustomItinerary] = useState<Itinerary | null>(() => {
+    if (!isDemoUser || !selectedTripId) return null;
+    const recovered = loadFromStorage<Itinerary>(privateTripKey(selectedTripId))
+      ?? loadFromStorage<Itinerary>('itinerary-' + selectedTripId);
+    if (!recovered) return null;
+    const fallback = itineraries.find(trip => trip.id === selectedTripId) ?? { ...emptyItinerary, id: selectedTripId };
+    return sanitizeItinerary(recovered, fallback);
+  });
 
   // Whoever is signed in decides which trip opens. Settled while rendering,
   // so there is never a moment with no trip chosen.
@@ -369,18 +386,16 @@ function App() {
   const [tripsChosenFor, setTripsChosenFor] = useState(signedInAs);
   if (tripsChosenFor !== signedInAs) {
     setTripsChosenFor(signedInAs);
+    setIsHomeHeroEditing(false);
+    setShowRestoreModal(false);
     setSelectedTripId(openingTripId());
     setCustomItinerary(null);
   }
-  const itinerarySyncReadyRef = useRef(false);
-  const hasLocalItineraryRef = useRef(false);
-  const remoteItineraryLoadedRef = useRef(false);
-
   // The sample trips in data.ts belong to the demo and the private edition;
   // every other trip starts blank.
   const builtInItinerary = isDemoUser ? itineraries.find((i) => i.id === activeItineraryId) : undefined;
   const activeItinerary = useMemo(
-    () => builtInItinerary ?? { ...emptyItinerary, id: activeItineraryId },
+    () => identifyPlans(builtInItinerary ?? { ...emptyItinerary, id: activeItineraryId }, true),
     [builtInItinerary, activeItineraryId],
   );
   const displayItinerary = customItinerary || activeItinerary;
@@ -419,7 +434,7 @@ function App() {
   // A trip with no days yet: the main button takes people to where they plan them.
   const primaryLabel = displayItinerary.primaryButtonLabel || DEFAULT_PRIMARY_LABEL;
   const primaryTab = displayItinerary.primaryButtonTab || 'itinerary';
-  const startsPlan = displayItinerary.days.length === 0 && !isHomeHeroEditing && primaryTab === 'itinerary' && primaryLabel === DEFAULT_PRIMARY_LABEL;
+  const startsPlan = displayItinerary.days.length === 0 && !isHomeHeroEditing && primaryTab === 'itinerary';
   /* The model on the front page: one of the trip's cities at a time, today's while travelling. */
   const plannedCities = useModelCities(displayItinerary);
   /** Before a trip has days: the places being typed into its form, or else well-known ones in its country. */
@@ -471,6 +486,7 @@ function App() {
   }, [selectedTripId]);
 
   const pressPrimary = () => {
+    if (isHomeHeroEditing) return;
     if (startsPlan) goToPlanForm();
     else if (primaryTab === 'itinerary') scrollToDays();
     else handleTabChange(primaryTab);
@@ -487,17 +503,36 @@ function App() {
     document.title = selectedTripId && displayItinerary.name ? `${displayItinerary.name} · ${APP_NAME}` : APP_NAME;
   }, [selectedTripId, displayItinerary.name]);
 
-  const tripStorageKey = (tripId: string) => (isDemoUser ? privateTripKey(tripId) : `itinerary-${user?.id ?? 'account'}-${tripId}`);
+  const tripStorageKey = useCallback((tripId: string) => (isDemoUser ? privateTripKey(tripId) : `itinerary-${user?.id ?? 'account'}-${tripId}`), [isDemoUser, user?.id]);
   const itineraryStorageKey = tripStorageKey(activeItineraryId);
+  const canUseCloud = mfaStatusReady && !needsMfaVerification && !mfaError && !isPasswordRecovery && isSupabaseConfigured() && Boolean(user) && !isDemoUser && !isLocalTestUser;
+  const itineraryRow: AccountRow | null = canUseCloud && user && selectedTripId
+    ? { owner: user.id, table: 'itineraries', id: selectedTripId, key: itineraryStorageKey } : null;
+  const [saveProblem, setSaveProblem] = useState('');
+  useEffect(() => {
+    const failed = () => setSaveProblem('Changes on this device are waiting for a connection. Reopen the affected page to retry.');
+    const full = () => setSaveProblem('Storage is full. Free space and save again before leaving this page.');
+    window.addEventListener('account-write-failed', failed);
+    window.addEventListener('local-write-failed', full);
+    return () => {
+      window.removeEventListener('account-write-failed', failed);
+      window.removeEventListener('local-write-failed', full);
+    };
+  }, []);
   const handleItineraryChange = (nextItinerary: Itinerary) => {
-    setCustomItinerary(sanitizeItinerary(nextItinerary, activeItinerary));
+    if (nextItinerary.id !== selectedTripId) return false;
+    const next = sanitizeItinerary(identifyPlans(nextItinerary), activeItinerary);
+    if (!saveToStorage(itineraryStorageKey, next)) return false;
+    setCustomItinerary(next);
+    if (itineraryRow) queueRow(itineraryRow);
+    return true;
   };
 
   /** Sets the trip's own cover, or goes back to the automatic one with null. */
   const changeCover = (next: string | null) => {
     const previous = displayItinerary.coverPhoto;
     if ((previous ?? null) === next) return;
-    handleItineraryChange({ ...displayItinerary, coverPhoto: next ?? undefined });
+    if (!handleItineraryChange({ ...displayItinerary, coverPhoto: next ?? undefined })) return;
     forgetCover(previous);
   };
 
@@ -522,9 +557,9 @@ function App() {
           {...heroField('primaryButtonLabel')}
           // While the words are being edited, a click edits them instead of pressing the button.
           onClick={(event) => { if (isHomeHeroEditing) event.stopPropagation(); }}
-        >{startsPlan ? 'Plan your days' : primaryLabel === DEFAULT_PRIMARY_LABEL && !isHomeHeroEditing ? 'See the days' : primaryLabel}</span>
+        >{startsPlan && primaryLabel === DEFAULT_PRIMARY_LABEL ? 'Plan your days' : primaryLabel === DEFAULT_PRIMARY_LABEL && !isHomeHeroEditing ? 'See the days' : primaryLabel}</span>
       </button>
-      <button onClick={() => handleTabChange(displayItinerary.secondaryButtonTab || 'maps')} className="pill-btn pill-ghost flex-1 md:flex-none justify-center min-h-12 md:px-6">
+      <button onClick={() => !isHomeHeroEditing && handleTabChange(displayItinerary.secondaryButtonTab || 'maps')} className="pill-btn pill-ghost flex-1 md:flex-none justify-center min-h-12 md:px-6">
         <span
           className={heroFieldClass}
           {...heroField('secondaryButtonLabel')}
@@ -586,6 +621,7 @@ function App() {
 
   const beginHomeHeroEditing = () => {
     setHeroDraft({
+      ownerKey: itineraryStorageKey,
       eyebrow: displayItinerary.heroEyebrow || 'A personalized travel starter',
       headline: displayItinerary.name,
       heroHeadline: displayItinerary.heroHeadline || '',
@@ -598,7 +634,7 @@ function App() {
       coverHeadline: displayItinerary.coverHeadline || NO_COVER_TEXT,
       coverLabel: displayItinerary.coverLabel || 'Custom cover',
       coverYear: displayItinerary.coverYear || String(new Date().getFullYear()),
-      dayBadge: String(displayItinerary.days.length),
+      dayBadge: displayItinerary.heroDayBadge || String(displayItinerary.days.length),
     });
     setIsHomeHeroEditing(true);
     setActiveTab('itinerary');
@@ -606,6 +642,7 @@ function App() {
   };
 
   const saveHomeHero = () => {
+    if (heroDraft.ownerKey !== itineraryStorageKey) return;
     const next = sanitizeItinerary({
       ...displayItinerary,
       name: heroDraft.headline,
@@ -622,8 +659,7 @@ function App() {
       coverYear: heroDraft.coverYear,
       heroDayBadge: heroDraft.dayBadge,
     }, activeItinerary);
-    handleItineraryChange(next);
-    setIsHomeHeroEditing(false);
+    if (handleItineraryChange(next)) setIsHomeHeroEditing(false);
   };
 
 
@@ -664,8 +700,10 @@ function App() {
   };
 
   const handleOpenTrip = (trip: Itinerary) => {
+    setIsHomeHeroEditing(false);
     setSelectedTripId(trip.id);
-    setCustomItinerary(trip);
+    const template = isDemoUser ? itineraries.find(item => item.id === trip.id) : undefined;
+    setCustomItinerary(sanitizeItinerary(trip, template ?? { ...emptyItinerary, id: trip.id }));
     setOpenStop(null);
     setTypedPlaces([]);
     setWishes([]);
@@ -681,14 +719,15 @@ function App() {
   const { pulling, pullDistance, refreshing, progress: pullProgress } = usePullToRefresh({
     onRefresh: async () => {
       if (!isSupabaseConfigured() || isDemoUser || !user) return;
-      if (!selectedTripId) return;
+      if (!selectedTripId || !itineraryRow || pendingRow(itineraryRow)) return;
+      const before = localStorage.getItem(itineraryStorageKey);
       const { data } = await supabase
         .from('itineraries')
-        .select('data')
+        .select('data,updated_at')
         .eq('user_id', user.id)
         .eq('id', activeItineraryId)
         .single();
-      if (data?.data) {
+      if (data?.data && currentRevision(itineraryRow, data.updated_at) && !pendingRow(itineraryRow) && before === localStorage.getItem(itineraryStorageKey)) {
         const sanitized = sanitizeItinerary(data.data, activeItinerary);
         setCustomItinerary(sanitized);
         saveToStorage(itineraryStorageKey, sanitized);
@@ -696,132 +735,11 @@ function App() {
     },
   });
 
-  useEffect(() => {
-    itinerarySyncReadyRef.current = false;
-    remoteItineraryLoadedRef.current = false;
-    hasLocalItineraryRef.current = false;
-    const storageKey = itineraryStorageKey;
-    try {
-      const recovered = loadFromStorage<Itinerary>(storageKey);
-      if (recovered) {
-        setCustomItinerary(sanitizeItinerary(recovered, activeItinerary));
-        hasLocalItineraryRef.current = true;
-      } else if (isDemoUser) {
-        // Keep edits made before account-scoped storage was introduced.
-        const legacyDemoData = loadFromStorage<Itinerary>(`itinerary-${activeItineraryId}`);
-        if (legacyDemoData) {
-          setCustomItinerary(sanitizeItinerary(legacyDemoData, activeItinerary));
-          hasLocalItineraryRef.current = true;
-        } else {
-          setCustomItinerary(activeItinerary);
-        }
-      } else {
-        setCustomItinerary(activeItinerary);
-      }
-    } catch (e) {
-      console.error("Failed to load itinerary", e);
-      setCustomItinerary(activeItinerary);
-    }
-  }, [activeItineraryId, activeItinerary, isDemoUser, itineraryStorageKey, selectedTripId]);
-
-  useEffect(() => {
-    if (!isSupabaseConfigured() || isDemoUser || !user) {
-      itinerarySyncReadyRef.current = true;
-      remoteItineraryLoadedRef.current = true;
-      return;
-    }
-    if (!selectedTripId) return;
-    let isMounted = true;
-    itinerarySyncReadyRef.current = false;
-    remoteItineraryLoadedRef.current = false;
-
-    const fetchRemoteItinerary = async () => {
-      const { data, error } = await supabase
-        .from('itineraries')
-        .select('data')
-        .eq('user_id', user.id)
-        .eq('id', activeItineraryId)
-        .single();
-
-      if (!isMounted) return;
-
-      if (data?.data) {
-        const sanitized = sanitizeItinerary(data.data, activeItinerary);
-        setCustomItinerary(sanitized);
-        hasLocalItineraryRef.current = true;
-        saveToStorage(itineraryStorageKey, sanitized);
-      } else if (error && error.code !== 'PGRST116') {
-        console.error('Error fetching itinerary:', error);
-      }
-      remoteItineraryLoadedRef.current = true;
-      itinerarySyncReadyRef.current = true;
-    };
-
-    fetchRemoteItinerary();
-
-    const channel = supabase
-      .channel(`itinerary-sync-${activeItineraryId}`)
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'itineraries', filter: `id=eq.${activeItineraryId}` },
-        (payload) => {
-          const nextData = payload.new && 'data' in payload.new ? (payload.new.data as Itinerary | undefined) : undefined;
-          if (!nextData) return;
-          const sanitized = sanitizeItinerary(nextData, activeItinerary);
-          hasLocalItineraryRef.current = true;
-          setCustomItinerary((prev) => {
-            if (prev && JSON.stringify(prev) === JSON.stringify(sanitized)) return prev;
-            saveToStorage(itineraryStorageKey, sanitized);
-            return sanitized;
-          });
-        }
-      )
-      .subscribe();
-
-    return () => {
-      isMounted = false;
-      channel.unsubscribe();
-    };
-  }, [activeItineraryId, activeItinerary, isDemoUser, itineraryStorageKey, user, selectedTripId]);
-
-  useEffect(() => {
-    const itineraryToSync = customItinerary;
-    if (!itineraryToSync || !itinerarySyncReadyRef.current || !remoteItineraryLoadedRef.current) return;
-    // When the trip changes, this runs once with the previous trip still in
-    // state; writing it now would file it under the new trip's key.
-    if (itineraryToSync.id !== activeItineraryId) return;
-    // No trip is open, only the trip list.
-    if (!selectedTripId) return;
-
-    saveToStorage(itineraryStorageKey, itineraryToSync);
-    if (!hasLocalItineraryRef.current && JSON.stringify(itineraryToSync) === JSON.stringify(activeItinerary)) return;
-    hasLocalItineraryRef.current = true;
-
-    if (!isSupabaseConfigured() || isDemoUser || !user) return;
-
-    const timeoutId = setTimeout(async () => {
-      const { error } = await supabase
-        .from('itineraries')
-        .upsert({ id: itineraryToSync.id, user_id: user.id, data: itineraryToSync, updated_at: new Date().toISOString() });
-      if (error) {
-        console.error('Error syncing itinerary:', error);
-        return;
-      }
-      const { error: registryError } = await supabase.from('trip_registry').upsert({
-        id: itineraryToSync.id,
-        user_id: user.id,
-        title: itineraryToSync.name || 'Untitled trip',
-        description: itineraryToSync.description || '',
-        status: 'active',
-        day_count: itineraryToSync.days.length,
-        city_count: itineraryToSync.cities.length,
-        updated_at: new Date().toISOString(),
-      });
-      if (registryError) console.error('Error syncing trip registry:', registryError);
-    }, 800);
-
-    return () => clearTimeout(timeoutId);
-  }, [customItinerary, activeItinerary, activeItineraryId, itineraryStorageKey, isDemoUser, user, selectedTripId]);
+  useAccountRow(itineraryRow, (value) => {
+    const sanitized = sanitizeItinerary(value, activeItinerary);
+    saveToStorage(itineraryStorageKey, sanitized);
+    setCustomItinerary(sanitized);
+  });
 
   useEffect(() => {
     const key = itineraryStorageKey;
@@ -932,6 +850,9 @@ function App() {
         return false;
       }
       return true;
+    } catch {
+      window.alert('Could not finish saving the cloud backup. Check your connection and storage.');
+      return false;
     } finally {
       setIsCloudBackupSaving(false);
     }
@@ -959,7 +880,7 @@ function App() {
       const parsed = (data || [])
         .map((row) => {
           const payload = row.data as Partial<CloudBackupSnapshot> | null;
-          if (!payload || payload.kind !== 'trip-backup-v1') return null;
+          if (!payload || payload.kind !== 'trip-backup-v1' || payload.itineraryId !== activeItineraryId) return null;
           const createdAt = payload.createdAt || row.updated_at || '';
           const summary = payload.summary;
           const summaryText = summary
@@ -980,12 +901,20 @@ function App() {
   };
 
   const openRestoreModal = async () => {
+    try {
+      await prepareRestore();
+    } catch {
+      window.alert('Cannot open backups. Check device storage and try again.');
+    }
+  };
+
+  const prepareRestore = async () => {
     const preview = await getRestorePreview(activeItineraryId, itineraryStorageKey);
     setRestorePreview(preview);
     // Nothing ticked to start with, so nothing is rolled back by accident.
     setSelectedRestoreIds([]);
     setRestorePushCloud(false);
-    setHasRestoreSnapshot(Boolean(localStorage.getItem(`restore-snapshot-${activeItineraryId}`)));
+    setHasRestoreSnapshot(await hasUndo(activeItineraryId));
     await loadCloudBackupVersions();
     setShowRestoreModal(true);
   };
@@ -994,47 +923,45 @@ function App() {
     setSelectedRestoreIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
 
-  const pushRestoredDataToCloud = async (datasetIds: RestoreDatasetId[]) => {
-    if (!isSupabaseConfigured() || !user || isDemoUser || isLocalTestUser) return;
-    if (datasetIds.includes('itinerary')) {
-      const itineraryData = loadFromStorage<Itinerary>(itineraryStorageKey);
-      if (itineraryData) {
-        await supabase.from('itineraries').upsert({ id: activeItineraryId, user_id: user.id, data: itineraryData, updated_at: new Date().toISOString() });
-        await supabase.from('trip_registry').upsert({
-          id: activeItineraryId,
-          user_id: user.id,
-          title: itineraryData.name || 'Untitled trip',
-          description: itineraryData.description || '',
-          status: 'active',
-          day_count: itineraryData.days?.length || 0,
-          city_count: itineraryData.cities?.length || 0,
-          updated_at: new Date().toISOString(),
-        });
-      }
-    }
-    if (datasetIds.includes('budget')) {
-      const budgetData = loadFromStorage<Record<string, unknown>>(`budget-${activeItineraryId}`);
-      if (budgetData) {
-        await supabase.from('budgets').upsert({ id: activeItineraryId, user_id: user.id, data: budgetData, updated_at: new Date().toISOString() });
-      }
-    }
-    if (datasetIds.includes('checklist')) {
-      const checklistData = loadFromStorage<unknown[]>(`checklist-data-${activeItineraryId}`);
-      if (checklistData) {
-        await supabase.from('checklists').upsert({ id: `checklist-${activeItineraryId}`, user_id: user.id, data: checklistData, updated_at: new Date().toISOString() });
-      }
-    }
-    if (datasetIds.includes('drafts')) {
-      const draftsData = loadFromStorage<unknown[]>(`drafts-${activeItineraryId}`);
-      if (draftsData) {
-        await supabase
-          .from('itineraries')
-          .upsert({ id: `drafts-${activeItineraryId}`, user_id: user.id, data: { items: draftsData }, updated_at: new Date().toISOString() });
-      }
-    }
+  const paused = showRestoreModal && canUseCloud && user
+    ? pausedRestores(user.id, activeItineraryId, itineraryStorageKey) : [];
+
+  const publishDeviceCopy = async () => {
+    if (!window.confirm('Replace the cloud copies of ' + paused.join(', ') + ' with the versions on this device?')) return;
+    setIsRestoring(true);
+    try {
+      await completeRestore(paused, true);
+    } catch {
+      await restoreFailed();
+    } finally { setIsRestoring(false); }
   };
 
-  const canUseCloud = isSupabaseConfigured() && Boolean(user) && !isDemoUser && !isLocalTestUser;
+  const saveDeviceBackup = async () => {
+    if (!window.confirm('Replace the previous device backup with the current trip and photos?')) return;
+    setIsRestoring(true);
+    try {
+      await createLatestBackup(activeItineraryId, itineraryStorageKey);
+      await prepareRestore();
+      window.alert('Device backup saved.');
+    } catch {
+      window.alert('Could not finish saving the backup. Check device storage.');
+    } finally { setIsRestoring(false); }
+  };
+
+  const completeRestore = async (ids: RestoreDatasetId[], publish = restorePushCloud) => {
+    if (canUseCloud && user) {
+      await finishRestore(user.id, activeItineraryId, itineraryStorageKey, ids, publish);
+    }
+    window.alert(canUseCloud && !publish
+      ? 'Restored on this device. Sync is paused for these items. Use Sync restored items to cloud in Restore to resume.'
+      : 'Restored. The app will reload now.');
+    window.location.reload();
+  };
+
+  const restoreFailed = async () => {
+    setHasRestoreSnapshot(await hasUndo(activeItineraryId).catch(() => false));
+    window.alert('Restore or sync did not finish. Some changes may already have been saved. Check your connection and storage, then retry or use Undo last restore.');
+  };
 
   const handleRestoreBackup = async () => {
     if (selectedRestoreIds.length === 0) {
@@ -1045,18 +972,10 @@ function App() {
     if (!confirmed) return;
     setIsRestoring(true);
     try {
-      await createRestoreSnapshot(activeItineraryId, itineraryStorageKey);
-      const restoredCount = await restoreSelectedTripData(activeItineraryId, selectedRestoreIds, itineraryStorageKey);
-      if (restoredCount === 0) {
-        window.alert('There was no backup for what you ticked.');
-        setIsRestoring(false);
-        return;
-      }
-      if (restorePushCloud && canUseCloud) {
-        await pushRestoredDataToCloud(selectedRestoreIds);
-      }
-      window.alert('Restored. The app will reload now.');
-      window.location.reload();
+      await restoreSelectedTripData(activeItineraryId, selectedRestoreIds, itineraryStorageKey);
+      await completeRestore(selectedRestoreIds);
+    } catch {
+      await restoreFailed();
     } finally {
       setIsRestoring(false);
     }
@@ -1082,7 +1001,6 @@ function App() {
     if (!confirmed) return;
     setIsCloudBackupRestoring(true);
     try {
-      await createRestoreSnapshot(activeItineraryId, itineraryStorageKey);
       const { data, error } = await supabase
         .from('itineraries')
         .select('data')
@@ -1098,42 +1016,35 @@ function App() {
         window.alert('Invalid backup version for this itinerary.');
         return;
       }
-      const keyMap = {
-        itinerary: itineraryStorageKey,
-        budget: `budget-${activeItineraryId}`,
-        checklist: `checklist-data-${activeItineraryId}`,
-        drafts: `drafts-${activeItineraryId}`,
-        photos: `photos-${activeItineraryId}`,
-      };
-      const writeRaw = (key: string, value: unknown) => {
-        if (value === null || value === undefined) {
-          writeRawToStorage(key, null);
-          return;
-        }
-        const serialized = JSON.stringify(value);
-        writeRawToStorage(key, serialized);
-      };
-      writeRaw(keyMap.itinerary, snapshot.datasets.itinerary);
-      writeRaw(keyMap.budget, snapshot.datasets.budget);
-      writeRaw(keyMap.checklist, snapshot.datasets.checklist);
-      writeRaw(keyMap.drafts, snapshot.datasets.drafts);
-      writeRaw(keyMap.photos, snapshot.datasets.photos);
-      await restorePhotosForItinerary(activeItineraryId, snapshot.datasets.photos || {});
-      window.alert('Cloud backup restored. Reloading now.');
-      window.location.reload();
+      const keys = getTripStorageKeyMap(activeItineraryId, itineraryStorageKey);
+      const ids = (Object.keys(keys) as RestoreDatasetId[]).filter(key => snapshot.datasets[key] != null);
+      if (!ids.length) throw new Error('Empty backup');
+      const { itinerary, checklist, drafts, photos } = snapshot.datasets;
+      if (itinerary && (itinerary.id !== activeItineraryId || !Array.isArray(itinerary.days)) ||
+          checklist && !Array.isArray(checklist) || drafts && !Array.isArray(drafts) ||
+          photos && Object.values(photos).some(day => !Array.isArray(day))) {
+        throw new Error('Invalid backup data');
+      }
+      await createRestoreSnapshot(activeItineraryId, itineraryStorageKey, ids);
+      for (const key of ids) {
+        if (key === 'photos') await restorePhotosForItinerary(activeItineraryId, snapshot.datasets.photos!);
+        else writeRawToStorage(keys[key], JSON.stringify(snapshot.datasets[key]));
+      }
+      await completeRestore(ids);
+    } catch {
+      await restoreFailed();
     } finally {
       setIsCloudBackupRestoring(false);
     }
   };
 
   const handleUndoRestore = async () => {
-    const ok = await restoreLastSnapshot(activeItineraryId);
-    if (!ok) {
-      window.alert('Nothing to undo yet.');
-      return;
-    }
-    window.alert('Undone. The app will reload now.');
-    window.location.reload();
+    setIsRestoring(true);
+    try {
+      await completeRestore(await restoreLastSnapshot(activeItineraryId), false);
+    } catch {
+      await restoreFailed();
+    } finally { setIsRestoring(false); }
   };
 
   if (isLoading) {
@@ -1148,6 +1059,14 @@ function App() {
   // a real, local-test, or demo session is available.
   if (showWelcome && !hasAuthCallbackUrl()) {
     return <WelcomeScreen onStart={handleStart} />;
+  }
+
+  if (user && !isDemoUser && !isLocalTestUser && mfaError) {
+    return <main className="p-8 text-center space-y-4">
+      <p role="alert">We couldn’t check your sign-in verification. Check your connection and retry.</p>
+      <button className="pill-btn pill-primary" onClick={() => void refreshMfaStatus()}>Retry</button>
+      <button className="pill-btn pill-ghost" onClick={() => void signOut()}>Sign out</button>
+    </main>;
   }
 
   if (!user || needsMfaVerification) {
@@ -1172,6 +1091,9 @@ function App() {
   return (
     <div className="min-h-screen font-sans pb-24 md:pb-0 overflow-x-clip isolate" style={{ color: 'var(--ink)' }}>
 
+      {saveProblem && <div role="alert" className="fixed bottom-24 inset-x-3 z-[100] p-4 rounded-xl bg-red-900 text-white">
+        {saveProblem} <button className="underline" onClick={() => { setSaveProblem(''); window.dispatchEvent(new Event('retry-account-write')); }}>Retry sync</button>
+      </div>}
       {/* Pull-to-refresh indicator (mobile) */}
       {(pulling || refreshing) && (
         <div
@@ -1223,7 +1145,7 @@ function App() {
           <div className="flex items-center gap-3 shrink min-w-0">
             {hasTripList && (
               <button
-                onClick={() => { setSelectedTripId(null); setCustomItinerary(null); }}
+                onClick={() => { setSelectedTripId(null); setCustomItinerary(null); setIsHomeHeroEditing(false); }}
                 className="pill-btn pill-sm pill-ghost shrink-0 !pl-2"
                 aria-label="Back to all trips"
               >
@@ -1407,7 +1329,7 @@ function App() {
             {activeTab === 'checklist' && <Checklist itineraryId={activeItineraryId} itinerary={customItinerary || activeItinerary} />}
             {activeTab === 'documents' && <Documents itineraryId={activeItineraryId} />}
             {activeTab === 'photos' && <PhotoWall itinerary={customItinerary || activeItinerary} />}
-            {activeTab === 'profile' && <ProfilePanel onEditHomeHero={beginHomeHeroEditing} />}
+            {activeTab === 'profile' && <><ProfilePanel onEditHomeHero={beginHomeHeroEditing} />{canUseCloud && <SecurityPanel />}</>}
             {activeTab === 'settings' && (
               <SettingsPage
                 tripName={displayItinerary.name}
@@ -1462,6 +1384,11 @@ function App() {
               </div>
 
               <div className="space-y-2">
+                <button className="pill-btn pill-ghost" disabled={isRestoring || isCloudBackupRestoring} onClick={saveDeviceBackup}>Save device backup</button>
+                {paused.length > 0 && <div className="p-3 text-sm">
+                  <p>Cloud sync paused for {paused.join(', ')} after a device restore.</p>
+                  <button className="pill-btn pill-ghost" disabled={isRestoring || isCloudBackupRestoring} onClick={publishDeviceCopy}>Sync restored items to cloud</button>
+                </div>}
                 {restorePreview.map((item) => {
                   const ticked = selectedRestoreIds.includes(item.id);
                   return (
@@ -1549,14 +1476,14 @@ function App() {
               <div className="mt-5 flex flex-col-reverse sm:flex-row gap-2">
                 <button
                   onClick={handleUndoRestore}
-                  disabled={!hasRestoreSnapshot || isRestoring}
+                  disabled={!hasRestoreSnapshot || isRestoring || isCloudBackupRestoring}
                   className="pill-btn pill-ghost flex-1 justify-center disabled:opacity-40"
                 >
                   Undo last restore
                 </button>
                 <button
                   onClick={handleRestoreBackup}
-                  disabled={isRestoring || selectedRestoreIds.length === 0}
+                  disabled={isRestoring || isCloudBackupRestoring || selectedRestoreIds.length === 0}
                   className="pill-btn pill-primary flex-1 justify-center disabled:opacity-40"
                 >
                   {isRestoring ? 'Restoring…' : 'Restore selected'}

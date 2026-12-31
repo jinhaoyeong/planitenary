@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { Plus, LogOut, Calendar, MapPin, Loader2, RefreshCw, Pencil, Trash2 } from 'lucide-react';
@@ -25,7 +25,7 @@ export const Dashboard = ({ onSelectTrip }: { onSelectTrip: (id: string) => void
 
   const ITEMS_PER_PAGE = 10;
 
-  const loadTrips = async (currentPage: number, append = false) => {
+  const loadTrips = useCallback(async (currentPage: number, append = false) => {
     if (!user) {
       setTrips([]);
       setHasMore(false);
@@ -85,11 +85,12 @@ export const Dashboard = ({ onSelectTrip }: { onSelectTrip: (id: string) => void
     } finally {
       setLoading(false);
     }
-  };
+  }, [user, isDemoUser, isLocalTestUser]);
 
   useEffect(() => {
-    loadTrips(0, false);
-  }, [user, isDemoUser, isLocalTestUser]);
+    const timer = window.setTimeout(() => void loadTrips(0, false), 0);
+    return () => window.clearTimeout(timer);
+  }, [loadTrips]);
 
   const handleLoadMore = () => {
     const nextPage = page + 1;

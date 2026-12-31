@@ -50,7 +50,7 @@ export function DayTripDialog({ open, from, endsIn, suggestions, plansBetween, o
   const sameEnd = from.trim().toLowerCase() === endsIn.trim().toLowerCase();
   const there = place.trim();
   const backTooEarly = comingBack && timeValue(back) <= timeValue(leave);
-  const ready = Boolean(there) && there.toLowerCase() !== from.trim().toLowerCase() && !backTooEarly;
+  const ready = Boolean(leave && (!comingBack || back) && there) && there.toLowerCase() !== from.trim().toLowerCase() && !backTooEarly;
   const moving = comingBack ? plansBetween(leave, back) : plansBetween(leave, '23:59');
 
   const confirm = () => {
@@ -136,7 +136,7 @@ export function DayTripDialog({ open, from, endsIn, suggestions, plansBetween, o
               </div>
               <div className="space-y-2">
                 <label htmlFor={`${id}-back`} className={label} style={{ color: 'var(--ink-muted)' }}>{sameEnd ? 'Head back' : `On to ${endsIn}`}</label>
-                <input id={`${id}-back`} type="time" value={back} onChange={(event) => setBack(event.target.value)} className="editorial-input" disabled={!comingBack} />
+                <input id={`${id}-back`} type="time" required={comingBack} value={back} onChange={(event) => setBack(event.target.value)} className="editorial-input" disabled={!comingBack} />
               </div>
             </div>
 

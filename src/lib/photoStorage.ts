@@ -1,3 +1,4 @@
+import { backupAlbum } from './storageResilience';
 import type { DayPhoto } from '../data';
 import { supabase, isSupabaseConfigured, getSupabaseUserId } from './supabase';
 import { deleteSharedFile, isCloudSyncOn, uploadSharedFile } from './cloudSync';
@@ -40,7 +41,12 @@ const openDB = (): Promise<IDBDatabase> => {
   });
 };
 
+const localAlbum = (id: string) => localStorage.getItem('local-restore:photos-' + id) === '1';
+
 interface StoredPhoto {
+  syncedOwner?: string;
+  pendingCaption?: boolean;
+  pendingUpload?: boolean;
   key: string; // `${dayKey}-${photoId}`
   dayKey: string; // `${itineraryId}-${dayNumber}`
   photo: DayPhoto;
@@ -193,8 +199,10 @@ const queuePhoto = (tripId: string, day: number, id: string) => {
 
 const storedRequest = <T,>(mode: IDBTransactionMode, run: (store: IDBObjectStore) => IDBRequest): Promise<T> =>
   openDB().then((db) => new Promise<T>((resolve, reject) => {
-    const request = run(db.transaction(STORE_NAME, mode).objectStore(STORE_NAME));
-    request.onsuccess = () => resolve(request.result as T);
+    const tx = db.transaction(STORE_NAME, mode);
+    const request = run(tx.objectStore(STORE_NAME));
+    tx.oncomplete = () => resolve(request.result as T);
+    tx.onabort = () => reject(tx.error);
     request.onerror = () => reject(request.error);
   }));
 
@@ -339,10 +347,7 @@ const deletePhotoFromStorage = async (storagePath: string): Promise<void> => {
   if (!isSupabaseConfigured() || !storagePath) return;
 
   // Extract path from full URL or use path directly
-  const path = storagePath.includes('.supabase.co/storage/')
-    ? storagePath.split('/storage/v1/object/public/').pop()?.split('?')[0] || storagePath
-    : storagePath;
-
+  const path = storagePath.split('/storage/v1/object/public/' + PHOTOS_BUCKET + '/').pop()!.split('?')[0];
   const { error } = await supabase.storage.from(PHOTOS_BUCKET).remove([path]);
   if (error) {
     console.error('Failed to delete photo from storage:', error);
@@ -354,7 +359,7 @@ const upsertPhotoRecord = async (record: PhotoRecord): Promise<boolean> => {
   if (!isSupabaseConfigured()) return false;
 
   const userId = await getSupabaseUserId();
-  if (!userId) return false;
+  if (!userId || userId !== record.user_id) return false;
 
   const { error } = await supabase.from(PHOTOS_TABLE).upsert({ ...record, user_id: userId });
   if (error) {
@@ -377,7 +382,7 @@ const deletePhotoRecord = async (
 ): Promise<void> => {
   if (!isSupabaseConfigured()) return;
   const userId = await getSupabaseUserId();
-  if (!userId) return;
+  if (!userId) throw new Error('Sign in to delete a synced photo');
 
   const { error } = await supabase
     .from(PHOTOS_TABLE)
@@ -387,38 +392,51 @@ const deletePhotoRecord = async (
     .eq('itinerary_id', itineraryId)
     .eq('day_number', dayNumber);
 
-  if (error && error.code !== '42P01' && error.code !== '42703' && error.code !== '42501') {
-    console.error('Failed to delete photo record:', error);
-  }
+  if (error) throw error;
 };
 
 // Fetch photo records from Supabase
 export const fetchPhotoRecords = async (
   itineraryId: string,
-  dayNumber: number
+  dayNumber?: number,
+  owner?: string
 ): Promise<PhotoRecord[]> => {
-  if (!isSupabaseConfigured()) return [];
-  const userId = await getSupabaseUserId();
-  if (!userId) return [];
-
-  const { data, error } = await supabase
-    .from(PHOTOS_TABLE)
-    .select('*')
-    .eq('itinerary_id', itineraryId)
-    .eq('day_number', dayNumber)
-    .eq('user_id', userId)
-    .order('created_at', { ascending: true });
-
-  if (error) {
-    if (error.code === '42P01' || error.code === '42703' || error.code === '42501') {
-      return [];
-    }
-    console.error('Failed to fetch photo records:', error);
-    return [];
-  }
-
-  return (data as PhotoRecord[]) || [];
+  const userId = owner || await getSupabaseUserId();
+  if (!userId) throw new Error('Photo sync unavailable');
+  let query = supabase.from(PHOTOS_TABLE).select('*')
+    .eq('itinerary_id', itineraryId).eq('user_id', userId);
+  if (dayNumber !== undefined) query = query.eq('day_number', dayNumber);
+  const { data, error } = await query.order('created_at', { ascending: true });
+  if (error || !Array.isArray(data)) throw error || new Error('Incomplete photo list');
+  return data as PhotoRecord[];
 };
+
+async function publishPhoto(id: string, day: number, item: StoredPhoto, owner: string) {
+  const { photo } = item;
+  const path = await uploadPhotoToStorage(id, day, photo.id, dataUrlToBlob(photo.dataUrl));
+  if (!path || !await upsertPhotoRecord({
+    id: photo.id, user_id: owner, itinerary_id: id, day_number: day,
+    caption: photo.caption, storage_path: path, created_at: photo.createdAt,
+    updated_at: new Date().toISOString(),
+  })) throw new Error('Photo upload failed');
+  const current = await getStored(item.key);
+  if (current && current.photo.caption === photo.caption) {
+    await putStored({ ...current, syncedOwner: owner, pendingCaption: false, pendingUpload: false });
+  }
+}
+
+export async function pushAlbum(id: string, owner: string) {
+  const remote = await fetchPhotoRecords(id, undefined, owner);
+  const local = (await allStored()).filter(item => isTripDayKey(item.dayKey, id));
+  const ids = new Set(local.map(item => item.photo.id));
+  for (const item of local) await publishPhoto(id, Number(item.dayKey.slice(id.length + 1)), item, owner);
+  for (const row of remote) {
+    if (!ids.has(row.id)) {
+      await deletePhotoRecord(id, row.day_number, row.id);
+      await deletePhotoFromStorage(row.storage_path);
+    }
+  }
+}
 
 // Save a photo for a specific day (with sync)
 export const savePhoto = async (
@@ -427,7 +445,6 @@ export const savePhoto = async (
   file: File,
   caption?: string
 ): Promise<DayPhoto> => {
-  const db = await openDB();
   const dataUrl = await compressImage(file);
   const photoId = generatePhotoId();
   const dayKey = getDayKey(itineraryId, dayNumber);
@@ -443,18 +460,13 @@ export const savePhoto = async (
   // Save to local IndexedDB first (for immediate display)
   const storedPhoto: StoredPhoto = {
     key: `${dayKey}-${photoId}`,
+    pendingUpload: isSupabaseConfigured() && !isCloudSyncOn() && !localAlbum(itineraryId),
     dayKey,
     photo,
   };
 
-  await new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.put(storedPhoto);
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
-  });
+  await putStored(storedPhoto);
+  if (localAlbum(itineraryId)) return photo;
 
   if (isCloudSyncOn()) {
     queuePhoto(itineraryId, dayNumber, photoId);
@@ -462,126 +474,64 @@ export const savePhoto = async (
     return photo;
   }
 
-  // Sync to Supabase in background
   if (isSupabaseConfigured()) {
-    const blob = dataUrlToBlob(dataUrl);
-    const storagePath = await uploadPhotoToStorage(itineraryId, dayNumber, photoId, blob);
-
-    if (storagePath) {
-      await upsertPhotoRecord({
-        id: photoId,
-        user_id: (await getSupabaseUserId()) || '',
-        itinerary_id: itineraryId,
-        day_number: dayNumber,
-        caption,
-        storage_path: storagePath,
-        created_at: now,
-        updated_at: now,
-      });
+    try {
+      const owner = await getSupabaseUserId();
+      if (!owner) throw new Error('Sign in to upload photos');
+      await publishPhoto(itineraryId, dayNumber, storedPhoto, owner);
+    } catch {
+      window.dispatchEvent(new Event('account-write-failed'));
     }
   }
-
   return photo;
 };
 
-// Get all photos for a specific day (with sync)
-export const getPhotos = async (
-  itineraryId: string,
-  dayNumber: number
-): Promise<DayPhoto[]> => {
-  const db = await openDB();
-  const dayKey = getDayKey(itineraryId, dayNumber);
-
-  if (isCloudSyncOn()) {
-    await syncTripWithShared(itineraryId).catch((error) => console.error('Failed to sync shared photos:', error));
-  }
-
-  const localStoredPhotos = await new Promise<StoredPhoto[]>((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readonly');
-    const store = transaction.objectStore(STORE_NAME);
-    const index = store.index('dayKey');
-    const request = index.getAll(dayKey);
-
-    request.onsuccess = () => {
-      resolve(request.result as StoredPhoto[]);
-    };
-    request.onerror = () => reject(request.error);
-  });
-
-  const localPhotoMap = new Map(localStoredPhotos.map((item) => [item.photo.id, item]));
-
-  if (isSupabaseConfigured() && !isCloudSyncOn()) {
-    try {
-      const remoteRecords = await fetchPhotoRecords(itineraryId, dayNumber);
-      const remoteIds = new Set(remoteRecords.map((record) => record.id));
-
-      for (const localPhoto of localStoredPhotos) {
-        if (remoteIds.has(localPhoto.photo.id)) continue;
-        await new Promise<void>((resolve, reject) => {
-          const transaction = db.transaction(STORE_NAME, 'readwrite');
-          const store = transaction.objectStore(STORE_NAME);
-          const request = store.delete(localPhoto.key);
-          request.onsuccess = () => resolve();
-          request.onerror = () => reject(request.error);
-        });
-        localPhotoMap.delete(localPhoto.photo.id);
-      }
-
-      for (const record of remoteRecords) {
-        const existing = localPhotoMap.get(record.id);
-        if (existing) {
-          if (existing.photo.caption !== record.caption || existing.photo.createdAt !== record.created_at) {
-            const updatedStoredPhoto: StoredPhoto = {
-              ...existing,
-              photo: {
-                ...existing.photo,
-                caption: record.caption,
-                createdAt: record.created_at,
-              },
-            };
-            await new Promise<void>((resolve, reject) => {
-              const transaction = db.transaction(STORE_NAME, 'readwrite');
-              const store = transaction.objectStore(STORE_NAME);
-              const request = store.put(updatedStoredPhoto);
-              request.onsuccess = () => resolve();
-              request.onerror = () => reject(request.error);
-            });
-            localPhotoMap.set(record.id, updatedStoredPhoto);
-          }
-          continue;
-        }
-
-        const dataUrl = await downloadPhotoDataUrl(record.storage_path);
-        if (!dataUrl) continue;
-
-        const storedPhoto: StoredPhoto = {
-          key: `${dayKey}-${record.id}`,
-          dayKey,
-          photo: {
-            id: record.id,
-            dataUrl,
-            caption: record.caption,
-            createdAt: record.created_at,
-          },
-        };
-
-        await new Promise<void>((resolve, reject) => {
-          const transaction = db.transaction(STORE_NAME, 'readwrite');
-          const store = transaction.objectStore(STORE_NAME);
-          const request = store.put(storedPhoto);
-          request.onsuccess = () => resolve();
-          request.onerror = () => reject(request.error);
-        });
-        localPhotoMap.set(record.id, storedPhoto);
-      }
-    } catch (err) {
-      console.error('Failed to sync remote photos:', err);
+async function reconcile(id: string, day?: number) {
+  if (isCloudSyncOn()) return syncTripWithShared(id);
+  if (!isSupabaseConfigured() || localAlbum(id)) return;
+  const owner = await getSupabaseUserId();
+  if (!owner) return;
+  const local = (await allStored()).filter(item => day === undefined
+    ? isTripDayKey(item.dayKey, id) : item.dayKey === getDayKey(id, day));
+  const remote = await fetchPhotoRecords(id, day, owner);
+  if (localAlbum(id)) return;
+  const byKey = new Map(remote.map(row => [getDayKey(id, row.day_number) + '-' + row.id, row]));
+  for (const item of local) {
+    const row = byKey.get(item.key);
+    byKey.delete(item.key);
+    const current = await getStored(item.key);
+    if (!current || current.photo.caption !== item.photo.caption || current.pendingCaption !== item.pendingCaption) continue;
+    if (item.syncedOwner && item.syncedOwner !== owner) continue;
+    if (current.pendingCaption || current.pendingUpload) {
+      await publishPhoto(id, Number(item.dayKey.slice(id.length + 1)), current, owner)
+        .catch(() => window.dispatchEvent(new Event('account-write-failed')));
+      continue;
+    }
+    if (!row) {
+      // Confirm absence independently, since a page of results may be truncated.
+      if (item.syncedOwner !== owner) continue;
+      const check = await supabase.from(PHOTOS_TABLE).select('id').eq('id', item.photo.id)
+        .eq('user_id', owner).eq('itinerary_id', id).maybeSingle();
+      if (!check.error && !check.data && !localAlbum(id)) await deleteStored(item.key);
+    } else if (!item.syncedOwner || item.photo.caption !== row.caption || item.photo.createdAt !== row.created_at) {
+      await putStored({ ...item, syncedOwner: owner, photo: {
+        ...item.photo, caption: row.caption, createdAt: row.created_at,
+      } });
     }
   }
+  for (const [key, row] of byKey) {
+    const dataUrl = await downloadPhotoDataUrl(row.storage_path);
+    if (!dataUrl || localAlbum(id) || await getStored(key)) continue;
+    await putStored({ key, dayKey: getDayKey(id, row.day_number), syncedOwner: owner,
+      photo: { id: row.id, dataUrl, caption: row.caption, createdAt: row.created_at } });
+  }
+}
 
-  return Array.from(localPhotoMap.values())
-    .map((item) => item.photo)
-    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
+export const getPhotos = async (itineraryId: string, dayNumber: number): Promise<DayPhoto[]> => {
+  await reconcile(itineraryId, dayNumber).catch(error => console.warn('Using local photos', error));
+  const stored = await storedRequest<StoredPhoto[]>('readonly',
+    store => store.index('dayKey').getAll(getDayKey(itineraryId, dayNumber)));
+  return stored.map(item => item.photo).sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
 };
 
 // Delete a photo (with sync)
@@ -590,7 +540,7 @@ export const deletePhoto = async (
   dayNumber: number,
   photoId: string
 ): Promise<void> => {
-  const db = await openDB();
+  await backupAlbum(itineraryId, await getAllPhotosForItinerary(itineraryId));
   const dayKey = getDayKey(itineraryId, dayNumber);
   const key = `${dayKey}-${photoId}`;
 
@@ -602,57 +552,28 @@ export const deletePhoto = async (
       void deleteSharedFile(record.path);
     }
     saveQueue(readQueue().filter((item) => item.id !== photoId));
-  } else if (isSupabaseConfigured()) {
+  } else if (isSupabaseConfigured() && !localAlbum(itineraryId)) {
     // Get the photo record first to find storage path
     const records = await fetchPhotoRecords(itineraryId, dayNumber);
     const record = records.find((r) => r.id === photoId);
     if (record) {
-      await deletePhotoFromStorage(record.storage_path);
       await deletePhotoRecord(itineraryId, dayNumber, photoId);
+      await deletePhotoFromStorage(record.storage_path);
     }
   }
 
-  // Delete from local IndexedDB
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.delete(key);
-
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error);
-  });
+  await deleteStored(key);
 };
 
-// Update photo caption (with sync)
 export const updatePhotoCaption = async (
-  itineraryId: string,
-  dayNumber: number,
-  photoId: string,
-  caption: string
+  itineraryId: string, dayNumber: number, photoId: string, caption: string
 ): Promise<void> => {
-  const db = await openDB();
-  const dayKey = getDayKey(itineraryId, dayNumber);
-  const key = `${dayKey}-${photoId}`;
-
-  // Update local IndexedDB
-  await new Promise<void>((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readwrite');
-    const store = transaction.objectStore(STORE_NAME);
-    const getRequest = store.get(key);
-
-    getRequest.onsuccess = () => {
-      const storedPhoto = getRequest.result as StoredPhoto;
-      if (storedPhoto) {
-        storedPhoto.photo.caption = caption;
-        const putRequest = store.put(storedPhoto);
-        putRequest.onsuccess = () => resolve();
-        putRequest.onerror = () => reject(putRequest.error);
-      } else {
-        reject(new Error('Photo not found'));
-      }
-    };
-    getRequest.onerror = () => reject(getRequest.error);
-  });
+  const key = getDayKey(itineraryId, dayNumber) + '-' + photoId;
+  const item = await getStored(key);
+  if (!item) throw new Error('Photo not found');
+  item.photo.caption = caption;
+  item.pendingCaption = isSupabaseConfigured() && !isCloudSyncOn() && !localAlbum(itineraryId);
+  await putStored(item);
 
   if (isCloudSyncOn()) {
     const records = readRecords(itineraryId);
@@ -662,17 +583,10 @@ export const updatePhotoCaption = async (
     return;
   }
 
-  // Sync caption update to Supabase
-  if (isSupabaseConfigured()) {
-    const records = await fetchPhotoRecords(itineraryId, dayNumber);
-    const record = records.find((r) => r.id === photoId);
-    if (record) {
-      await upsertPhotoRecord({
-        ...record,
-        caption,
-        updated_at: new Date().toISOString(),
-      });
-    }
+  if (item.pendingCaption) {
+    const owner = await getSupabaseUserId();
+    if (!owner) throw new Error('Sign in to sync captions');
+    await publishPhoto(itineraryId, dayNumber, item, owner);
   }
 };
 
@@ -695,7 +609,7 @@ export const getAllPhotosForItinerary = async (
       const items = request.result as StoredPhoto[];
 
       items.forEach((item) => {
-        if (item.dayKey.startsWith(itineraryId)) {
+        if (isTripDayKey(item.dayKey, itineraryId)) {
           const dayNumber = parseInt(item.dayKey.split('-').pop() || '0', 10);
           if (!result[dayNumber]) {
             result[dayNumber] = [];
@@ -734,7 +648,7 @@ export const restorePhotosForItinerary = async (
   const store = transaction.objectStore(STORE_NAME);
 
   for (const item of allItems) {
-    if (item.dayKey.startsWith(`${itineraryId}-`)) {
+    if (isTripDayKey(item.dayKey, itineraryId)) {
       store.delete(item.key);
     }
   }
@@ -758,14 +672,18 @@ export const restorePhotosForItinerary = async (
   });
 
   if (isCloudSyncOn()) {
-    // Restored photos the shared list no longer has go back up, rather than
-    // being taken for ones the other phone removed.
-    const shared = new Set(readRecords(itineraryId).map((record) => record.id));
-    const known = readKnown();
-    for (const dayPhotos of Object.values(photosByDay || {})) {
-      for (const photo of dayPhotos) if (!shared.has(photo.id)) known.delete(photo.id);
+    const previous = readRecords(itineraryId);
+    const restored: SharedPhotoRecord[] = [];
+    saveQueue(readQueue().filter(item => item.tripId !== itineraryId));
+    for (const [day, photos] of Object.entries(photosByDay)) {
+      for (const photo of photos) {
+        const record = previous.find(row => row.id === photo.id);
+        if (record) restored.push({ ...record, day: Number(day), caption: photo.caption, createdAt: photo.createdAt });
+        else queuePhoto(itineraryId, Number(day), photo.id);
+      }
     }
-    saveKnown(known);
+    writeRecords(itineraryId, restored);
+    void flushPhotoQueue();
   }
 };
 
@@ -815,108 +733,5 @@ export const subscribeToPhotoChanges = (
   };
 };
 
-// Sync all photos from remote (for initial load)
-export const syncAllPhotosFromRemote = async (
-  itineraryId: string
-): Promise<void> => {
-  if (isCloudSyncOn()) return syncTripWithShared(itineraryId);
-  if (!isSupabaseConfigured()) return;
-
-  const db = await openDB();
-
-  // Get all photo records for this itinerary
-  const { data, error } = await supabase
-    .from(PHOTOS_TABLE)
-    .select('*')
-    .eq('itinerary_id', itineraryId)
-    .order('created_at', { ascending: true });
-
-  if (error) {
-    if (error.code === '42P01' || error.code === '42703' || error.code === '42501') {
-      return;
-    }
-    console.error('Failed to sync all photos:', error);
-    return;
-  }
-
-  const records = (data as PhotoRecord[]) || [];
-
-  // Get existing local photos
-  const localPhotos = await new Promise<StoredPhoto[]>((resolve, reject) => {
-    const transaction = db.transaction(STORE_NAME, 'readonly');
-    const store = transaction.objectStore(STORE_NAME);
-    const request = store.getAll();
-    request.onsuccess = () => resolve(request.result as StoredPhoto[]);
-    request.onerror = () => reject(request.error);
-  });
-
-  const localForItinerary = localPhotos.filter((photo) => photo.dayKey.startsWith(`${itineraryId}-`));
-  const localMap = new Map(localForItinerary.map((photo) => [photo.key, photo]));
-  const remoteMap = new Map<string, PhotoRecord>();
-
-  for (const record of records) {
-    const dayKey = getDayKey(itineraryId, record.day_number);
-    const key = `${dayKey}-${record.id}`;
-    remoteMap.set(key, record);
-  }
-
-  for (const local of localForItinerary) {
-    if (remoteMap.has(local.key)) continue;
-    await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.delete(local.key);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
-    localMap.delete(local.key);
-  }
-
-  for (const [key, record] of remoteMap.entries()) {
-    const dayKey = getDayKey(itineraryId, record.day_number);
-    const existing = localMap.get(key);
-
-    if (existing) {
-      if (existing.photo.caption !== record.caption || existing.photo.createdAt !== record.created_at) {
-        const updatedStoredPhoto: StoredPhoto = {
-          ...existing,
-          photo: {
-            ...existing.photo,
-            caption: record.caption,
-            createdAt: record.created_at,
-          },
-        };
-        await new Promise<void>((resolve, reject) => {
-          const transaction = db.transaction(STORE_NAME, 'readwrite');
-          const store = transaction.objectStore(STORE_NAME);
-          const request = store.put(updatedStoredPhoto);
-          request.onsuccess = () => resolve();
-          request.onerror = () => reject(request.error);
-        });
-      }
-      continue;
-    }
-
-    const dataUrl = await downloadPhotoDataUrl(record.storage_path);
-    if (!dataUrl) continue;
-
-    const storedPhoto: StoredPhoto = {
-      key,
-      dayKey,
-      photo: {
-        id: record.id,
-        dataUrl,
-        caption: record.caption,
-        createdAt: record.created_at,
-      },
-    };
-
-    await new Promise<void>((resolve, reject) => {
-      const transaction = db.transaction(STORE_NAME, 'readwrite');
-      const store = transaction.objectStore(STORE_NAME);
-      const request = store.put(storedPhoto);
-      request.onsuccess = () => resolve();
-      request.onerror = () => reject(request.error);
-    });
-  }
-};
+export const syncAllPhotosFromRemote = (id: string) =>
+  reconcile(id).catch(error => console.warn('Using local photos', error));

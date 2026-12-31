@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useRef, useEffect, useState } from 'react';
 import type { Session, User } from '@supabase/supabase-js';
 import { getMfaStatus, verifyTotpCode } from '../lib/authSecurity';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
@@ -13,6 +13,7 @@ interface AuthContextType {
   needsMfaVerification: boolean;
   /** True once MFA status has been checked for the current cloud session. */
   mfaStatusReady: boolean;
+  mfaError: boolean;
   /** True when the cloud account has at least one verified TOTP factor. */
   mfaEnabled: boolean;
   mfaFactorId: string | null;
@@ -113,6 +114,7 @@ const AuthContext = createContext<AuthContextType>({
   isLocalTestUser: false,
   needsMfaVerification: false,
   mfaStatusReady: false,
+  mfaError: false,
   mfaEnabled: false,
   mfaFactorId: null,
   isPasswordRecovery: false,
@@ -126,18 +128,30 @@ const AuthContext = createContext<AuthContextType>({
 });
 
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
+  const [initial] = useState(() => {
+    const callback = hasAuthCallbackUrl();
+    const demo = !callback && localStorage.getItem(DEMO_STORAGE_KEY) === 'true';
+    const email = import.meta.env.DEV && !callback && !demo ? localStorage.getItem(LOCAL_AUTH_SESSION_KEY) : null;
+    const user = demo ? createDemoUser() : email ? createLocalTestUser(email) : null;
+    return { demo, email, user, cloud: !user && isSupabaseConfigured() };
+  });
   const [session, setSession] = useState<Session | null>(null);
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isDemoUser, setIsDemoUser] = useState(false);
-  const [isLocalTestUser, setIsLocalTestUser] = useState(false);
+  const [user, setUser] = useState<User | null>(initial.user);
+  const [isLoading, setIsLoading] = useState(initial.cloud);
+  const [isDemoUser, setIsDemoUser] = useState(initial.demo);
+  const [isLocalTestUser, setIsLocalTestUser] = useState(Boolean(initial.email));
   const [needsMfaVerification, setNeedsMfaVerification] = useState(false);
-  const [mfaStatusReady, setMfaStatusReady] = useState(false);
+  const [mfaStatusReady, setMfaStatusReady] = useState(!initial.cloud);
   const [mfaEnabled, setMfaEnabled] = useState(false);
   const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(() => initial.cloud && hasPasswordRecoveryUrl());
 
+  const [mfaError, setMfaError] = useState(false);
+  const generation = useRef(0);
   const applyMfaStatus = useCallback(async (activeSession: Session | null) => {
+    const attempt = ++generation.current;
+    setMfaError(false);
+    setMfaStatusReady(false);
     if (!activeSession || !isSupabaseConfigured()) {
       setNeedsMfaVerification(false);
       setMfaEnabled(false);
@@ -148,16 +162,15 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     try {
       const status = await getMfaStatus();
+      if (attempt !== generation.current) return;
       setNeedsMfaVerification(status.needsChallenge);
       setMfaEnabled(status.isEnabled);
       setMfaFactorId(status.verifiedFactors[0]?.id ?? null);
-    } catch {
-      // If MFA status cannot be read, do not block the session indefinitely.
-      setNeedsMfaVerification(false);
-      setMfaEnabled(false);
-      setMfaFactorId(null);
-    } finally {
       setMfaStatusReady(true);
+    } catch {
+      if (attempt !== generation.current) return;
+      setMfaError(true);
+      setMfaStatusReady(false);
     }
   }, []);
 
@@ -166,49 +179,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, [applyMfaStatus, session]);
 
   useEffect(() => {
-    const hasDemoSession = localStorage.getItem(DEMO_STORAGE_KEY) === 'true';
-    const hasAuthCallback = hasAuthCallbackUrl();
-    if (hasDemoSession && !hasAuthCallback) {
-      setSession(null);
-      setUser(createDemoUser());
-      setIsDemoUser(true);
-      setIsLocalTestUser(false);
-      setNeedsMfaVerification(false);
-      setMfaEnabled(false);
-      setMfaFactorId(null);
-      setMfaStatusReady(true);
-      setIsLoading(false);
-      return;
-    }
-
-    if (import.meta.env.DEV && !hasAuthCallback) {
-      const localSessionEmail = localStorage.getItem(LOCAL_AUTH_SESSION_KEY);
-      if (localSessionEmail) {
-        setSession(null);
-        setUser(createLocalTestUser(localSessionEmail));
-        setIsDemoUser(false);
-        setIsLocalTestUser(true);
-        setNeedsMfaVerification(false);
-        setMfaEnabled(false);
-        setMfaFactorId(null);
-        setMfaStatusReady(true);
-        setIsLoading(false);
-        return;
-      }
-    } else {
-      // Local test sessions are development-only and must never survive into production.
-      localStorage.removeItem(LOCAL_AUTH_SESSION_KEY);
-    }
-
-    if (!isSupabaseConfigured()) {
-      setMfaStatusReady(true);
-      setIsLoading(false);
-      return;
-    }
-
+    if (!import.meta.env.DEV || hasAuthCallbackUrl()) localStorage.removeItem(LOCAL_AUTH_SESSION_KEY);
+    if (!initial.cloud) return;
     let cancelled = false;
     const recoveryUrl = hasPasswordRecoveryUrl();
-    setIsPasswordRecovery(recoveryUrl);
 
     supabase.auth.getSession().then(async ({ data: { session: nextSession } }) => {
       if (cancelled) return;
@@ -246,7 +220,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       cancelled = true;
       subscription.unsubscribe();
     };
-  }, [applyMfaStatus]);
+  }, [applyMfaStatus, initial.cloud]);
 
   const signInDemo = () => {
     localStorage.setItem(DEMO_STORAGE_KEY, 'true');
@@ -321,8 +295,9 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
     try {
       await verifyTotpCode(mfaFactorId, code);
-      setNeedsMfaVerification(false);
-      await applyMfaStatus((await supabase.auth.getSession()).data.session);
+      const verified = await supabase.auth.getSession();
+      if (verified.error || !verified.data.session) throw new Error('Unable to confirm the verified session.');
+      await applyMfaStatus(verified.data.session);
       return { success: true };
     } catch (error) {
       return {
@@ -336,6 +311,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
     localStorage.removeItem(DEMO_STORAGE_KEY);
     localStorage.removeItem(LOCAL_AUTH_SESSION_KEY);
     setSession(null);
+    generation.current++;
+    setMfaError(false);
     setUser(null);
     setIsDemoUser(false);
     setIsLocalTestUser(false);
@@ -349,6 +326,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const clearPasswordRecovery = () => {
+    if (!isDemoUser && !isLocalTestUser) void applyMfaStatus(session);
     setIsPasswordRecovery(false);
     if (typeof window !== 'undefined') {
       window.history.replaceState({}, document.title, window.location.pathname);
@@ -364,7 +342,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         isDemoUser,
         isLocalTestUser,
         needsMfaVerification,
-        mfaStatusReady,
+        mfaStatusReady, mfaError,
         mfaEnabled,
         mfaFactorId,
         isPasswordRecovery,

@@ -1,8 +1,10 @@
-import { useState, useMemo, useEffect, useRef } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { Plus, Trash2, RefreshCw, Package, ClipboardList, CalendarDays, Layers, Edit2, Save, X } from 'lucide-react';
 import { clsx } from 'clsx';
 import { motion, AnimatePresence } from 'framer-motion';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { queueRow, type AccountRow } from '../lib/accountRows';
+import { useAccountRow } from '../hooks/useAccountRow';
+import { isSupabaseConfigured } from '../lib/supabase';
 import { loadFromStorage, saveToStorage } from '../lib/storageResilience';
 import { hapticTap } from '../lib/haptics';
 import { useAuth } from '../contexts/AuthContext';
@@ -30,7 +32,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
   const placesKey = `${itinerary.homeCountry ?? ''}>${(itinerary.destinationCountries ?? []).join(',')}`;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const defaultItems = useMemo(() => defaultChecklistFor(itinerary), [placesKey]);
-  const [items, setItems] = useState<ChecklistItem[]>(defaultItems);
+
   const [activeCategory, setActiveCategory] = useState<Category | 'All'>('All');
   const [newItemText, setNewItemText] = useState('');
   const [newItemCategory, setNewItemCategory] = useState<Category>('Packing');
@@ -39,131 +41,28 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
   const [editingCategory, setEditingCategory] = useState<Category>('Packing');
   const checklistId = `checklist-${itineraryId}`;
   const checklistStorageKey = `checklist-data-${itineraryId}`;
-  const checklistSyncReadyRef = useRef(false);
-  const hasLocalChecklistRef = useRef(false);
-  /** The list as last read from storage: saving it again would change nothing. */
-  const loadedItemsRef = useRef<ChecklistItem[] | null>(null);
-  /**
-   * True from loading until the next save check, which still sees the list
-   * from before the load and must not write it over the one just loaded.
-   */
-  const justLoadedRef = useRef(false);
-
-  // Load checklist from Supabase/LocalStorage
+  const row: AccountRow | null = isSupabaseConfigured() && user && !isDemoUser && !isLocalTestUser
+    ? { owner: user.id, table: 'checklists', id: checklistId, key: checklistStorageKey } : null;
+  const [saved, setSaved] = useState(() => loadFromStorage<ChecklistItem[]>(checklistStorageKey));
+  const items = saved ?? defaultItems;
+  const setItems = (change: ChecklistItem[] | ((prev: ChecklistItem[]) => ChecklistItem[])) => {
+    const next = typeof change === 'function' ? change(items) : change;
+    if (!saveToStorage(checklistStorageKey, next)) return;
+    setSaved(next);
+    if (row) queueRow(row);
+  };
+  useAccountRow(row, (incoming) => {
+    if (!Array.isArray(incoming)) return;
+    saveToStorage(checklistStorageKey, incoming);
+    setSaved(incoming);
+  });
   useEffect(() => {
-    checklistSyncReadyRef.current = false;
-    hasLocalChecklistRef.current = false;
-    // 1. Try local storage first for instant load
-    const saved = loadFromStorage<ChecklistItem[]>(checklistStorageKey);
-    justLoadedRef.current = true;
-    if (saved) {
-      loadedItemsRef.current = saved;
-      setItems(saved);
-      hasLocalChecklistRef.current = true;
-    } else {
-      // A trip with no list yet starts from its own defaults, not the last trip's list.
-      loadedItemsRef.current = defaultItems;
-      setItems(defaultItems);
-    }
-
-    // 2. Sync with Supabase if configured
-    if (isSupabaseConfigured() && user && !isDemoUser && !isLocalTestUser) {
-      const fetchChecklist = async () => {
-        const { data, error } = await supabase
-          .from('checklists')
-          .select('data')
-          .eq('user_id', user.id)
-          .eq('id', checklistId)
-          .single();
-
-        if (data && data.data) {
-          // Check if remote data is different to avoid unnecessary re-renders
-          setItems(prev => {
-            if (JSON.stringify(prev) !== JSON.stringify(data.data)) {
-              saveToStorage(checklistStorageKey, data.data);
-              return data.data;
-            }
-            return prev;
-          });
-          hasLocalChecklistRef.current = true;
-          checklistSyncReadyRef.current = true;
-        } else if (error && error.code === 'PGRST116') {
-          checklistSyncReadyRef.current = true;
-        } else if (error && error.code !== 'PGRST116') {
-          console.error('Error fetching checklist:', error);
-        }
-      };
-      fetchChecklist();
-
-      // Real-time subscription
-      const subscription = supabase
-        .channel(`checklists-${checklistId}`)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'checklists', filter: `id=eq.${checklistId}` }, (payload) => {
-          const nextPayload = payload.new as { data?: ChecklistItem[] } | null;
-          if (nextPayload?.data) {
-            const newData = nextPayload.data;
-            setItems(prev => {
-              // Deep comparison to prevent loops
-              if (JSON.stringify(prev) !== JSON.stringify(newData)) {
-                saveToStorage(checklistStorageKey, newData);
-                return newData;
-              }
-              return prev;
-            });
-          }
-        })
-        .subscribe();
-
-      return () => {
-        subscription.unsubscribe();
-      };
-    }
-    checklistSyncReadyRef.current = true;
-  }, [user?.id, isDemoUser, isLocalTestUser, checklistId, checklistStorageKey]);
-
-  // The other phone (or another tab) changed this list.
-  useEffect(() => {
-    const onStorage = (event: StorageEvent) => {
-      if (event.key !== checklistStorageKey || !event.newValue) return;
-      const incoming = loadFromStorage<ChecklistItem[]>(checklistStorageKey);
-      if (!incoming) return;
-      hasLocalChecklistRef.current = true;
-      loadedItemsRef.current = incoming;
-      setItems((prev) => (JSON.stringify(prev) === JSON.stringify(incoming) ? prev : incoming));
+    const receive = (event: StorageEvent) => {
+      if (event.key === checklistStorageKey) setSaved(loadFromStorage<ChecklistItem[]>(checklistStorageKey));
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener('storage', receive);
+    return () => window.removeEventListener('storage', receive);
   }, [checklistStorageKey]);
-
-  // Save changes to Supabase/LocalStorage
-  useEffect(() => {
-    if (!checklistSyncReadyRef.current) return;
-    if (justLoadedRef.current) {
-      justLoadedRef.current = false;
-      // Still the list from before the load (another trip's, or the defaults).
-      if (items !== loadedItemsRef.current) return;
-    }
-    // Just loaded (or just arrived from the other phone): already saved.
-    if (items === loadedItemsRef.current) return;
-    // Save to local storage immediately
-    saveToStorage(checklistStorageKey, items);
-    if (!hasLocalChecklistRef.current && JSON.stringify(items) === JSON.stringify(defaultItems)) return;
-    hasLocalChecklistRef.current = true;
-
-    // Sync to Supabase with debounce
-    if (isSupabaseConfigured() && user && !isDemoUser && !isLocalTestUser) {
-      const syncToSupabase = async () => {
-        const { error } = await supabase
-          .from('checklists')
-          .upsert({ id: checklistId, user_id: user.id, data: items, updated_at: new Date().toISOString() });
-        
-        if (error) console.error('Error syncing checklist:', error);
-      };
-
-      const timeoutId = setTimeout(syncToSupabase, 1000);
-      return () => clearTimeout(timeoutId);
-    }
-  }, [items, user?.id, isDemoUser, isLocalTestUser, checklistId, checklistStorageKey, defaultItems]);
 
   const categories: (Category | 'All')[] = ['All', 'Packing', 'Pre-trip', 'Daily'];
 

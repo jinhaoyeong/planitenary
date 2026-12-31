@@ -1,0 +1,214 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import 'fake-indexeddb/auto';
+import { ideaTime, identifyPlans } from '../src/lib/planEdits.ts';
+import { merge3, mergeSaved } from '../src/lib/merge3.ts';
+import { refreshPlanCosts } from '../src/lib/budgetPlans.ts';
+
+// Run the browser storage and queue code without connecting to remote services.
+// Resolve the same extensionless TypeScript imports Vite accepts.
+globalThis.window = new EventTarget();
+const storage = new Map();
+globalThis.localStorage = {
+  getItem: key => storage.get(key) ?? null,
+  setItem(key, value) {
+    const size = [...storage].reduce((n, [k, v]) => k === key ? n : n + v.length, value.length);
+    if (size > 1_000_000) throw new Error('Quota exceeded');
+    storage.set(key, String(value));
+  },
+  removeItem: key => storage.delete(key),
+};
+globalThis.backend = {};
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === './supabase' || specifier === './cloudSync') {
+      const source = specifier === './supabase'
+        ? 'export const supabase = globalThis.backend, isSupabaseConfigured = () => true, getSupabaseUserId = async () => supabase.owner'
+        : 'export const isCloudSyncOn = () => false, deleteSharedFile = () => {}, uploadSharedFile = () => {}';
+      return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(source) };
+    }
+    if (specifier.startsWith('./') && !specifier.endsWith('.ts') && context.parentURL?.endsWith('.ts')) {
+      return next(specifier + '.ts', context);
+    }
+    return next(specifier, context);
+  },
+});
+const { planDays, tripDates } = await import('../src/lib/tripCalendar.ts');
+const store = await import('../src/lib/storageResilience.ts');
+const photos = await import('../src/lib/photoStorage.ts');
+const { pendingRow, queueRow, flushRow, currentRevision } = await import('../src/lib/accountRows.ts');
+const { finishRestore, pausedRestores } = await import('../src/lib/restoreSync.ts');
+const { getMfaStatus } = await import('../src/lib/authSecurity.ts');
+
+test('an idea keeps a blank time and converts clock times without guessing', () => {
+  for (const [input, expected] of [['', ''], ['3 pm', '15:00'], ['12:05 am', '00:05'],
+    ['12 pm', '12:00'], ['23:59', '23:59'], ['24:00', null], ['5:78', null], ['soon', null]]) {
+    assert.equal(ideaTime(input), expected);
+  }
+});
+
+test('appended days carry an explicit year across New Year', () => {
+  const days = planDays([{ city: 'Paris', days: 2 }], 3, new Date(2031, 11, 31));
+  assert.deepEqual(days.map(day => day.date), ['2031-12-31', '2032-01-01']);
+  assert.equal(tripDates({ days, coverYear: '2025' }).get(4).getFullYear(), 2032);
+});
+
+test('concurrent edits and additions survive the first upgrade from a legacy trip in both orders', () => {
+  const old = { days: [{ day: 1, activities: [{ name: 'A' }] }] };
+  const a = identifyPlans(old, true);
+  const b = identifyPlans(old, true);
+  a.days[0].activities[0].rating = 8;
+  b.days[0].activities.push({ name: 'B' });
+  const added = identifyPlans(b);
+  for (const [left, right] of [[a, added], [added, a]]) {
+    const merged = JSON.parse(mergeSaved(...[old, left, right].map(item => JSON.stringify(item))));
+    assert.equal(merged.days[0].activities[0].rating, 8);
+    assert.equal(merged.days[0].activities[1].name, 'B');
+  }
+});
+
+test('independent new stops in an empty day get distinct IDs and neither disappears', () => {
+  const trip = { days: [{ id: 'd', activities: [{ name: 'A' }] }] };
+  const a = identifyPlans(trip).days[0].activities;
+  const b = identifyPlans(trip).days[0].activities;
+  assert.notEqual(a[0].id, b[0].id);
+  assert.equal(merge3([], a, b).length, 2);
+  assert.deepEqual(merge3(a, [], a), []);
+});
+
+test('budget changes with the plan and preserves manual estimates, entries, and deliberate removals', () => {
+  const plan = { min: 100, max: 200, items: [{ id: 'auto-1-a', label: 'Meal', cost: '100' }] };
+  const saved = refreshPlanCosts(undefined, plan);
+  saved.min = 75;
+  saved.items.push({ id: 'manual', cost: '50' });
+  saved.items[0].label = 'Lunch';
+  const added = { min: 150, max: 250, items: [{ ...plan.items[0], cost: '120' }, { id: 'auto-2-b', cost: '30' }] };
+  const next = refreshPlanCosts(saved, added);
+  assert.deepEqual([next.min, next.max], [75, 250]);
+  assert.equal(next.items[0].label, 'Lunch');
+  assert.deepEqual(next.items.map(item => item.cost), ['120', '30', '50']);
+  next.items.splice(1, 1);
+  assert.deepEqual(refreshPlanCosts(next, added).items.map(item => item.id), ['auto-1-a', 'manual']);
+});
+
+test('latest valid version wins, undo is selective, large history cannot block new saves', async () => {
+  const key = 'checklist-data-one';
+  for (const value of [[1, 2, 3], [1], [1, 4]]) assert.ok(store.saveToStorage(key, value));
+  await store.restoreSelectedTripData('one', ['checklist'], 'itinerary-owner-one');
+  assert.deepEqual(store.loadFromStorage(key), [1]);
+  store.saveToStorage('budget-one', { min: 20 });
+  assert.ok(await store.hasUndo('one'));
+  assert.deepEqual(await store.restoreLastSnapshot('one'), ['checklist']);
+  assert.deepEqual(store.loadFromStorage(key), [1, 4]);
+  assert.equal(store.loadFromStorage('budget-one').min, 20);
+  for (let i = 0; i < 35; i++) assert.ok(store.saveToStorage('large', { i, data: 'x'.repeat(250_000) }));
+  assert.equal(store.loadFromStorage('large').i, 34);
+  assert.equal(store.saveToStorage('large', 'x'.repeat(1_000_001)), false);
+  assert.equal(store.loadFromStorage('large').i, 34);
+});
+
+test('a failed user lookup, denied read or empty remote list preserves an unsynced photo', async () => {
+  const photo = { id: 'a', createdAt: '2026-01-01', dataUrl: 'data:image/png;base64,QQ==' };
+  await photos.restorePhotosForItinerary('trip', { 1: [photo] });
+  await photos.restorePhotosForItinerary('trip-two', { 1: [{ ...photo, id: 'b' }] });
+  assert.deepEqual(await photos.getPhotos('trip', 1), [photo]);
+  backend.owner = 'user';
+  let fail = true;
+  backend.from = () => ({
+    select() { return this; }, eq() { return this; },
+    order: async () => fail ? { error: { code: '42501' } } : { data: [] },
+  });
+  await photos.syncAllPhotosFromRemote('trip');
+  fail = false;
+  assert.deepEqual(await photos.getPhotos('trip', 1), [photo]);
+  await store.createLatestBackup('trip');
+  await photos.restorePhotosForItinerary('trip', {});
+  await store.restoreSelectedTripData('trip', ['photos'], 'trip-key');
+  assert.deepEqual(await photos.getAllPhotosForItinerary('trip'), { 1: [photo] });
+  await store.restoreLastSnapshot('trip');
+  assert.deepEqual(await photos.getAllPhotosForItinerary('trip'), {});
+  assert.equal((await photos.getAllPhotosForItinerary('trip-two'))[1][0].id, 'b');
+});
+
+test('a pending write survives a rejection and a second edit during upload', async () => {
+  const row = { owner: 'one', id: 'checklist-one', table: 'checklists', key: 'checklist-data-one' };
+  backend.from = () => ({ upsert: async () => ({ error: new Error('Offline') }) });
+  queueRow(row);
+  await assert.rejects(flushRow(row), /Offline/);
+  assert.ok(pendingRow(row));
+  const writes = [];
+  let unblock;
+  const delay = new Promise(resolve => { unblock = resolve; });
+  backend.from = () => ({ upsert: async entry => { writes.push(entry); await delay; return {}; } });
+  const retry = flushRow(row);
+  store.saveToStorage(row.key, [4, 5]);
+  queueRow(row);
+  unblock();
+  await retry;
+  assert.deepEqual(writes.map(entry => entry.data), [[1, 4], [4, 5]]);
+  assert.equal(pendingRow(row), null);
+  assert.equal(currentRevision(row, '2000-01-01'), false);
+  assert.equal(currentRevision(row, writes.at(-1).updated_at), true);
+});
+
+test('device restore stays local until explicitly published', async () => {
+  const row = { owner: 'one', id: 'checklist-one', table: 'checklists', key: 'checklist-data-one' };
+  await finishRestore('one', 'one', 'itinerary-owner-one', ['checklist'], false);
+  queueRow(row);
+  assert.equal(pendingRow(row), 'local');
+  assert.deepEqual(pausedRestores('one', 'one', 'itinerary-owner-one'), ['checklist']);
+  await finishRestore('one', 'one', 'itinerary-owner-one', ['checklist'], true);
+  assert.equal(pendingRow(row), null);
+});
+
+test('incomplete MFA data rejects verification and enrolled accounts require a challenge', async () => {
+  let factors = null;
+  backend.auth = { mfa: {
+    getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: 'aal1', nextLevel: 'aal2' } }),
+    listFactors: async () => ({ data: factors }),
+  } };
+  await assert.rejects(getMfaStatus(), /Incomplete verification/);
+  factors = { totp: [{ id: 'factor' }] };
+  assert.equal((await getMfaStatus()).needsChallenge, true);
+});
+
+test('a rejected private upload stays pending and a successful retry clears the warning', async () => {
+  const previous = globalThis.localStorage;
+  const originalFetch = globalThis.fetch;
+  const data = new Map();
+  globalThis.Storage = class {
+    get length() { return data.size; }
+    key(i) { return [...data.keys()][i]; }
+    getItem(key) { return data.get(key) ?? null; }
+    setItem(key, value) { data.set(key, String(value)); }
+    removeItem(key) { data.delete(key); }
+  };
+  globalThis.localStorage = new Storage();
+  globalThis.document = new EventTarget();
+  let rejected = true;
+  globalThis.fetch = async (_path, init) => {
+    if (init.method !== 'PUT') return Response.json({ docs: [], last: 0, more: false });
+    return rejected ? new Response(null, { status: 413 }) : Response.json({ version: 1 });
+  };
+  const sync = await import('../src/lib/cloudSync.ts');
+  try {
+    sync.installCloudSync();
+    const key = 'itinerary-demo-private';
+    localStorage.setItem(key, JSON.stringify({ days: [] }));
+    sync.startCloudSync();
+    await sync.syncNow();
+    assert.equal(sync.getSyncStatus().state, 'error');
+    assert.deepEqual(sync.getSyncStatus().tooBig, [key]);
+    assert.deepEqual(JSON.parse(localStorage.getItem('cloud-sync:pending')), [key]);
+    rejected = false;
+    await sync.syncNow();
+    assert.equal(sync.getSyncStatus().state, 'synced');
+    assert.deepEqual(JSON.parse(localStorage.getItem('cloud-sync:pending')), []);
+    assert.deepEqual(sync.getSyncStatus().tooBig, []);
+  } finally {
+    sync.stopCloudSync();
+    globalThis.fetch = originalFetch;
+    globalThis.localStorage = previous;
+  }
+});

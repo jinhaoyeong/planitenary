@@ -13,12 +13,14 @@ enum MoodReaction: String, Codable, CaseIterable {
 }
 
 enum TravelerId: String, Codable, CaseIterable {
-    case traveler1, traveler2
+    case traveler1, traveler2, ahhao, belle
 }
 
 struct MoodVotes: Codable, Equatable {
     var traveler1: MoodReaction?
     var traveler2: MoodReaction?
+    var ahhao: MoodReaction?
+    var belle: MoodReaction?
     var comment: String?
     var commentBy: TravelerId?
 }
@@ -41,6 +43,8 @@ struct Activity: Codable, Equatable, Identifiable {
     var coordinates: [Double]?
     var moodVotes: MoodVotes?
     var voiceNote: VoiceNote?
+    var place: String?
+    var screenshotUrls: [String]?
 }
 
 struct DayPhoto: Codable, Equatable, Identifiable {
@@ -58,6 +62,7 @@ struct DayPlan: Codable, Equatable, Identifiable {
     var title: String
     var activities: [Activity]
     var photos: [DayPhoto]?
+    var country: String?
 }
 
 struct Itinerary: Codable, Equatable, Identifiable {
@@ -66,6 +71,21 @@ struct Itinerary: Codable, Equatable, Identifiable {
     var cities: [String]
     var description: String
     var days: [DayPlan]
+    var homeCountry: String?
+    var destinationCountries: [String]?
+    var heroHeadline: String?
+    var marqueeItems: [String]?
+    var heroEyebrow: String?
+    var primaryButtonLabel: String?
+    var primaryButtonTab: String?
+    var secondaryButtonLabel: String?
+    var secondaryButtonTab: String?
+    var coverHeadline: String?
+    var coverPhoto: String?
+    var coverLabel: String?
+    var coverYear: String?
+    var heroDayBadge: String?
+    var startDate: String?
 
     static func starter(id: String) -> Itinerary {
         Itinerary(

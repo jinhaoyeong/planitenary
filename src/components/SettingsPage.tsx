@@ -160,6 +160,7 @@ const ago = (time: number, now: Date) => {
 };
 
 const describeSync = (sync: SyncStatus, now: Date) => {
+  if (sync.tooBig.length) return 'Too large to sync — ' + sync.tooBig.map(key => key.split('-')[0]).join(', ') + '. Reduce attachments and retry.';
   switch (sync.state) {
     case 'syncing':
       return 'Swapping changes…';

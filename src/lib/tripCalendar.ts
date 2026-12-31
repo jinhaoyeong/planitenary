@@ -2,9 +2,8 @@ import type { Activity, DayPlan, Itinerary } from '../data';
 import { isCountryName } from './countries';
 
 /**
- * Days keep their date as the text people typed ("Apr 23"), with no year.
- * These helpers read those dates as real calendar days, so the app can tell
- * what is planned for today, and write new ones in the same style.
+ * Accept older free-form dates like "Apr 23" alongside ISO dates.
+ * Generated dates include a year to keep future trips on the intended calendar.
  */
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -235,7 +234,7 @@ export function planDays(stops: PlannedStop[], firstNumber: number, start: Date 
       const index = days.length;
       days.push({
         day: firstNumber + index,
-        date: start ? formatDayDate(addDays(start, index)) : '',
+        date: start ? toIsoDate(addDays(start, index)) : '',
         city,
         ...(stop.country ? { country: stop.country } : {}),
         title: '',
@@ -287,7 +286,7 @@ export function insertDayAfter(days: DayPlan[], index: number, itinerary: Pick<I
   const plans = days.map(planOf);
   plans.splice(index + 1, 0, { city: source.city, ...(source.country ? { country: source.country } : {}), title: '', activities: [] });
   const next = dayAfterTrip({ ...itinerary, days });
-  const lastSlot: DayPlan = { day: days.length + 1, date: next ? formatDayDate(next) : '', city: '', title: '', activities: [] };
+  const lastSlot: DayPlan = { day: days.length + 1, date: next ? toIsoDate(next) : '', city: '', title: '', activities: [] };
   return fillSlots([...days, lastSlot], plans);
 }
 

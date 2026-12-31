@@ -17,7 +17,6 @@ export function useAnimatedNumber(value: number, options: Options = {}) {
 
   useEffect(() => {
     if (reduce) {
-      setDisplay(value);
       return;
     }
 
@@ -63,6 +62,6 @@ export function useAnimatedNumber(value: number, options: Options = {}) {
     return () => observer.disconnect();
   }, [value, duration, startOnView, reduce]);
 
-  const formatted = format ? format(Math.round(display)) : Math.round(display).toLocaleString();
+  const formatted = format ? format(Math.round(reduce ? value : display)) : Math.round(reduce ? value : display).toLocaleString();
   return { ref, display: formatted };
 }

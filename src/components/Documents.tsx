@@ -86,7 +86,7 @@ export interface DocumentData {
   files: ParsedFile[];
 }
 
-export function parseDocumentData(row: TripDocumentRow): DocumentData {
+function parseDocumentData(row: TripDocumentRow): DocumentData {
   const category = 'General';
   let files: ParsedFile[] = [];
 
@@ -199,10 +199,11 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
       setRows((data as TripDocumentRow[]) || []);
     }
     setLoading(false);
-  }, [configured, localMode, localStorageKey]);
+  }, [configured, localMode, localStorageKey, itineraryId, user]);
 
   useEffect(() => {
-    void fetchRows();
+    const timer = window.setTimeout(() => void fetchRows(), 0);
+    return () => window.clearTimeout(timer);
   }, [fetchRows]);
 
   // The other phone (or another tab) changed the documents.
@@ -223,7 +224,8 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
         'postgres_changes',
         { event: '*', schema: 'public', table: 'trip_documents' },
         () => {
-          void fetchRows();
+          const timer = window.setTimeout(() => void fetchRows(), 0);
+    return () => window.clearTimeout(timer);
         }
       )
       .subscribe();
@@ -329,7 +331,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
         const nextRows = editingRow
           ? rows.map(row => row.id === editingRow.id ? nextRow : row)
           : [nextRow, ...rows];
-        saveToStorage(localStorageKey, nextRows);
+        if (!saveToStorage(localStorageKey, nextRows)) return;
         setRows(nextRows);
       } else if (editingRow) {
         const { error: updErr } = await supabase.from('trip_documents')
@@ -349,15 +351,6 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
         if (updErr) {
           window.alert(updErr.message || 'Could not update document.');
           return;
-        }
-
-        // Cleanup files that were removed during edit
-        const originalFiles = parseDocumentData(editingRow).files.filter(f => f.path && f.path.trim() !== '');
-        const keptFilePaths = new Set(existingFiles.map(f => f.path));
-        const filesToDelete = originalFiles.filter(f => !keptFilePaths.has(f.path));
-        
-        if (filesToDelete.length > 0) {
-          await supabase.storage.from(BUCKET).remove(filesToDelete.map(f => f.path));
         }
 
       } else {
@@ -380,6 +373,7 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
         }
       }
 
+      if (editingRow) await cleanAttachments([editingRow], rows.map(row => row.id === editingRow.id ? nextRow : row));
       resetForm();
       setShowForm(false);
       await fetchRows();
@@ -388,54 +382,56 @@ export const Documents = ({ itineraryId = 'default' }: { itineraryId?: string })
     }
   };
 
-  const handleDelete = async (row: TripDocumentRow) => {
-    if (!canUseDocuments) return;
-    const ok = window.confirm(`${!localMode ? 'Remove for everyone' : shared ? 'Remove for both phones:' : 'Remove'} “${row.title}”?`);
-    if (!ok) return;
-    setDeletingId(row.id);
+  const cleanAttachments = async (removed: TripDocumentRow[], kept: TripDocumentRow[]) => {
+    const paths = (list: TripDocumentRow[]) => new Set(list.flatMap(row =>
+      parseDocumentData(row).files.map(file => file.path).filter(Boolean)));
+    const retained = paths(kept);
+    const unused = [...paths(removed)].filter(path => !retained.has(path));
+    if (!unused.length) return;
+    if (localMode) {
+      await Promise.all(unused.map(path => deleteSharedFile(path)));
+    } else {
+      const { error } = await supabase.storage.from(BUCKET).remove(unused);
+      if (error) window.alert('Document saved, but some old files could not be removed.');
+    }
+  };
+
+  const removeRows = async (removed: TripDocumentRow[]) => {
+    if (!canUseDocuments || deletingId) return false;
+    if (!removed.length) return true;
+    const ids = new Set(removed.map(row => row.id));
+    const nextRows = rows.filter(row => !ids.has(row.id));
+    setDeletingId(removed[0].id);
     try {
       if (localMode) {
-        const nextRows = rows.filter(item => item.id !== row.id);
-        saveToStorage(localStorageKey, nextRows);
-        setRows(nextRows);
-        parseDocumentData(row).files.forEach((file) => void deleteSharedFile(file.path));
+        if (!saveToStorage(localStorageKey, nextRows)) return false;
       } else {
-        const parsedFiles = parseDocumentData(row).files;
-        if (parsedFiles.length > 0 && parsedFiles[0].path) {
-          await supabase.storage.from(BUCKET).remove(parsedFiles.map(f => f.path));
+        const { error, data } = await supabase.from('trip_documents').delete()
+          .eq('user_id', user!.id).eq('trip_id', itineraryId).in('id', [...ids]).select('id');
+        if (error || data?.length !== ids.size) {
+          window.alert('Could not delete every document. Reloading the list.');
+          await fetchRows();
+          return false;
         }
-
-        const { error } = await supabase
-          .from('trip_documents')
-          .delete()
-          .eq('id', row.id)
-          .eq('user_id', user!.id)
-          .eq('trip_id', itineraryId);
-        if (error) {
-          window.alert(error.message || 'Delete failed.');
-          return;
-        }
-        await fetchRows();
       }
-      setViewer((v) => (v?.row.id === row.id ? null : v));
+      setRows(nextRows);
+      setViewer(v => v && ids.has(v.row.id) ? null : v);
+      await cleanAttachments(removed, nextRows);
+      return true;
     } finally {
       setDeletingId(null);
     }
   };
 
-  const handleDeleteCategory = async (catToDelete: string) => {
-    if (window.confirm(`Delete folder "${catToDelete}"? This will delete ALL documents inside it for everyone.`)) {
-      const rowsToDelete = groupedRows[catToDelete] || [];
-      if (rowsToDelete.length > 0) {
-        for (const row of rowsToDelete) {
-           await handleDelete(row);
-        }
-      }
-      setSessionCategories(prev => prev.filter(c => c !== catToDelete));
-      if (category === catToDelete) {
-        setCategory('General');
-      }
-    }
+  const handleDelete = async (row: TripDocumentRow) => {
+    if (window.confirm(`${shared ? 'Remove for both phones' : 'Remove'} “${row.title}”?`)) await removeRows([row]);
+  };
+
+  const handleDeleteCategory = async (folder: string) => {
+    if (!window.confirm(`Delete folder "${folder}" and all documents inside it for everyone?`)) return;
+    if (!await removeRows(groupedRows[folder] || [])) return;
+    setSessionCategories(prev => prev.filter(c => c !== folder));
+    if (category === folder) setCategory('General');
   };
 
   const viewerFile = useMemo(() => {

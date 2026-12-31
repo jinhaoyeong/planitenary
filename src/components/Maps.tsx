@@ -110,6 +110,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   // Amap or Naver Map beside Google Maps, when the place is going on a day in China or Korea.
   const selectedDayPlan = itinerary.days.find((day) => day.day === selectedDay);
   const localMap = packFor(selectedDayPlan ? countryOf(selectedDayPlan) : dayCountries[0]).localMap;
+  const [hasSelection, setHasSelection] = useState(false);
   const [editActivity, setEditActivity] = useState<Partial<Activity>>({
     type: 'sight',
     time: '10:00',
@@ -198,6 +199,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   };
 
   const selectEditLocation = (place: SearchResult) => {
+    setHasSelection(true);
     setEditActivity(prev => ({
       ...prev,
       name: !prev.name || prev.name === 'New Activity' ? place.display_name.split(',')[0] : prev.name,
@@ -289,6 +291,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
   };
 
   const openEditModal = (item: LocationItem) => {
+    setHasSelection(false);
     setEditingLocation(item);
     setEditActivity({
       name: item.activity.name,
@@ -321,7 +324,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
     };
 
     const locationChanged = mergedActivity.location !== originalActivity.location || mergedActivity.name !== originalActivity.name;
-    if (locationChanged) {
+    if (locationChanged && !hasSelection) {
       const nextCoords = await resolveCoordinates(mergedActivity);
       mergedActivity.coordinates = nextCoords;
     }
@@ -775,7 +778,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
                     id="edit-address"
                     type="text"
                     value={(editActivity.location ?? '').trimStart()}
-                    onChange={(e) => setEditActivity({ ...editActivity, location: e.target.value })}
+                    onChange={(e) => { setHasSelection(false); setEditActivity({ ...editActivity, location: e.target.value }); }}
                     className="editorial-input"
                   />
                 </div>
