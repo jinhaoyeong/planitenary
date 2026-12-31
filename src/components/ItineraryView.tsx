@@ -1986,10 +1986,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                     isDragDisabled={!isEditingMode || filteredDays.length !== customItinerary.days.length}
                   >
                     {(provided, snapshot) => (
-                      <motion.div
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ delay: index * 0.05, duration: 0.3, ease: 'easeOut' }}
+                      <div
                         ref={provided.innerRef}
                         {...provided.draggableProps}
                         className={clsx(
@@ -2252,7 +2249,7 @@ export const ItineraryView = ({ itinerary: initialItinerary, onItineraryChange, 
                           })()}
                         </div>
                         )}
-                      </motion.div>
+                      </div>
                     )}
                   </Draggable>
                 ))}

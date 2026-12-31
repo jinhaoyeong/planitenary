@@ -247,17 +247,11 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
       </div>
 
       {/* Checklist Grid */}
-      <motion.div 
-        initial="hidden"
-        animate="visible"
-        variants={{
-          hidden: { opacity: 0 },
-          visible: { opacity: 1, transition: { staggerChildren: 0.05 } }
-        }}
+      <div
         className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-x-10 !mt-1"
         style={{ borderTop: '1px solid var(--border)' }}
       >
-        <AnimatePresence mode="popLayout">
+        <AnimatePresence initial={false} mode="popLayout">
           {filteredItems.map(item => (
             <motion.div
               layout
@@ -361,7 +355,7 @@ export const Checklist = ({ itineraryId = 'default', itinerary }: { itineraryId?
             </motion.div>
           ))}
         </AnimatePresence>
-      </motion.div>
+      </div>
       
       {filteredItems.length === 0 && (
          <div className="text-center py-12">

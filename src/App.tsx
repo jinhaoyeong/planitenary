@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, lazy, Suspense } from 'react';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback, lazy, startTransition, Suspense } from 'react';
 import type { FocusEvent } from 'react';
 import { currentRevision, queueRow, pendingRow, type AccountRow } from './lib/accountRows';
 import { useAccountRow } from './hooks/useAccountRow';
@@ -38,12 +38,32 @@ import { UNNAMED_CITY, wellKnownCities } from './lib/cityPlaces';
 import { tripDayCountries } from './lib/dayCountries';
 import { useModelCities } from './hooks/useModelCities';
 
-// The sample trip in Demo Mode, and the one trip the private edition opens.
-// Each tab's code loads the first time it's opened, so the trip itself shows sooner.
-const Draft = lazy(() => import('./components/Handbook').then((module) => ({ default: module.Draft })));
-const Budget = lazy(() => import('./components/Budget').then((module) => ({ default: module.Budget })));
-const Maps = lazy(() => import('./components/Maps').then((module) => ({ default: module.Maps })));
-const Checklist = lazy(() => import('./components/Checklist').then((module) => ({ default: module.Checklist })));
+// Start with the plan. Fetch the other bottom-bar pages in idle time, without
+// mounting their components, starting subscriptions or reading trip data.
+const loadIdeas = () => import('./components/Handbook').then(module => ({ default: module.Draft }));
+const loadBudget = () => import('./components/Budget').then(module => ({ default: module.Budget }));
+const loadMaps = () => import('./components/Maps').then(module => ({ default: module.Maps }));
+const loadChecklist = () => import('./components/Checklist').then(module => ({ default: module.Checklist }));
+const Draft = lazy(loadIdeas);
+const Budget = lazy(loadBudget);
+const Maps = lazy(loadMaps);
+const Checklist = lazy(loadChecklist);
+
+function preloadTabs() {
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  if (!navigator.onLine || connection?.saveData || connection?.effectiveType?.includes('2g')) return;
+
+  const warm = () => {
+    void Promise.allSettled([loadMaps(), loadIdeas(), loadBudget(), loadChecklist()]);
+  };
+  if (typeof window.requestIdleCallback === 'function') {
+    const idle = window.requestIdleCallback(warm, { timeout: 2000 });
+    return () => window.cancelIdleCallback(idle);
+  }
+  const timer = window.setTimeout(warm, 800);
+  return () => window.clearTimeout(timer);
+}
+
 const Documents = lazy(() => import('./components/Documents').then((module) => ({ default: module.Documents })));
 const PhotoWall = lazy(() => import('./components/PhotoWall').then((module) => ({ default: module.PhotoWall })));
 const SecurityPanel = lazy(() => import('./components/SecurityPanel').then(module => ({ default: module.SecurityPanel })));
@@ -468,10 +488,7 @@ function App() {
   /** The stop whose building was tapped on the front page: its day opens at it. */
   const [openStop, setOpenStop] = useState<{ key: string } | null>(null);
   const openFromModel = useCallback((key: string) => setOpenStop({ key }), []);
-  const openFromMap = (key: string) => {
-    handleTabChange('itinerary');
-    setOpenStop({ key });
-  };
+  const openFromMap = (key: string) => handleTabChange('itinerary', key);
 
   // Pages keep the model in view just under the header, however tall it is.
   const headerRef = useRef<HTMLElement | null>(null);
@@ -759,13 +776,19 @@ function App() {
     return () => window.removeEventListener('storage', onStorage);
   }, [activeItineraryId, activeItinerary, itineraryStorageKey]);
 
-  /** Opens a page at its top. Plan, pressed again, goes back to the trip's front page. */
-  const handleTabChange = (newTab: typeof activeTab) => {
+  useEffect(() => {
+    if (selectedTripId && !showWelcome) return preloadTabs();
+  }, [selectedTripId, showWelcome]);
+
+  // Keep the existing page visible while a first visit loads its code.
+  const handleTabChange = (newTab: typeof activeTab, stopKey?: string) => {
     hapticMedium();
-    if (newTab === 'itinerary') setHomeSignal((signal) => signal + 1);
-    setOpenStop(null);
-    setActiveTab(newTab);
-    window.scrollTo({ top: 0, behavior: newTab === activeTab ? 'smooth' : 'instant' });
+    if (newTab === activeTab) window.scrollTo({ top: 0, behavior: 'smooth' });
+    startTransition(() => {
+      if (newTab === 'itinerary') setHomeSignal(signal => signal + 1);
+      setOpenStop(stopKey ? { key: stopKey } : null);
+      setActiveTab(newTab);
+    });
   };
 
   /** Down the front page to the days. */
@@ -785,8 +808,12 @@ function App() {
     setIsDayOpen(open);
   }, []);
   useLayoutEffect(() => {
-    window.scrollTo({ top: dayScrollRef.current, behavior: 'instant' });
-  }, [isDayOpen]);
+    // Only restore the overview position when closing a day within Plan.
+    // An outgoing day's cleanup must never scroll the incoming tab.
+    const top = activeTab === 'itinerary' ? dayScrollRef.current : 0;
+    window.scrollTo({ top, behavior: 'instant' });
+    dayScrollRef.current = 0;
+  }, [activeTab, isDayOpen]);
 
   /** The banner and the strip belong to the trip's front page; every other page starts with its own title. */
   const showsFrontPage = activeTab === 'itinerary' && !isDayOpen;
@@ -804,6 +831,8 @@ function App() {
 
   /** Documents only appear in the hamburger Quick Menu on small screens, not the bottom pill. */
   const tabsMobileBottom = tabs.filter((tab) => tab.id !== 'documents' && tab.id !== 'photos' && tab.id !== 'profile');
+
+  const mobileTabIndex = tabsMobileBottom.findIndex(tab => tab.id === activeTab);
 
   const buildCloudSnapshot = async (): Promise<CloudBackupSnapshot> => {
     const itineraryData = loadFromStorage<Itinerary>(itineraryStorageKey) || customItinerary || activeItinerary;
@@ -1170,18 +1199,10 @@ function App() {
                 <button
                   key={tab.id}
                   onClick={() => handleTabChange(tab.id)}
-                  className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[15px] font-semibold whitespace-nowrap transition-colors hover:bg-[var(--fill)]"
-                  style={{ color: active ? 'var(--pick-ink)' : 'var(--ink)' }}
+                  className="relative inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-[15px] font-semibold whitespace-nowrap motion-safe:transition-colors duration-100 hover:bg-[var(--fill)]"
+                  style={{ color: active ? 'var(--pick-ink)' : 'var(--ink)', backgroundColor: active ? 'var(--pick)' : undefined }}
                   aria-current={active ? 'page' : undefined}
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="nav-underline"
-                      className="absolute inset-0 rounded-xl"
-                      style={{ backgroundColor: 'var(--pick)' }}
-                      transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-                    />
-                  )}
                   <tab.icon className="relative w-4 h-4" aria-hidden="true" />
                   <span className="relative">{tab.label}</span>
                 </button>
@@ -1290,64 +1311,50 @@ function App() {
 
       {/* Main Content Area */}
       <main id="main-content" className="max-w-7xl mx-auto px-4 sm:px-6 md:px-10 pt-6 md:pt-10 pb-28 md:pb-20 relative z-10">
-        
-        {/* Tab Content Wrapper with Glass Effect for overlapping sections */}
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            // The next page waits for this one to go, so it goes quickly.
-            exit={{ opacity: 0, transition: { duration: 0.08 } }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
-            className="w-full"
-          >
-            <Suspense fallback={<TabLoading />}>
-            {activeTab === 'itinerary' && (
-              <ItineraryView
-                itinerary={customItinerary || activeItinerary}
-                onItineraryChange={handleItineraryChange}
-                homeSignal={homeSignal}
-                openStop={openStop}
-                onDayOpenChange={handleDayOpenChange}
-                onOpenTab={handleTabChange}
-                wishes={wishes}
-                onPlacesTyped={setTypedPlaces}
-                cover={renderCover()}
-              />
-            )}
-            {activeTab === 'maps' && <Maps itinerary={customItinerary || activeItinerary} onItineraryChange={handleItineraryChange} onOpenStop={openFromMap} blankCities={isBlank ? cities : undefined} onWish={addWish} />}
-            {activeTab === 'draft' && (
-              <Draft
-                blankCities={isBlank ? cities : undefined}
-                onWish={addWish}
-                itinerary={customItinerary || activeItinerary}
-                onItineraryChange={handleItineraryChange}
-              />
-            )}
-            {activeTab === 'budget' && <Budget itinerary={customItinerary || activeItinerary} onItineraryChange={handleItineraryChange} />}
-            {activeTab === 'checklist' && <Checklist itineraryId={activeItineraryId} itinerary={customItinerary || activeItinerary} />}
-            {activeTab === 'documents' && <Documents itineraryId={activeItineraryId} />}
-            {activeTab === 'photos' && <PhotoWall itinerary={customItinerary || activeItinerary} />}
-            {activeTab === 'profile' && <><ProfilePanel onEditHomeHero={beginHomeHeroEditing} />{canUseCloud && <SecurityPanel />}</>}
-            {activeTab === 'settings' && (
-              <SettingsPage
-                tripName={displayItinerary.name}
-                theme={theme}
-                onToggleTheme={toggleTheme}
-                showPets={showPets}
-                onTogglePets={togglePets}
-                onEditFrontPage={() => {
-                  beginHomeHeroEditing();
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                onOpenRestore={() => void openRestoreModal()}
-                onOpenProfile={isPrivateEdition ? undefined : () => handleTabChange('profile')}
-              />
-            )}
-            </Suspense>
-          </motion.div>
-        </AnimatePresence>
+        <Suspense fallback={<TabLoading />}>
+          {activeTab === 'itinerary' && (
+            <ItineraryView
+              itinerary={customItinerary || activeItinerary}
+              onItineraryChange={handleItineraryChange}
+              homeSignal={homeSignal}
+              openStop={openStop}
+              onDayOpenChange={handleDayOpenChange}
+              onOpenTab={handleTabChange}
+              wishes={wishes}
+              onPlacesTyped={setTypedPlaces}
+              cover={renderCover()}
+            />
+          )}
+          {activeTab === 'maps' && <Maps itinerary={customItinerary || activeItinerary} onItineraryChange={handleItineraryChange} onOpenStop={openFromMap} blankCities={isBlank ? cities : undefined} onWish={addWish} />}
+          {activeTab === 'draft' && (
+            <Draft
+              blankCities={isBlank ? cities : undefined}
+              onWish={addWish}
+              itinerary={customItinerary || activeItinerary}
+              onItineraryChange={handleItineraryChange}
+            />
+          )}
+          {activeTab === 'budget' && <Budget itinerary={customItinerary || activeItinerary} onItineraryChange={handleItineraryChange} />}
+          {activeTab === 'checklist' && <Checklist itineraryId={activeItineraryId} itinerary={customItinerary || activeItinerary} />}
+          {activeTab === 'documents' && <Documents itineraryId={activeItineraryId} />}
+          {activeTab === 'photos' && <PhotoWall itinerary={customItinerary || activeItinerary} />}
+          {activeTab === 'profile' && <><ProfilePanel onEditHomeHero={beginHomeHeroEditing} />{canUseCloud && <SecurityPanel />}</>}
+          {activeTab === 'settings' && (
+            <SettingsPage
+              tripName={displayItinerary.name}
+              theme={theme}
+              onToggleTheme={toggleTheme}
+              showPets={showPets}
+              onTogglePets={togglePets}
+              onEditFrontPage={() => {
+                beginHomeHeroEditing();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              onOpenRestore={() => void openRestoreModal()}
+              onOpenProfile={isPrivateEdition ? undefined : () => handleTabChange('profile')}
+            />
+          )}
+        </Suspense>
       </main>
 
       <AnimatePresence>
@@ -1497,31 +1504,34 @@ function App() {
       {/* Phone tab bar */}
       {!isMenuOpen && (
       <div className="md:hidden fixed bottom-[calc(1rem+env(safe-area-inset-bottom))] left-4 right-4 z-50">
-        <nav aria-label="Main pages" className="glass flex justify-between items-center p-1.5 rounded-[1.4rem]">
-          {tabsMobileBottom.map(tab => {
-            const active = activeTab === tab.id;
-            return (
-              <motion.button
-                key={tab.id}
-                onClick={() => handleTabChange(tab.id)}
-                className="relative flex-1 flex flex-col items-center justify-center gap-1 py-2 rounded-2xl min-w-0"
-                whileTap={{ scale: 0.92 }}
-                aria-current={active ? 'page' : undefined}
-                style={{ color: active ? 'var(--accent-deep)' : 'var(--ink-muted)' }}
-              >
-                {active && (
-                  <motion.span
-                    layoutId="tab-bar-active"
-                    className="absolute inset-0 rounded-2xl"
-                    style={{ backgroundColor: 'var(--accent-soft)' }}
-                    transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-                  />
-                )}
-                <tab.icon className="relative w-[22px] h-[22px]" strokeWidth={2} aria-hidden="true" />
-                <span className="relative text-xs font-semibold leading-none truncate max-w-full">{tab.label}</span>
-              </motion.button>
-            );
-          })}
+        <nav aria-label="Main pages" className="glass p-1.5 rounded-[1.4rem]">
+          <div className="relative flex">
+            {mobileTabIndex >= 0 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 left-0 rounded-2xl bg-[var(--accent-soft)] motion-safe:transition-transform duration-150 ease-out"
+                style={{
+                  width: `${100 / tabsMobileBottom.length}%`,
+                  transform: `translateX(${mobileTabIndex * 100}%)`,
+                }}
+              />
+            )}
+            {tabsMobileBottom.map(tab => {
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => handleTabChange(tab.id)}
+                  className="relative flex-1 flex flex-col items-center justify-center gap-1 py-2 rounded-2xl min-w-0 touch-manipulation motion-safe:active:scale-95"
+                  aria-current={active ? 'page' : undefined}
+                  style={{ color: active ? 'var(--accent-deep)' : 'var(--ink-muted)' }}
+                >
+                  <tab.icon className="w-[22px] h-[22px]" strokeWidth={2} aria-hidden="true" />
+                  <span className="text-xs font-semibold leading-none truncate max-w-full">{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
         </nav>
       </div>
       )}

@@ -815,16 +815,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
 
       {/* Breakdown Cards Grid */}
       {activeView === 'budget' && (
-        <motion.div 
-          initial="hidden"
-          animate="visible"
-          variants={{
-            hidden: { opacity: 0 },
-            visible: { opacity: 1, transition: { staggerChildren: 0.1 } }
-          }}
-          className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4"
-        >
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-1 gap-4">
+        <div className="relative group">
           <BudgetCard
             title="Flights"
             range={`${currencySymbol} ${Math.round(toDisplay(flightsRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(flightsRange.max)).toLocaleString()}`}
@@ -847,9 +839,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             parseCost={getItemEditAmount}
             costPrefix={getItemEditPrefix}
           />
-        </motion.div>
+        </div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
+        <div className="relative group">
           <BudgetCard
             title="Accommodation"
             range={`${currencySymbol} ${Math.round(toDisplay(accommodationRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(accommodationRange.max)).toLocaleString()}`}
@@ -872,9 +864,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             parseCost={getItemEditAmount}
             costPrefix={getItemEditPrefix}
           />
-        </motion.div>
+        </div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
+        <div className="relative group">
           <BudgetCard
             title="Transportation"
             range={`${currencySymbol} ${Math.round(toDisplay(transportationRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(transportationRange.max)).toLocaleString()}`}
@@ -897,9 +889,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             parseCost={getItemEditAmount}
             costPrefix={getItemEditPrefix}
           />
-        </motion.div>
+        </div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
+        <div className="relative group">
           <BudgetCard
             title="Food & Dining"
             range={`${currencySymbol} ${Math.round(toDisplay(foodRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(foodRange.max)).toLocaleString()}`}
@@ -922,9 +914,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             parseCost={getItemEditAmount}
             costPrefix={getItemEditPrefix}
           />
-        </motion.div>
+        </div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
+        <div className="relative group">
           <BudgetCard
             title="Activities"
             range={`${currencySymbol} ${Math.round(toDisplay(activitiesRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(activitiesRange.max)).toLocaleString()}`}
@@ -947,9 +939,9 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             parseCost={getItemEditAmount}
             costPrefix={getItemEditPrefix}
           />
-        </motion.div>
+        </div>
 
-        <motion.div variants={{ hidden: { opacity: 0, y: 20 }, visible: { opacity: 1, y: 0, transition: { duration: 0.4, ease: 'easeOut' } } }} className="relative group">
+        <div className="relative group">
           <BudgetCard
             title="Misc & Shopping"
             range={`${currencySymbol} ${Math.round(toDisplay(miscRange.min)).toLocaleString()} - ${currencySymbol} ${Math.round(toDisplay(miscRange.max)).toLocaleString()}`}
@@ -972,8 +964,8 @@ export const Budget = ({ itinerary, onItineraryChange }: { itinerary: Itinerary;
             parseCost={getItemEditAmount}
             costPrefix={getItemEditPrefix}
           />
-        </motion.div>
-      </motion.div>
+        </div>
+      </div>
       )}
 
       </div>

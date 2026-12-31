@@ -442,6 +442,8 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
         <div className="city-stage is-tall z-0">
           <MapContainer
             zoomControl={false}
+            // Avoid a pending Leaflet zoom callback after leaving this tab.
+            zoomAnimation={false}
             center={mapCenter}
             zoom={allLocations.length > 0 || itinerary.cities.length > 0 ? 13 : 2}
             style={{ height: '100%', width: '100%' }}
