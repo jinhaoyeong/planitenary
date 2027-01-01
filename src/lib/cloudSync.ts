@@ -327,6 +327,7 @@ const writeQuietly = (key: string, value: string | null) => {
 
 const clearPending = (key: string) => {
   pending.delete(key);
+  refused.delete(key);
   if (status.tooBig.includes(key)) setStatus({ tooBig: status.tooBig.filter(item => item !== key) });
   savePending();
   remove(BASE_PREFIX + key);
@@ -424,9 +425,13 @@ async function pull() {
 
 /* ─── sending this phone's changes ─── */
 
+/** What the server last turned down as too large: not sent again until it changes, or someone asks. */
+const refused = new Map<string, string | null>();
+
 async function pushOne(key: string) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
     const local = read(key);
+    if (refused.has(key) && refused.get(key) === local) return;
     if (local === null && !(key in versions)) {
       clearPending(key); // made and removed before it was ever shared
       return;
@@ -440,6 +445,7 @@ async function pushOne(key: string) {
 
     if (response.status === 413) {
       // Keep the unsent revision and its base for a later retry.
+      refused.set(key, local);
       if (!status.tooBig.includes(key)) setStatus({ tooBig: [...status.tooBig, key] });
       return;
     }
@@ -538,7 +544,7 @@ async function round() {
 }
 
 /** Swap changes with the server now (or right after the round under way). */
-export function syncNow(): Promise<void> {
+function sync(): Promise<void> {
   if (!started) return Promise.resolve();
   if (running) {
     again = true;
@@ -555,10 +561,16 @@ export function syncNow(): Promise<void> {
   return running;
 }
 
+/** The same, because someone asked: also tries again anything turned down as too large. */
+export function syncNow(): Promise<void> {
+  refused.clear();
+  return sync();
+}
+
 function schedulePush() {
   if (!started) return;
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(() => void syncNow(), PUSH_DELAY_MS);
+  pushTimer = setTimeout(() => void sync(), PUSH_DELAY_MS);
 }
 
 /** Begin swapping changes with the server. Call once the server knows this phone. */
@@ -566,25 +578,25 @@ export function startCloudSync() {
   installCloudSync();
   if (status.state === 'locked') setStatus({ state: 'syncing' });
   if (started) {
-    void syncNow();
+    void sync();
     return;
   }
   started = true;
 
   const wake = () => {
-    if (document.visibilityState === 'visible') void syncNow();
+    if (document.visibilityState === 'visible') void sync();
   };
   window.addEventListener('online', wake);
   window.addEventListener('focus', wake);
   document.addEventListener('visibilitychange', () => {
     // Send what's waiting as the app goes to the background.
-    if (document.visibilityState === 'hidden' && pending.size > 0) void syncNow();
+    if (document.visibilityState === 'hidden' && pending.size > 0) void sync();
     else wake();
   });
   pollTimer = setInterval(() => {
-    if (document.visibilityState === 'visible' && status.state !== 'locked') void syncNow();
+    if (document.visibilityState === 'visible' && status.state !== 'locked') void sync();
   }, POLL_MS);
-  void syncNow();
+  void sync();
 }
 
 /** For tests: stop the timers. */

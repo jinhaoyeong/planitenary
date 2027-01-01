@@ -187,8 +187,10 @@ test('a rejected private upload stays pending and a successful retry clears the 
   globalThis.localStorage = new Storage();
   globalThis.document = new EventTarget();
   let rejected = true;
+  let uploads = 0;
   globalThis.fetch = async (_path, init) => {
     if (init.method !== 'PUT') return Response.json({ docs: [], last: 0, more: false });
+    uploads += 1;
     return rejected ? new Response(null, { status: 413 }) : Response.json({ version: 1 });
   };
   const sync = await import('../src/lib/cloudSync.ts');
@@ -201,6 +203,24 @@ test('a rejected private upload stays pending and a successful retry clears the 
     assert.equal(sync.getSyncStatus().state, 'error');
     assert.deepEqual(sync.getSyncStatus().tooBig, [key]);
     assert.deepEqual(JSON.parse(localStorage.getItem('cloud-sync:pending')), [key]);
+
+    // Syncing by itself leaves a refused copy alone until it changes.
+    const wake = async () => {
+      window.dispatchEvent(new Event('online'));
+      await new Promise(resolve => setTimeout(resolve, 20));
+    };
+    document.visibilityState = 'visible';
+    uploads = 0;
+    await wake();
+    await wake();
+    assert.equal(uploads, 0);
+    assert.deepEqual(sync.getSyncStatus().tooBig, [key]);
+    localStorage.setItem(key, JSON.stringify({ days: [], notes: 'shorter' }));
+    await wake();
+    assert.equal(uploads, 1);
+    await wake();
+    assert.equal(uploads, 1);
+
     rejected = false;
     await sync.syncNow();
     assert.equal(sync.getSyncStatus().state, 'synced');
