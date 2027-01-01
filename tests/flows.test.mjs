@@ -28,7 +28,7 @@ registerHooks({
         : 'export const isCloudSyncOn = () => false, deleteSharedFile = () => {}, uploadSharedFile = () => {}';
       return { shortCircuit: true, url: 'data:text/javascript,' + encodeURIComponent(source) };
     }
-    if (specifier.startsWith('./') && !specifier.endsWith('.ts') && context.parentURL?.endsWith('.ts')) {
+    if ((specifier.startsWith('./') || specifier.startsWith('../')) && !specifier.endsWith('.ts') && context.parentURL?.endsWith('.ts')) {
       return next(specifier + '.ts', context);
     }
     return next(specifier, context);
@@ -250,4 +250,29 @@ test('park names select local models and keep the two Tokyo parks separate', asy
   assert.equal(modelForStop('Universal Studios Florida', 'sight'), 'universalFlorida');
   assert.equal(modelForStop('Magic Kingdom', 'sight'), 'magicKingdom');
   assert.equal(modelForStop('Tivoli', 'sight'), 'themePark');
+});
+
+test('every park guide has unique pins over finite, buildable 3D attractions', async () => {
+  const { PARKS, parkIds, parkFor } = await import('../src/lib/parks.ts');
+  const { attraction } = await import('../src/components/parks/attractions.ts');
+  const { Kit } = await import('../src/components/city/kit.ts');
+  assert.equal(parkFor('Osaka', 'USJ'), 'universalJapan');
+  assert.equal(parkFor('Tokyo', 'Disney Sea'), 'tokyoDisneySea');
+  assert.equal(parkFor('Beijing', '北京环球影城'), 'universalBeijing');
+  assert.equal(parkFor('Shenzhen', 'Window of the World'), undefined);
+  assert.equal(parkFor('Paris', 'Disneyland Park'), 'disneylandParis');
+  assert.equal(parkFor('Paris', 'Disneyland California'), 'disneylandCalifornia');
+  for (const id of parkIds) {
+    const { places } = PARKS[id];
+    assert.equal(new Set(places.map(p => p.name)).size, places.length);
+    for (const p of places) {
+      assert.ok(Math.hypot(p.x, p.z) < 5.4, p.name);
+      const kit = new Kit();
+      attraction(kit, id, p);
+      const geometry = kit.build();
+      assert.ok(geometry.index.count > 0, p.name);
+      assert.ok(geometry.attributes.position.array.every(Number.isFinite), p.name);
+      geometry.dispose();
+    }
+  }
 });

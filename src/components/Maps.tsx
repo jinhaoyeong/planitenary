@@ -1,3 +1,4 @@
+import { ParkButton, ParkMaps } from './parks/ParkButton';
 import { useState, useMemo, useEffect } from 'react';
 import type { Itinerary, Activity, ActivityType } from '../data';
 import { MapPin, Utensils, Camera, Landmark, Footprints, Train, Search, Plus, X, Save, ExternalLink, ArrowRight, Edit2 } from 'lucide-react';
@@ -491,6 +492,7 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
             </button>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
+            <ParkButton name={picked.activity.name} city={picked.city} />
             {onOpenStop && (
               <button type="button" onClick={() => onOpenStop(keyOf(picked))} className="pill-btn pill-sm pill-primary">Open day {picked.day}</button>
             )}
@@ -527,6 +529,8 @@ export const Maps = ({ itinerary, onItineraryChange, onOpenStop, blankCities, on
           ))}
         </div>
       )}
+
+      <ParkMaps city={modelCity?.name ?? ''} stops={modelCity?.stops ?? []} />
 
       {/* Search Section */}
       <div className="relative z-20">

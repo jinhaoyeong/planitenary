@@ -1,3 +1,4 @@
+import { ParkButton } from '../parks/ParkButton';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ExternalLink, Home, Maximize2, Minus, Moon, Move, Navigation2, Plus, Rotate3d, RotateCw, Sun, X } from 'lucide-react';
@@ -74,6 +75,7 @@ function PlaceCard({ offered: { place, far }, city, adding, onClose }: { offered
         </button>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        <ParkButton name={place.name} city={city} />
         {adding && !isAdded && (
           <>
             {adding.days.length > 1 && (
@@ -113,6 +115,7 @@ function StopCard({ stop, city, onOpen, onClose }: { stop: ModelStop; city: stri
         </button>
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-2">
+        <ParkButton name={stop.name} city={city} />
         {onOpen && <button type="button" onClick={onOpen} className="pill-btn pill-sm pill-primary min-h-11">See details</button>}
         <a href={googleMapsSearchUrl(`${stop.name} ${city}`)} target="_blank" rel="noopener noreferrer" className="pill-btn pill-sm pill-ghost min-h-11">
           <ExternalLink className="w-4 h-4" aria-hidden="true" /> Google Maps

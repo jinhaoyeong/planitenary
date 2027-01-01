@@ -2497,9 +2497,10 @@ const createEngine = (): CityEngine => {
   let shownNorth = '';
   let frame = 0;
   let last = 0;
+  let parkOpen = !!document.querySelector('dialog.park-explorer[open]');
   const draw = (time: number) => {
     frame = 0;
-    if (!host || !isInView || isHeld || isOver || document.hidden) return;
+    if (parkOpen || !host || !isInView || isHeld || isOver || document.hidden) return;
     frame = requestAnimationFrame(draw);
     // Once everything has arrived, only the small movements are left: half the frames will do.
     if (settledFor > 20 && time - last < 30) return;
@@ -2658,6 +2659,8 @@ const createEngine = (): CityEngine => {
     settledFor = 0;
     if (!frame) frame = requestAnimationFrame(draw);
   };
+  document.addEventListener('park-open', () => { parkOpen = true; });
+  document.addEventListener('park-close', () => { parkOpen = false; wake(); });
   document.addEventListener('visibilitychange', wake);
   hold();
 
