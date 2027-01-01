@@ -71,6 +71,7 @@ import { allReady, nextFrame } from './ready';
 import { startTraffic, type Traffic } from './traffic';
 import { railwaysOf, stationShape, stationSpots, type Railway } from './trains';
 import { placeAlong } from './lanes';
+import { panTarget } from './cameraBounds';
 import { makeWakes } from './wakes';
 
 /** One building that can be picked out in pink. */
@@ -2668,10 +2669,7 @@ const createEngine = (): CityEngine => {
 
   /** Looks at another spot on the ground, no further than the edge of the model. */
   const lookOver = (x: number, z: number) => {
-    const limit = onShow?.land.side ?? 9;
-    goal.x = Math.max(-limit, Math.min(limit, x));
-    goal.z = Math.max(-limit, Math.min(limit, z));
-    if (onShow) goal.y = onShow.land.surfaceAt(goal.x, goal.z);
+    Object.assign(goal, panTarget(onShow, x, z, goal));
   };
   /** Moves the ground along with a finger, by so many pixels. */
   const slide = (dx: number, dy: number) => {

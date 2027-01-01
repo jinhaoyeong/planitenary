@@ -276,3 +276,28 @@ test('every park guide has unique pins over finite, buildable 3D attractions', a
     }
   }
 });
+
+test('city pan and pointer zoom can cross the gap and orbit a landmark beyond any edge', async () => {
+  const { panTarget } = await import('../src/components/city/cameraBounds.ts');
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1]]) {
+    const x = 14 * dx, z = 14 * dz;
+    const island = { group: { visible: true }, land: { surfaceAt: (u, v) => 1 + u + v } };
+    const city = {
+      land: { side: 10, surfaceAt: () => 0.5 },
+      islands: new Map([[{ at: [x, z], board: 3 }, island]]),
+    };
+    let target = { x: 0, y: 0, z: 0 };
+    for (let i = 0; i < 56; i++) target = panTarget(city, target.x + dx / 4, target.z + dz / 4, target);
+    assert.equal(target.x, x);
+    assert.equal(target.z, z);
+    assert.deepEqual(panTarget(city, x + 0.1, z, { x, y: 3, z }), { x: x + 0.1, y: 3, z });
+    assert.equal(panTarget(city, x + 0.5, z, { x: 0, y: 0, z: 0 }).y, 1.5);
+    assert.equal(panTarget(city, dx * 100, dz * 100, target).x, dx * 17);
+    assert.equal(panTarget(city, dx * 100, dz * 100, target).z, dz * 17);
+    assert.equal(panTarget(city, x, z, { x: x + 0.5, y: 1.5, z }).y, 1);
+    island.land = null;
+    assert.deepEqual(panTarget(city, x, z, { x, y: 3, z }), { x, y: 3, z });
+    island.group.visible = false;
+    assert.deepEqual(panTarget(city, x, z, target), { x: dx * 10, y: 0.5, z: dz * 10 });
+  }
+});
