@@ -36,6 +36,8 @@ export const FAMOUS: FamousCity[] = [
     ['Shinjuku Gyoen', 'strollGarden', 'nature', 35.6852, 139.71, 'gyoen|新宿御苑', 'A garden of lawns, ponds and cherry blossom'],
     ['Ginza', 'mall', 'shop', 35.6717, 139.765, '銀座', 'The smartest shopping street in Japan'],
     ['Cocoon Tower', 'cocoonTower', 'sight', 35.6919, 139.6970, 'cocoon tower|コクーンタワー', 'A school wrapped in a white web, 50 floors high'],
+    ['Tokyo DisneySea', 'tokyoDisneySea', 'sight', 35.6267, 139.8851, 'disneysea|disney sea|ディズニーシー|迪士尼海洋|迪士尼海洋樂園', 'A Mediterranean harbor beneath Mount Prometheus'],
+    ['Tokyo Disneyland', 'tokyoDisneyland', 'sight', 35.6329, 139.8804, 'disneyland|disney land|tdl|東京迪士尼|东京迪士尼|ディズニーランド|迪士尼乐园|迪士尼樂園', 'The glass roof of World Bazaar frames Cinderella Castle'],
   ] },
   { name: 'Kyoto', country: 'JP', also: ['京都'], places: [
     ['Fushimi Inari Shrine', 'inari', 'culture', 34.9671, 135.7727, 'fushimi inari|伏見稲荷', 'Thousands of red gates that climb a mountain'],
@@ -61,7 +63,7 @@ export const FAMOUS: FamousCity[] = [
   { name: 'Osaka', country: 'JP', also: ['大阪'], places: [
     ['Osaka Castle', 'osakaCastle', 'culture', 34.6873, 135.5262, '大阪城|天守閣', 'A white and gold castle above its moats, lovely in cherry season'],
     ['Dotonbori', 'dotonbori', 'food', 34.6687, 135.5013, '道頓堀', 'Giant signs, neon and street food along a canal'],
-    ['Universal Studios', 'globePark', 'sight', 34.6654, 135.4323, 'universal studios japan|usj|ユニバーサル・スタジオ', 'Rides, Super Nintendo World and Harry Potter’s village'],
+    ['Universal Studios', 'universalJapan', 'sight', 34.6654, 135.4323, 'universal studio|universal studios japan|usj|ユニバーサル・スタジオ|ユニバ|大阪环球影城|大阪環球影城', 'Rides, Super Nintendo World and Harry Potter’s village'],
     ['Umeda Sky Building', 'umedaSky', 'sight', 34.7053, 135.4896, 'umeda|梅田スカイビル', 'Two towers joined by a garden in the sky'],
     ['Tsutenkaku', 'tsutenkaku', 'walk', 34.6525, 135.5063, 'shinsekai|通天閣', 'A tower above the old-time streets of Shinsekai'],
     ['Kuromon Market', 'market', 'food', 34.6653, 135.5062, 'kuromon|黒門市場', 'Osaka’s kitchen: grilled seafood, wagyu and fruit'],
@@ -253,7 +255,7 @@ export const FAMOUS: FamousCity[] = [
     ['Temple Street Night Market', 'market', 'food', 22.3066, 114.17, 'temple street|廟街', 'Street food, fortune tellers and bargains after dark'],
     ['Tian Tan Buddha', 'tianTan', 'culture', 22.254, 113.905, 'big buddha|ngong ping|天壇大佛', 'A giant bronze Buddha on a mountain, reached by cable car'],
     ['Wong Tai Sin Temple', 'longshan', 'culture', 22.3425, 114.1937, 'wong tai sin|黃大仙', 'The temple where wishes are said to come true'],
-    ['Hong Kong Disneyland', 'themePark', 'sight', 22.313, 114.0413, 'disney|迪士尼', 'A small, easy Disneyland between the hills and the sea'],
+    ['Hong Kong Disneyland', 'hongKongDisneyland', 'sight', 22.313, 114.0413, 'disney|disney land|迪士尼|迪斯尼', 'A small, easy Disneyland between the hills and the sea'],
     ['Observation Wheel', 'wheel', 'sight', 22.2853, 114.1618, '香港摩天輪', 'A big wheel right on the harbour'],
     ['Bank of China Tower', 'bocTower', 'sight', 22.2793, 114.1616, 'bank of china|中銀大廈', 'A crystal of glass triangles'],
     ['Chi Lin Nunnery', 'chiLin', 'culture', 22.3403, 114.2055, 'chi lin|nan lian|志蓮淨苑', 'A Tang-style monastery built without a single nail'],
@@ -283,7 +285,7 @@ export const FAMOUS: FamousCity[] = [
     ['Shanghai Tower', 'shanghaiTower', 'sight', 31.23565, 121.50125, '上海中心', 'China’s tallest building, with the highest view in town'],
     ['Yu Garden', 'yuGarden', 'culture', 31.22893, 121.48798, 'yuyuan|豫园', 'A garden from the Ming dynasty, beside a lively old bazaar'],
     ['Nanjing Road', 'neon', 'shop', 31.23768, 121.4753, '南京路', 'Shops and neon all the way to the river'],
-    ['Shanghai Disneyland', 'themePark', 'sight', 31.14625, 121.65628, 'disney|迪士尼', 'The largest Disney castle in the world'],
+    ['Shanghai Disneyland', 'shanghaiDisneyland', 'sight', 31.14625, 121.65628, 'disney|disney land|迪士尼|迪斯尼', 'The largest Disney castle in the world'],
     ['Jing’an Temple', 'jingAn', 'culture', 31.22521, 121.44079, 'jing an|jingan|静安寺', 'A golden temple among the skyscrapers'],
     ['Shanghai Museum', 'dingMuseum', 'culture', 31.23015, 121.47099, 'people s square|上海博物馆|人民广场', 'Bronzes, porcelain and jade in a building like an ancient pot'],
     ['Xintiandi', 'shikumen', 'food', 31.22193, 121.47043, '新天地', 'Dinner and drinks in old stone lane houses'],
@@ -316,6 +318,7 @@ export const FAMOUS: FamousCity[] = [
     ['Prince Gong’s Mansion', 'yuGarden', 'culture', 39.9351, 116.3801, 'prince gong|恭王府', 'The best-kept princely house of the Qing court'],
     ['Qianmen Street', 'hutong', 'walk', 39.8953, 116.3918, 'qianmen|dashilan|前门', 'Old shop fronts, trams and roast duck'],
     ['Shichahai', 'waterTown', 'walk', 39.9403, 116.3815, 'houhai|什刹海|后海', 'Rickshaws, lakeside bars and skating in winter'],
+    ['Universal Studios Beijing', 'universalBeijing', 'sight', 39.856, 116.675, 'universal studio|universal studios|universal beijing|beijing universal|环球影城|環球影城|环球度假区|環球度假區', 'A globe fountain and a sweeping canopy at the entrance'],
   ] },
   { name: 'Guangzhou', country: 'CN', also: ['广州', 'Canton'], places: [
     ['Canton Tower', 'cantonTower', 'sight', 23.10901, 113.31915, '广州塔', 'A twisting tower 600 metres high, with rides at the top'],
@@ -526,6 +529,7 @@ export const FAMOUS: FamousCity[] = [
     ['Chinatown', 'shophouses', 'walk', 1.2836, 103.8443],
     ['Maxwell Food Centre', 'market', 'food', 1.2803, 103.8448, 'maxwell|hawker'],
     ['Sentosa', 'beach', 'nature', 1.2494, 103.8303],
+    ['Universal Studios Singapore', 'universalSingapore', 'sight', 1.254, 103.8238, 'universal studio|universal studios|uss|环球影城|環球影城', 'Twin red and blue coaster tracks on Sentosa'],
   ] },
   { name: 'Kuala Lumpur', country: 'MY', also: ['KL', '吉隆坡'], places: [
     ['Petronas Twin Towers', 'petronas', 'sight', 3.1579, 101.7116, 'petronas|klcc|twin towers'],
@@ -686,6 +690,7 @@ export const FAMOUS: FamousCity[] = [
     ['Notre-Dame', 'notreDame', 'culture', 48.853, 2.3499, 'notre dame'],
     ['Sacré-Cœur', 'sacreCoeur', 'culture', 48.8867, 2.3431, 'sacre coeur|montmartre'],
     ['Le Marais', 'cafe', 'cafe', 48.859, 2.362, 'marais'],
+    ['Disneyland Paris', 'disneylandParis', 'sight', 48.8738, 2.775, 'disneyland|disney land|eurodisney|paris disney|巴黎迪士尼', 'A pink castle above the gardens of Fantasyland'],
   ] },
   { name: 'Rome', country: 'IT', also: ['Roma', '罗马'], places: [
     ['Colosseum', 'colosseum', 'culture', 41.8902, 12.4922, 'colosseo'],
@@ -755,7 +760,8 @@ export const FAMOUS: FamousCity[] = [
     ['Griffith Observatory', 'observatory', 'sight', 34.1184, -118.3004, 'griffith'],
     ['Santa Monica Pier', 'wheel', 'sight', 34.0094, -118.4973, 'santa monica'],
     ['Venice Beach', 'beach', 'nature', 33.985, -118.4695],
-    ['Disneyland', 'themePark', 'sight', 33.8121, -117.919, 'disney'],
+    ['Disneyland', 'disneylandCalifornia', 'sight', 33.8121, -117.919, 'disney|disney land'],
+    ['Universal Studios Hollywood', 'universalHollywood', 'sight', 34.1381, -118.3534, 'universal studio|universal studios|hollywood universal|好莱坞环球影城|好萊塢環球影城', 'The globe and movie studio gates above the valley'],
     ['Hollywood Boulevard', 'neon', 'walk', 34.1016, -118.3267, 'hollywood'],
   ] },
   { name: 'Sydney', country: 'AU', also: ['悉尼'], places: [

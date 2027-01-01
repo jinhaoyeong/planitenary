@@ -1,3 +1,4 @@
+import * as parks from './parks';
 import type { Builder, P3 } from '../kit';
 import * as asia from './asia';
 import * as china from './china';
@@ -55,6 +56,18 @@ const plans = {
   office: one(streets.office, { size: 0.7 }),
   themePark: one(streets.themePark, { size: 1.15 }),
   globePark: one(streets.globePark),
+  tokyoDisneyland: big(parks.castlePark('tokyo'), 1.2),
+  shanghaiDisneyland: big(parks.castlePark('shanghai'), 1.2),
+  hongKongDisneyland: big(parks.castlePark('hongKong'), 1.2),
+  disneylandParis: big(parks.castlePark('paris'), 1.2),
+  disneylandCalifornia: big(parks.castlePark('anaheim'), 1.2),
+  magicKingdom: big(parks.castlePark('orlando'), 1.2),
+  tokyoDisneySea: big(parks.disneySea, 1.2),
+  universalJapan: big(parks.studios('osaka'), 1.2),
+  universalBeijing: big(parks.studios('beijing'), 1.2),
+  universalSingapore: big(parks.studios('singapore'), 1.2),
+  universalHollywood: big(parks.studios('hollywood'), 1.2),
+  universalFlorida: big(parks.studios('florida'), 1.2),
   wheel: one(streets.wheelBase, { wheel: { at: [0, 1.95, 0], build: streets.wheelRim } }),
   plaza: local((region) => streets.plaza(region), { size: 0.9 }),
   temple: local((region, country) => (country === 'BT' ? wonders.dzong : country === 'NP' ? wonders.tieredTemple : streets.templeIn(region, country))),

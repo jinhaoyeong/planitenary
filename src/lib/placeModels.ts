@@ -5,6 +5,18 @@ import type { ActivityType } from '../data';
 
 /** Sights known all over the world, wherever the trip that goes there is based. */
 const WORLD_FAMOUS: [RegExp, ModelName][] = [
+  [/disney\s*sea|ディズニーシー|迪士尼海洋/i, 'tokyoDisneySea'],
+  [/(?:tokyo|東京|东京|japan)\s*(?:disney\s*land|ディズニーランド|迪士尼)|disney\s*land (?:tokyo|japan)|ディズニーランド/i, 'tokyoDisneyland'],
+  [/(?:shanghai|上海)\s*(?:disney|迪士尼|迪斯尼)|disney\s*land shanghai/i, 'shanghaiDisneyland'],
+  [/(?:hong\s*kong|hk|香港)\s*(?:disney|迪士尼)|disney\s*land hong\s*kong/i, 'hongKongDisneyland'],
+  [/disney\s*land paris|paris disney|euro\s*disney|巴黎迪士尼/i, 'disneylandParis'],
+  [/disney\s*land (?:park|california|anaheim)|(?:anaheim|california) disneyland/i, 'disneylandCalifornia'],
+  [/magic kingdom/i, 'magicKingdom'],
+  [/\busj\b|universal studios? (?:japan|osaka)|osaka universal|ユニバーサル・スタジオ|大阪(?:环球影城|環球影城)/i, 'universalJapan'],
+  [/universal (?:studios? )?beijing|beijing universal|北京(?:环球|環球)/i, 'universalBeijing'],
+  [/universal studios? singapore|singapore universal|新加坡(?:环球|環球)/i, 'universalSingapore'],
+  [/universal studios? hollywood|hollywood universal|好莱坞环球影城/i, 'universalHollywood'],
+  [/universal studios? (?:florida|orlando)|orlando universal studios/i, 'universalFlorida'],
   [/\bpetra\b|al.?khazneh|البتراء/i, 'petra'],
   [/machu\s?pic+h?u|huayna pic/i, 'machuPicchu'],
   [/\bmoais?\b|easter island|rapa nui|\bahu (tongariki|akivi|tahai)\b|rano raraku/i, 'moai'],

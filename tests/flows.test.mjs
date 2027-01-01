@@ -232,3 +232,22 @@ test('a rejected private upload stays pending and a successful retry clears the 
     globalThis.localStorage = previous;
   }
 });
+
+test('park names select local models and keep the two Tokyo parks separate', async () => {
+  const { placesIn } = await import('../src/lib/cityPlaces.ts');
+  const { modelForStop } = await import('../src/lib/placeModels.ts');
+  for (const [city, name, model] of [
+    ['Tokyo', 'Disney Land', 'tokyoDisneyland'], ['Tokyo', '東京ディズニーシー', 'tokyoDisneySea'],
+    ['Osaka', 'USJ', 'universalJapan'], ['Shanghai', '上海迪士尼', 'shanghaiDisneyland'],
+    ['Hong Kong', 'Disneyland', 'hongKongDisneyland'], ['Beijing', '北京环球影城', 'universalBeijing'],
+    ['Paris', 'Disneyland', 'disneylandParis'], ['Singapore', 'Universal Studios', 'universalSingapore'],
+    ['Los Angeles', 'Universal Studios Hollywood', 'universalHollywood'],
+    ['Los Angeles', 'Disneyland', 'disneylandCalifornia'],
+  ]) {
+    assert.equal(placesIn(city).find(place => place.matches(name))?.shape, model, city + ' ' + name);
+  }
+  assert.equal(modelForStop('Tokyo DisneySea', 'sight', 'themePark'), 'tokyoDisneySea');
+  assert.equal(modelForStop('Universal Studios Florida', 'sight'), 'universalFlorida');
+  assert.equal(modelForStop('Magic Kingdom', 'sight'), 'magicKingdom');
+  assert.equal(modelForStop('Tivoli', 'sight'), 'themePark');
+});
