@@ -41,7 +41,7 @@ import { makeBirds } from './birds';
 import { bounce, createBounce } from './bounce';
 import { createFinish } from './finish';
 import { LEVELS, makePace } from './pace';
-import { Kit, soft, type P2, type P3 } from './kit';
+import { Kit, soft, type Builder, type P2, type P3 } from './kit';
 import { FLOOR, FOOT, TRACK_WIDE, SHED, trackShape, edgeShape, landShape, layBoats, layLand, layRails, paintGround, pictureOf, squareCanvas, streetTrees, treeSpots, type Land, type Spot, type Way } from './land';
 import { atOnce, paced, type Steps } from './steps';
 import { buildTown, coverOf, type House, type Town } from './town';
@@ -54,6 +54,7 @@ import { HOME, type ModelName } from './models';
 import { keepsLeft, regionOf, type Region } from './models/regions';
 import { firstView } from './firstView';
 import { footingOf, isOnSite, offSite, reachOfSite, settle, sitesAlong, spotsOn, type Footing, type Site, type Wish } from './placing';
+import { makeTreeDetail, setTree, type CityTree } from './treeDetail';
 import { woodsOf, yardTreesOf } from './models/small';
 import { BUILDING_AT, budgetGround, budgetPart, lotAt } from './models/budget';
 import { WHOLE, further, inOrder, makeBuilders, siteLeft, stageOf, type BuiltShape } from './builders';
@@ -118,7 +119,7 @@ const isOpenWater = (land: Land, [x, z]: Spot) => Array.from({ length: 13 }, (_,
 interface View { x: number; z: number; /** How much of the scene fits, from its middle. */ reach: number; /** Which side it is seen from, in radians from the south. */ turn: number; tilt: number }
 
 /** The small round board of a place far from the city, with the real ground around it. */
-interface Island { group: Group; clear: () => void; /** Its ground, once that is known. */ land: Land | null }
+interface Island { group: Group; trees: CityTree[]; clear: () => void; /** Its ground, once that is known. */ land: Land | null }
 
 interface BuiltCity {
   id: string;
@@ -136,7 +137,7 @@ interface BuiltCity {
   laid: Record<'ground' | 'banks' | 'decks' | 'tracks' | 'stations' | 'ropes', Mesh<BufferGeometry, Material>>;
   /** What the land was last levelled for. */
   laidFor: string;
-  trees: { x: number; y: number; z: number; size: number; gone: boolean; /** Gone for the plan, not only for an idea. */ cut: boolean; wood: InstancedMesh; slot: number }[];
+  trees: CityTree[];
   woods: InstancedMesh[];
   region: Region;
   /** How people build there. */
@@ -662,12 +663,13 @@ const createEngine = (): CityEngine => {
     if (shape) leaveShape(shape);
   };
 
-  const treeShapes = new Map<string, { shape: BufferGeometry; share: number }[]>();
+  const treeDetail = makeTreeDetail(scene, scenery, isCoarse ? 36 : 72);
+  const treeShapes = new Map<string, { shape: BufferGeometry; share: number; close: Builder }[]>();
   /** Plants trees that grow in that part of the world, a mixture of a few kinds. */
   const plant = (group: Group, region: Region, spots: { x: number; y: number; z: number; size: number }[], random: () => number, isYard = false) => {
     const key = `${region}${isYard ? ' yard' : ''}`;
     let kinds = treeShapes.get(key);
-    if (!kinds) treeShapes.set(key, kinds = (isYard ? yardTreesOf : woodsOf)(region).map(([build, share]) => ({ shape: shapeOf(build), share })));
+    if (!kinds) treeShapes.set(key, kinds = (isYard ? yardTreesOf : woodsOf)(region).map(([{ far, close }, share]) => ({ shape: shapeOf(far), close, share })));
     const woods = kinds.map(({ shape }) => {
       const wood = new InstancedMesh(shape, scenery, Math.max(1, spots.length));
       wood.count = 0;
@@ -680,22 +682,15 @@ const createEngine = (): CityEngine => {
     const tone = new Color();
     const trees = spots.map((spot) => {
       let pick = random();
-      const wood = woods[Math.max(0, kinds.findIndex(({ share }) => (pick -= share) <= 0))];
+      const kind = Math.max(0, kinds.findIndex(({ share }) => (pick -= share) <= 0));
+      const wood = woods[kind];
       const slot = wood.count;
       wood.count += 1;
       wood.setColorAt(slot, tone.setScalar(0.82 + random() * 0.34));
-      return { ...spot, gone: false, cut: false, wood, slot };
+      return { ...spot, gone: false, cut: false, wood, slot, close: kinds[kind].close };
     });
     return { woods, trees };
   };
-  const setTree = ({ x, y, z, wood, slot }: BuiltCity['trees'][number], size: number) => {
-    placer.position.set(x, y, z);
-    placer.rotation.set(0, slot * 2.4, 0);
-    placer.scale.setScalar(size * 2.9);
-    placer.updateMatrix();
-    wood.setMatrixAt(slot, placer.matrix);
-  };
-
   /** A far place is looked at from beyond it, with the city behind. */
   const outsideOf = ([x, z]: Spot) => Math.atan2(x, z) + 0.32;
   /** On a board of its own a place turns its front to where it is looked at from. */
@@ -713,11 +708,12 @@ const createEngine = (): CityEngine => {
     const radius = mark.board ?? boardFor(mark.radius);
     const group = new Group();
     group.position.set(mark.at[0], 0, mark.at[1]);
-    const island: Island = { group, land: null, clear: () => {
+    const island: Island = { group, trees: [], land: null, clear: () => {
       isGone = true;
       empty();
       built.group.remove(group);
       built.islands.delete(mark);
+      treeDetail.invalidate();
     } };
     let trash: { dispose: () => void }[] = [];
     let isGone = false;
@@ -774,6 +770,8 @@ const createEngine = (): CityEngine => {
       const spots = treeSpots(land, streets, 170, random).filter(([x, z]) => offSite(mark.site, x, z) > 0.1);
       const { woods, trees } = plant(group, built.region, spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: 0.07 * (0.8 + random() * 0.7) })), random);
       trees.forEach((tree) => setTree(tree, tree.size));
+      island.trees = trees;
+      treeDetail.invalidate();
       trash.push(...woods);
       shade();
       stand(land, built.group, mark, mark.at);
@@ -953,6 +951,9 @@ const createEngine = (): CityEngine => {
     }
     await breathe();
 
+    for (const [{ close }] of [...woodsOf(region), ...yardTreesOf(region)]) {
+      if (treeDetail.prepare(close)) await breathe();
+    }
     /** `size` is about a third of how high it stands. */
     const asTrees = (spots: Spot[], size: number) => spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: size * (0.72 + random() * 0.6) }));
     const large = plant(group, region, asTrees(treeSpots(land, streets, isCoarse ? 1100 : 2400, random), land.metres > 700 ? 0.066 : 0.056), random);
@@ -1185,6 +1186,7 @@ const createEngine = (): CityEngine => {
   };
   /** Stands the town up as far as it has come: from the middle outwards. */
   const raiseTown = (built: BuiltCity) => {
+    treeDetail.invalidate();
     for (const tree of built.trees) setTree(tree, tree.gone ? 0 : tree.size * Math.max(0, shareAt(built, tree.x, tree.z)));
     for (const { instanceMatrix } of built.woods) {
       instanceMatrix.addUpdateRange(0, instanceMatrix.array.length);
@@ -1894,6 +1896,7 @@ const createEngine = (): CityEngine => {
   /** The ground that is looked at, painted again in full detail. */
   const closeUp = { canvas: null as HTMLCanvasElement | null, picture: null as CanvasTexture | null, of: null as BuiltCity | null, x: 0, z: 0, half: 0 };
   const sharpen = () => {
+    treeDetail.invalidate();
     const { patch, close } = cityNow.ground;
     const { side } = onShow?.land ?? { side: 0 };
     const own = goal.away * HALF_VIEW * Math.max(1.1, camera.aspect || 1) * 1.25;
@@ -2622,6 +2625,8 @@ const createEngine = (): CityEngine => {
     }
     camera.lookAt(now.x, now.y, now.z);
     camera.updateMatrixWorld();
+    treeDetail.update(onShow && onShow.risen >= 1 ? onShow : null, camera, root.clientHeight);
+    if (settledFor >= 4 && treeDetail.shadowsChanged()) refreshShadows();
     world.sun.value.copy(SUN_WAY).transformDirection(camera.matrixWorldInverse);
     if (!calm.matches) world.time.value = (time / 1000) % 3600;
     bounce.uClouds.value.set(world.time.value * 0.011 + 3, onShow && qualityNow() > 0 ? 0.42 * (1 - night.value) : 0);

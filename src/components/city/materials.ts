@@ -260,30 +260,43 @@ export const paintedMaterial = (on: { value: number }, top: { value: number } = 
   return bounced(material);
 };
 
-/**
- * The same paint on people who walk: legs and arms swing with the way they
- * have come, so that a foot stays where it is put down. For the models in
- * models/folk.ts, one step tall, drawn many at a time.
- */
+/** Shared between street pedestrians and strollers. Each instance carries the
+ * sine and cosine of its stride, both falling to zero when it stops. */
 export const walkingMaterial = () => {
   const material = paintedMaterial({ value: -1 });
   const paint = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     paint.call(material, shader, renderer);
-    shader.vertexShader = `vec3 swung(vec3 at, float pivot, float angle) { float c = cos(angle); float s = sin(angle); at.y -= pivot; return vec3(at.x, at.y * c + at.z * s + pivot, at.z * c - at.y * s); }
+    shader.vertexShader = `attribute float joint;
+      attribute vec2 gait;
+      vec3 swung(vec3 at, float pivot, float angle) {
+        float c = cos(angle); float s = sin(angle);
+        at.y -= pivot;
+        return vec3(at.x, at.y * c + at.z * s + pivot, at.z * c - at.y * s);
+      }
       ${shader.vertexShader.replace('vOwn = position;', `vOwn = position;
       #ifdef USE_INSTANCING
-        vec2 ahead = instanceMatrix[2].xz; float tall = max(length(instanceMatrix[1].xyz), .001);
-        float stride = dot(instanceMatrix[3].xz, normalize(ahead + vec2(1e-5))) * 7.4 / tall;
-        float side = sign(position.x); float cloth = step(11.5, paint.a) * step(paint.a, 12.5);
-        float isArm = step(.114, abs(position.x)) * step(.2, position.y) * step(position.y, .8) * step(abs(position.z), .12);
-        float isLeg = (1. - isArm) * step(position.y, .47) * (1. - cloth * .75);
-        float swing = sin(stride) * side;
-        float bend = max(0., cos(stride) * side) * .75;
-        transformed = mix(transformed, swung(transformed, .24, -bend), isLeg * step(position.y, .24) * (1. - cloth));
-        transformed = mix(transformed, swung(transformed, .47, swing * .52), isLeg);
-        transformed = mix(transformed, swung(transformed, .755, -swing * .42), isArm);
-        transformed.y += abs(cos(stride)) * .014;
+        float swing = gait.x * sign(joint);
+        float bend = max(0., gait.y * sign(joint));
+        float angle = 0.;
+        if (abs(joint) > 2.5) {
+          // Arms oppose the legs. Shoulders stay attached to the jacket.
+          float elbow = max(0., -swing) * .19 * (1. - smoothstep(.55, .61, position.y));
+          float shoulder = -swing * .36 * (1. - smoothstep(.7, .76, position.y));
+          transformed = swung(swung(position, .582, elbow), .748, shoulder);
+          angle = elbow + shoulder;
+        } else if (abs(joint) > 1.5) {
+          float knee = -bend * .72 * (1. - smoothstep(.21, .27, position.y));
+          float thigh = swing * .435 + bend * .23;
+          transformed = swung(swung(position, .238, knee), .47, thigh);
+          angle = knee + thigh;
+        } else if (joint > .5) {
+          transformed.z += gait.x * position.x * max(0., .5 - position.y) * 1.1;
+        }
+        transformed.y -= .039 * gait.x * gait.x;
+        if (angle != 0.) {
+          vNormal = normalize(normalMatrix * (mat3(instanceMatrix) * swung(normal, 0., angle)));
+        }
       #endif`)}`;
   };
   material.customProgramCacheKey = () => 'walking';

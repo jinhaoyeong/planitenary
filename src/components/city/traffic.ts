@@ -8,6 +8,7 @@ import { lanesOf, type Lane } from './lanes';
 import { lampsOf, signallingMaterial, walkingMaterial, world } from './materials';
 import { barge, bus, cab, cabin, car, carriage, ferry, launch } from './models/small';
 import { plane as airliner } from './models/streets';
+import { sedan, crossover, cityBus } from './models/vehicles';
 import { randomFrom } from './random';
 import { shapeOf } from './shapes';
 import type { Streets } from './streets';
@@ -31,7 +32,7 @@ export interface Traffic {
   stop: () => void;
 }
 
-const SHAPES = { car, bus, carriage, cab, ferry, barge, launch, cabin, plane: (k: Kit) => airliner(k, '#dc4a7c') };
+const SHAPES = { car, bus, sedan, crossover, cityBus, carriage, cab, ferry, barge, launch, cabin, plane: (k: Kit) => airliner(k, '#dc4a7c') };
 let made: Record<keyof typeof SHAPES, BufferGeometry> | undefined;
 /** The same few shapes drive through every city. */
 const vehicles = () => (made ??= Object.fromEntries(Object.entries(SHAPES).map(([name, build]) => [name, shapeOf(build)])) as Record<keyof typeof SHAPES, BufferGeometry>);
@@ -131,12 +132,28 @@ export const startTraffic = ({ group, land, streets, isLeft, around, railways, b
   const gondolas = parked(shapes.cabin, Math.max(1, cabins.length), ['#ffffff']);
   gondolas.count = cabins.length;
   const [cars, buses] = [parked(lampsOf(shapes.car), MOST_CARS, PAINTS, blinking), parked(lampsOf(shapes.bus), 60, ['#ffffff', '#c8433b', '#e2a94f', '#4a8672'], blinking)];
+  // Keep the seeded palette stable when cars move between levels of detail.
+  // The matching paint is copied from the original fleet in drivers.draw.
+  const close = (shape: BufferGeometry, most: number) => {
+    const mesh = new InstancedMesh(lampsOf(shape), blinking, most);
+    mesh.setColorAt(0, new Color());
+    mesh.count = 0;
+    mesh.frustumCulled = false;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+    return mesh;
+  };
+  const saloons = close(shapes.sedan, Math.ceil(MOST_CARS / 2));
+  const crossovers = close(shapes.crossover, Math.ceil(MOST_CARS / 2));
+  const coaches = close(shapes.cityBus, buses.instanceMatrix.count);
+  const road = [cars, buses, saloons, crossovers, coaches];
+  const detail = { x: 0, z: 0, radius2: 0 };
   const clock = { now: 0 };
   const calls = busStopsOf(land, streets, stops, isTaken);
   const ways = entrancesOf(land, streets, entrances, (x, z) => isTaken(x, z) || calls.some((call) => Math.hypot(call.x - x, call.z - z) < 0.22));
-  const drivers = startDrivers({ land, streets, meshes: [cars, buses], isLeft, random, around, stops: calls, clock });
-  const shades = [cars, buses].map((mesh) => under(mesh, flat, shade, 1));
-  const beams = [cars, buses].map((mesh) => under(mesh, ahead, beam, 2));
+  const drivers = startDrivers({ land, streets, meshes: [cars, buses], near: [[saloons, crossovers], [coaches]], detail, isLeft, random, around, stops: calls, clock });
+  const shades = road.map((mesh) => under(mesh, flat, shade, 1));
+  const beams = road.map((mesh) => under(mesh, ahead, beam, 2));
   group.add(...shades, ...beams);
   const kerb = makeKerb({ group, land, streets, material, blinking, stops: calls, entrances: ways, isTaken });
   const walkers = startWalkers({ group, land, streets, stops: calls, drivers, isTaken, material: walking, shade: { shape: round, material: shade }, most: isLight ? 54 : 120, random, clock });
@@ -175,13 +192,18 @@ export const startTraffic = ({ group, land, streets, isLeft, around, railways, b
     spots: [...calls, ...ways].map(({ x, z }): Spot => [x, z]),
     about: () => ({ now: clock.now, people: walkers.about(), cars: drivers.about(), trains: trains.trains }),
     lay(x, z, reach, isStill) {
+      // At street level show the cars around the current focus in detail.
+      // An overview uses just the two lightweight fleets as before.
+      detail.x = x;
+      detail.z = z;
+      detail.radius2 = reach > 0 && reach <= 8 ? (isLight ? 2.7 : 3.75) ** 2 : 0;
       kerb.lay(x, z, reach);
       if (reach > 0 && !isStill) drivers.gather(x, z, Math.min(reach, 9));
       // People are only dots from further off.
       walkers.lay(x, z, reach > 12 ? 0 : Math.min(reach, 5.2));
     },
     stop() {
-      for (const mesh of [cars, buses, gondolas, ...shades, ...beams, ...small, ...trains.meshes, ...fleet.meshes]) {
+      for (const mesh of [...road, gondolas, ...shades, ...beams, ...small, ...trains.meshes, ...fleet.meshes]) {
         group.remove(mesh);
         mesh.dispose();
       }
@@ -194,7 +216,10 @@ export const startTraffic = ({ group, land, streets, isLeft, around, railways, b
       drivers.move(passed);
       kerb.show(clock.now);
       walkers.move(passed);
-      beams.forEach((mesh) => { mesh.visible = world.night.value > 0.05; });
+      road.forEach((mesh, i) => {
+        shades[i].count = beams[i].count = mesh.count;
+        beams[i].visible = world.night.value > 0.05;
+      });
       trains.move(passed);
       fleet.move(seconds, passed);
       if (cabins.length) hang(seconds);

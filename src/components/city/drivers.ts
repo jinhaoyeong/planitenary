@@ -1,4 +1,4 @@
-import { InstancedBufferAttribute, InstancedMesh, Matrix4 } from 'three';
+import { Color, InstancedBufferAttribute, InstancedMesh, Matrix4 } from 'three';
 import type { Land } from './land';
 import { lightAt } from './signals';
 import { Streets, TWO_LANES, type Arm, type Junction, type Street } from './streets';
@@ -85,11 +85,13 @@ const brakeFor = (road: number, speed: number, ahead: number, rest: number, seco
   return GO * (wanted / Math.max(0.004, road)) ** 2;
 };
 
-export const startDrivers = ({ land, streets, meshes: [cars, buses], isLeft, random, around, stops, clock }: {
+export const startDrivers = ({ land, streets, meshes: [cars, buses], near, detail, isLeft, random, around, stops, clock }: {
   land: Land;
   streets: Streets;
   /** For cars, and for buses. */
   meshes: [InstancedMesh, InstancedMesh];
+  near: [[InstancedMesh, InstancedMesh], [InstancedMesh]];
+  detail: { x: number; z: number; radius2: number };
   /** Whether they keep left there. */
   isLeft: boolean;
   random: () => number;
@@ -140,8 +142,6 @@ export const startDrivers = ({ land, streets, meshes: [cars, buses], isLeft, ran
   }
   const held = new Map<Junction, Car>();
   const fleets = [all.filter(({ isBus }) => !isBus), all.filter(({ isBus }) => isBus)];
-  cars.count = fleets[0].length;
-  buses.count = Math.min(buses.instanceMatrix.count, fleets[1].length);
 
   /** The way out of a junction: straight on as a rule, rather a larger road than a smaller one, and back only where there is no other. */
   const chooseNext = (car: Car): Way => {
@@ -366,15 +366,27 @@ export const startDrivers = ({ land, streets, meshes: [cars, buses], isLeft, ran
   };
 
   /** What each shows: brake lamps, and the blinkers left and right. */
-  const lamps = [cars, buses].map((mesh) => {
+  const batch = (mesh: InstancedMesh) => {
     const lit = new InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count * 3), 3);
     mesh.geometry.setAttribute('lit', lit);
-    return lit;
+    return { mesh, lit };
+  };
+  // Keep each driver’s paint as vehicles move between batches.
+  const groups = [cars, buses].map((mesh, fleet) => {
+    const count = Math.min(fleets[fleet].length, mesh.instanceMatrix.count);
+    const colours = Array.from({ length: count }, (_, i) => {
+      const colour = new Color();
+      mesh.getColorAt(i, colour);
+      return colour;
+    });
+    return { colours, distant: batch(mesh), nearby: near[fleet].map(batch) };
   });
+  const batches = groups.flatMap(({ distant, nearby }) => [distant, ...nearby]);
   const matrix = new Matrix4();
   const draw = () => {
-    [cars, buses].forEach((mesh, fleet) => {
-      for (let i = 0; i < mesh.count; i += 1) {
+    for (const { mesh } of batches) mesh.count = 0;
+    groups.forEach(({ colours, distant, nearby }, fleet) => {
+      for (let i = 0; i < colours.length; i += 1) {
         const car = fleets[fleet][i];
         const { front, back, size, shown } = car;
         const length = Math.hypot(front[0] - back[0], front[1] - back[1]) || 1;
@@ -400,14 +412,22 @@ export const startDrivers = ({ land, streets, meshes: [cars, buses], isLeft, ran
           fz * own, uz * own, sz * own, (front[1] + back[1]) / 2,
           0, 0, 0, 1,
         );
-        mesh.setMatrixAt(i, matrix);
+        const close = detail.radius2 && (front[0] - detail.x) ** 2 + (front[1] - detail.z) ** 2 < detail.radius2;
+        const { mesh, lit } = close ? nearby[i % nearby.length] : distant;
+        const slot = mesh.count++;
+        mesh.setMatrixAt(slot, matrix);
+        mesh.setColorAt(slot, colours[i]);
         const turn = car.turned || (car.next && lengthOf(car.street) - car.at < 0.6 ? car.next.bend : 0);
         const blink = Math.sin(clock.now * 8.5 + i) > -0.15 ? 1 : 0;
-        lamps[fleet].setXYZ(i, car.push < -0.09 || car.speed < 0.012 ? 1 : 0, turn < -0.35 || car.over < 0 ? blink : 0, turn > 0.35 || car.over > 0 ? blink : 0);
+        lit.setXYZ(slot, car.push < -0.09 || car.speed < 0.012 ? 1 : 0, turn < -0.35 || car.over < 0 ? blink : 0, turn > 0.35 || car.over > 0 ? blink : 0);
       }
-      mesh.instanceMatrix.needsUpdate = true;
-      lamps[fleet].needsUpdate = true;
     });
+    for (const { mesh, lit } of batches) {
+      if (!mesh.count) continue;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      lit.needsUpdate = true;
+    }
   };
   // On their way already when they are first seen.
   for (let i = 0; i < 40; i += 1) {

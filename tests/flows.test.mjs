@@ -301,3 +301,88 @@ test('city pan and pointer zoom can cross the gap and orbit a landmark beyond an
     assert.deepEqual(panTarget(city, x, z, target), { x: dx * 10, y: 0.5, z: dz * 10 });
   }
 });
+
+test('close trees replace distant instances, respect the view budget and return to their original boards', async () => {
+  const { Color, Group, InstancedMesh, Matrix4, MeshBasicMaterial, PerspectiveCamera, BoxGeometry } = await import('three');
+  const { makeTreeDetail, setTree } = await import('../src/components/city/treeDetail.ts');
+  const { trees } = await import('../src/components/city/models/trees.ts');
+  const group = new Group();
+  const paint = new MeshBasicMaterial();
+  const distant = new InstancedMesh(new BoxGeometry(), paint, 3);
+  const camera = new PerspectiveCamera(24, 1, 0.1, 700);
+  const detail = makeTreeDetail(group, paint, 1);
+  const close = trees.oak;
+  const add = (slot, x, size) => {
+    const tree = { x, y: 0, z: 0, size, slot, wood: distant, gone: false, cut: false, close };
+    distant.setColorAt(slot, new Color(0xabcdef));
+    setTree(tree, size);
+    return tree;
+  };
+  const island = { group: new Group(), trees: [add(2, 0.1, 0.05)] };
+  const forest = { trees: [add(0, -0.1, 0.05), add(1, 0.1, 0.03)], islands: new Map([[{ at: [20, 0] }, island]]) };
+  const look = (x, z) => {
+    camera.position.set(x, 0.1, z);
+    camera.updateMatrixWorld();
+    detail.update(forest, camera, 800);
+  };
+  const matrix = new Matrix4();
+  const visible = slot => {
+    distant.getMatrixAt(slot, matrix);
+    return matrix.elements[5] > 0;
+  };
+  assert.equal(detail.prepare(close), true);
+  assert.equal(detail.prepare(close), false);
+  look(0, 50);
+  assert.equal(group.children[0].visible, false);
+  look(0, 2);
+  assert.equal(group.children[0].count, 1);
+  assert.equal(detail.shadowsChanged(), true);
+  assert.equal(detail.shadowsChanged(), false);
+  assert.deepEqual([0, 1, 2].map(visible), [false, true, true]);
+  const version = distant.instanceMatrix.version;
+  look(0, 2);
+  assert.equal(distant.instanceMatrix.version, version);
+  forest.trees[0].gone = true;
+  detail.invalidate();
+  look(0, 2);
+  assert.deepEqual([0, 1, 2].map(visible), [false, false, true]);
+  look(20, 2);
+  group.children[0].getMatrixAt(0, matrix);
+  assert.ok(Math.abs(matrix.elements[12] - 20.1) < 0.001);
+  assert.deepEqual([0, 1, 2].map(visible), [false, true, false]);
+  detail.update(null, camera, 800);
+  assert.equal(group.children[0].visible, false);
+  assert.deepEqual([0, 1, 2].map(visible), [false, true, true]);
+});
+
+test('street models have finite geometry, vehicle lights and separate walking joints', async () => {
+  const { trees } = await import('../src/components/city/models/trees.ts');
+  const { sedan, crossover, cityBus } = await import('../src/components/city/models/vehicles.ts');
+  const { WALKERS } = await import('../src/components/city/models/folk.ts');
+  const { walkerShape } = await import('../src/components/city/models/walker.ts');
+  const { Kit } = await import('../src/components/city/kit.ts');
+  const { lampsOf } = await import('../src/components/city/materials.ts');
+  const check = geometry => {
+    const { position, paint } = geometry.attributes;
+    assert.ok(position.array.every(Number.isFinite));
+    assert.equal(paint.count, position.count);
+    assert.ok(geometry.index.array.every(i => i < position.count));
+    assert.ok(geometry.index.count > 0);
+  };
+  for (const build of [...Object.values(trees), sedan, crossover, cityBus]) {
+    const kit = new Kit();
+    build(kit);
+    const geometry = kit.build();
+    check(geometry);
+    if ([sedan, crossover, cityBus].includes(build)) {
+      const { bulb } = lampsOf(geometry).attributes;
+      assert.ok([1, 2, 3].every(signal => bulb.array.includes(signal)));
+    }
+  }
+  for (const look of WALKERS) for (const close of [true, false]) {
+    const geometry = walkerShape(look, close);
+    check(geometry);
+    const { joint } = geometry.attributes;
+    assert.ok([-3, -2, 0, 2, 3].every(id => joint.array.includes(id)));
+  }
+});

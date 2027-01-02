@@ -1,6 +1,7 @@
-import { Group, InstancedMesh, Object3D, type BufferGeometry } from 'three';
+import { Group, Object3D, type BufferGeometry } from 'three';
 import { walkingMaterial } from './materials';
-import { WALKERS, folkModel } from './models/folk';
+import { WALKERS } from './models/folk';
+import { walkerBatch, walkerShape } from './models/walker';
 import type { Stroll } from './models/town';
 import type { Builder } from './kit';
 
@@ -8,12 +9,12 @@ import type { Builder } from './kit';
 export const makeStrollers = (shapeOf: (build: Builder) => BufferGeometry) => {
   const group = new Group();
   const placer = new Object3D();
-  let crews: { mesh: InstancedMesh; strolls: (Stroll & { gone: number; facing: number })[] }[] = [];
+  let crews: (ReturnType<typeof walkerBatch> & { strolls: (Stroll & { gone: number; facing: number; phase: number })[] })[] = [];
   let shapes: BufferGeometry[] | null = null;
   let material: ReturnType<typeof walkingMaterial> | null = null;
 
   const move = (elapsed: number) => {
-    for (const { mesh, strolls } of crews) {
+    for (const { mesh, gait, strolls } of crews) {
       strolls.forEach((stroll, i) => {
         const { x, z, w, d, y, pace, tall } = stroll;
         const round = (w + d) * 4;
@@ -31,24 +32,24 @@ export const makeStrollers = (shapeOf: (build: Builder) => BufferGeometry) => {
         placer.scale.setScalar(tall);
         placer.updateMatrix();
         mesh.setMatrixAt(i, placer.matrix);
+        stroll.phase += Math.abs(pace) * elapsed * 7.4 / tall;
+        gait.setXY(i, Math.sin(stroll.phase), Math.cos(stroll.phase));
       });
+      gait.needsUpdate = true;
       mesh.instanceMatrix.needsUpdate = true;
     }
   };
   /** Sends these out, instead of whoever was there. */
   const send = (strolls: Stroll[]) => {
     crews.forEach(({ mesh }) => { group.remove(mesh); mesh.dispose(); });
-    shapes ??= WALKERS.map((look) => shapeOf(folkModel(look, { arms: [0.06, 0.06] })));
+    shapes ??= WALKERS.map((look) => walkerShape(look, true, shapeOf));
     material ??= walkingMaterial();
     crews = shapes.flatMap((shape, look) => {
-      const own = strolls.filter((stroll) => stroll.look === look).map((stroll) => ({ ...stroll, gone: stroll.from * (stroll.w + stroll.d) * 4, facing: 0 }));
+      const own = strolls.filter((stroll) => stroll.look === look).map((stroll) => ({ ...stroll, gone: stroll.from * (stroll.w + stroll.d) * 4, facing: 0, phase: stroll.from * Math.PI * 2 }));
       if (!own.length) return [];
-      const mesh = new InstancedMesh(shape, material!, own.length);
-      mesh.frustumCulled = false;
-      mesh.castShadow = false;
-      mesh.receiveShadow = true;
-      group.add(mesh);
-      return [{ mesh, strolls: own }];
+      const batch = walkerBatch(shape, material!, own.length);
+      group.add(batch.mesh);
+      return [{ ...batch, strolls: own }];
     });
     move(0);
   };

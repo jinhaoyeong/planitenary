@@ -2,7 +2,8 @@ import { InstancedMesh, Matrix4, type BufferGeometry, type Group, type Material 
 import type { BusStop, Drivers } from './drivers';
 import { besideStreet } from './kerb';
 import type { Land, Spot } from './land';
-import { WALKERS, folkModel } from './models/folk';
+import { WALKERS } from './models/folk';
+import { walkerBatch, walkerShape } from './models/walker';
 import { shapeOf } from './shapes';
 import { lightAt } from './signals';
 import { Streets, type Arm, type Street } from './streets';
@@ -19,6 +20,8 @@ type Call = BusStop & { x: number; z: number; to: Spot };
 interface Walker {
   look: number;
   tall: number;
+  phase: number;
+  stride: number;
   pace: number;
   /** Where it is, where it looks, and how much of it there is. */
   x: number;
@@ -60,20 +63,19 @@ export const startWalkers = ({ group, land, streets, stops, drivers, isTaken, ma
   random: () => number;
   clock: { now: number };
 }) => {
-  shapes ??= WALKERS.map((look) => shapeOf(folkModel(look, { arms: [0.06, 0.06], few: true })));
-  const each = Math.ceil(most / shapes.length);
-  const make = (shape: BufferGeometry, paint: Material, count: number) => {
-    const mesh = new InstancedMesh(shape, paint, count);
-    mesh.count = 0;
-    mesh.frustumCulled = false;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    return mesh;
-  };
-  const meshes = shapes.map((shape) => make(shape, material, each));
-  const shades = make(shade.shape, shade.material, each * shapes.length);
-  shades.receiveShadow = false;
+  // Reuse the same set of people in every city. Reserve close-up geometry
+  // for the streets around the camera target and simplify peripheral crowds.
+  shapes ??= [false, true].flatMap(detail => WALKERS.map(look => walkerShape(look, detail, shapeOf)));
+  const each = Math.ceil(most / WALKERS.length);
+  const batches = shapes.map((shape) => walkerBatch(shape, material, each));
+  const shades = new InstancedMesh(shade.shape, shade.material, each * WALKERS.length);
+  shades.frustumCulled = false;
   shades.renderOrder = 1;
+  const meshes = [...batches.map(({ mesh }) => mesh), shades];
+  for (const mesh of meshes) {
+    mesh.count = 0;
+    group.add(mesh);
+  }
 
   /** Where there is a pavement, for each side of a street; found out once it is needed. */
   const known = new Map<Street, [Uint8Array, Uint8Array]>();
@@ -193,6 +195,7 @@ export const startWalkers = ({ group, land, streets, stops, drivers, isTaken, ma
         continue;
       }
       if (walker.doing !== 'board') walker.shown = Math.min(1, walker.shown + seconds * 2.2);
+      const { x: beforeX, z: beforeZ } = walker;
       switch (walker.doing) {
         case 'walk': {
           const before = walker.at;
@@ -276,33 +279,40 @@ export const startWalkers = ({ group, land, streets, stops, drivers, isTaken, ma
           break;
         }
       }
+      // Accumulate distance rather than projecting world coordinates on the
+      // heading. This keeps the stride continuous around a corner.
+      const walked = Math.min(Math.hypot(walker.x - beforeX, walker.z - beforeZ), pace * seconds * 1.3);
+      walker.phase += 7.4 * walked / walker.tall;
+      walker.stride += ((walked > 0 ? 1 : 0) - walker.stride) * Math.min(1, seconds * 9);
     }
   };
   const matrix = new Matrix4();
   const draw = () => {
     meshes.forEach((mesh) => { mesh.count = 0; });
-    shades.count = 0;
-    for (const { look, tall, x, z, facing, shown } of all) {
-      const mesh = meshes[look];
+    for (const { look, tall, x, z, facing, shown, phase, stride } of all) {
+      const detailed = region && (x - region.x) ** 2 + (z - region.z) ** 2 < 2.6 ** 2;
+      const { mesh, gait } = batches[look + (detailed ? WALKERS.length : 0)];
       const size = tall * Math.max(0, shown);
       if (size < 0.001 || mesh.count >= mesh.instanceMatrix.count) continue;
       const [cos, sin] = [Math.cos(facing) * size, Math.sin(facing) * size];
       const y = land.heightAt(x, z) + 0.003;
       matrix.set(cos, 0, sin, x, 0, size, 0, y, -sin, 0, cos, z, 0, 0, 0, 1);
+      gait.setXY(mesh.count, Math.sin(phase) * stride, Math.cos(phase) * stride);
       mesh.setMatrixAt(mesh.count, matrix);
       mesh.count += 1;
       matrix.makeScale(size * 0.62, 1, size * 0.5).setPosition(x, y, z);
       shades.setMatrixAt(shades.count, matrix);
       shades.count += 1;
     }
-    for (const mesh of [...meshes, shades]) {
+    for (const { mesh, gait } of batches) if (mesh.count) gait.needsUpdate = true;
+    for (const mesh of meshes) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.visible = mesh.count > 0;
     }
   };
 
   return {
-    meshes: [...meshes, shades],
+    meshes,
     /** For checks. */
     about: () => all.map(({ doing, x, z, shown, waited }) => ({ doing, x, z, shown, waited })),
     /** Gathers them round a spot; none when it is seen from too far. */
@@ -325,10 +335,10 @@ export const startWalkers = ({ group, land, streets, stops, drivers, isTaken, ma
           for (const side of [-1, 1] as const) if (paveOf(street, side)[i]) starts.push({ street, side, at: i * street.gap });
         }
       }
-      const wanted = Math.min(each * meshes.length, Math.round(starts.length * 0.8));
+      const wanted = Math.min(each * WALKERS.length, Math.round(starts.length * 0.8));
       while (all.length > wanted) leaveCrossing(all.pop()!);
       while (all.length < wanted) {
-        const walker = { look: all.length % meshes.length, tall: 0.046 + random() * 0.006, pace: 0.036 + random() * 0.018, off: 0.011 + random() * 0.009, doing: 'walk', stop: null } as Walker;
+        const walker = { look: all.length % WALKERS.length, phase: all.length * 2.4, stride: 0, tall: 0.046 + random() * 0.006, pace: 0.036 + random() * 0.018, off: 0.011 + random() * 0.009, doing: 'walk', stop: null } as Walker;
         all.push(walker);
         setOut(walker, true);
         const stop = near[Math.floor(random() * near.length * 2.5)];
