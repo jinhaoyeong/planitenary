@@ -17,9 +17,25 @@ interface Boat extends Wake {
   beat: number;
 }
 
-export interface BoatKind { shape: BufferGeometry; size: [least: number, most: number]; pace: [least: number, most: number]; share: number; paints: string[] }
+export interface BoatKind {
+  shape: BufferGeometry;
+  fittings: BufferGeometry;
+  size: [least: number, most: number];
+  pace: [least: number, most: number];
+  share: number;
+  paints: string[];
+}
 
-export const startBoats = ({ group, lanes, kinds, material, random }: { group: Group; lanes: Lane[]; kinds: BoatKind[]; material: Material; random: () => number }) => {
+const visibility = (lane: Lane, at: number) => Math.min(1, Math.min(at, lane.length - at) * 2.4);
+
+export const startBoats = ({ group, lanes, kinds, material, random, detail }: {
+  group: Group;
+  lanes: Lane[];
+  kinds: BoatKind[];
+  material: Material;
+  random: () => number;
+  detail: { x: number; z: number; radius2: number };
+}) => {
   const between = ([least, most]: [number, number]) => least + random() * (most - least);
   const boats = lanes.flatMap((lane): Boat[] => {
     const count = Math.min(16, Math.max(1, Math.round(lane.length / 3.4)));
@@ -28,19 +44,27 @@ export const startBoats = ({ group, lanes, kinds, material, random }: { group: G
       const kind = Math.max(0, kinds.findIndex(({ share }) => (pick -= share) <= 0));
       // Spread over the lane, so that wherever one looks there is one to see.
       const at = ((i + 0.2 + random() * 0.6) / count) * lane.length;
-      return { lane, at, way: i % 2 ? 1 : -1, off: 0.1, size: between(kinds[kind].size), pace: between(kinds[kind].pace), speed: 0.1, shown: 0, kind, roll: 0, rolls: 0, beat: random() * 9 };
+      return { lane, at, way: i % 2 ? 1 : -1, off: 0.1, size: between(kinds[kind].size), pace: between(kinds[kind].pace), speed: 0.1, shown: visibility(lane, at), kind, roll: 0, rolls: 0, beat: random() * 9 };
     });
   });
-  const meshes = kinds.map(({ shape, paints }, kind) => {
+  const tint = new Color();
+  const batches = kinds.map(({ shape, fittings, paints }, kind) => {
     const count = boats.filter((boat) => boat.kind === kind).length;
-    const mesh = new InstancedMesh(shape, material, Math.max(1, count));
-    for (let i = 0; i < count; i += 1) mesh.setColorAt(i, new Color(paints[Math.floor(random() * paints.length)]));
-    mesh.count = count;
-    mesh.frustumCulled = false;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-    return mesh;
+    const batch = (geometry: BufferGeometry) => {
+      const mesh = new InstancedMesh(geometry, material, Math.max(1, count));
+      mesh.count = 0;
+      mesh.frustumCulled = false;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+      return mesh;
+    };
+    const ship = batch(shape);
+    const close = batch(fittings);
+    for (let i = 0; i < count; i++) ship.setColorAt(i, tint.set(paints[Math.floor(random() * paints.length)]));
+    close.setColorAt(0, tint);
+    return { ship, close };
   });
+  const meshes = batches.flatMap(({ ship, close }) => [ship, close]);
   const spots = boats.map(() => [0, 0]);
   const [bow, stern]: Place[] = [[0, 0, 0], [0, 0, 0]];
   const matrix = new Matrix4();
@@ -59,11 +83,11 @@ export const startBoats = ({ group, lanes, kinds, material, random }: { group: G
       boat.at += boat.speed * boat.way * seconds;
       if (boat.at > boat.lane.length) boat.at -= boat.lane.length;
       if (boat.at < 0) boat.at += boat.lane.length;
-      boat.shown = Math.min(1, Math.min(boat.at, boat.lane.length - boat.at) * 2.4);
+      boat.shown = visibility(boat.lane, boat.at);
     }
   };
   const draw = (seconds: number, passed: number) => {
-    const drawn = kinds.map(() => 0);
+    for (const mesh of meshes) mesh.count = 0;
     boats.forEach((boat, own) => {
       const { lane, at, way, off, size, shown, speed, kind, beat } = boat;
       placeAlong(lane, at + size * 0.3 * way, bow);
@@ -94,10 +118,24 @@ export const startBoats = ({ group, lanes, kinds, material, random }: { group: G
       const [sx, sy, sz] = [-sin * Math.cos(roll), Math.sin(roll), cos * Math.cos(roll)];
       const [ux, uy, uz] = [sy * fz - sz * fy, sz * fx - sx * fz, sx * fy - sy * fx];
       matrix.set(fx * scale, ux * scale, sx * scale, x, fy * scale, uy * scale, sy * scale, (bow[1] + stern[1]) / 2 + lift, fz * scale, uz * scale, sz * scale, z, 0, 0, 0, 1);
-      meshes[kind].setMatrixAt(drawn[kind], matrix);
-      drawn[kind] += 1;
+      const { ship, close } = batches[kind];
+      const slot = ship.count++;
+      ship.setMatrixAt(slot, matrix);
+      // Keep the hull, glass and livery at every zoom. Add fittings within
+      // twice the street detail radius, using the very same roll and heave.
+      if (scale > 0 && (x - detail.x) ** 2 + (z - detail.z) ** 2 < detail.radius2 * 4) {
+        ship.getColorAt(slot, tint);
+        close.setColorAt(close.count, tint);
+        close.setMatrixAt(close.count++, matrix);
+      }
     });
-    meshes.forEach((mesh) => { mesh.instanceMatrix.needsUpdate = true; });
+    for (const { ship, close } of batches) {
+      if (ship.count) ship.instanceMatrix.needsUpdate = true;
+      if (close.count) {
+        close.instanceMatrix.needsUpdate = true;
+        close.instanceColor!.needsUpdate = true;
+      }
+    }
   };
   return {
     meshes,

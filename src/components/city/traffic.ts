@@ -6,7 +6,8 @@ import type { Kit } from './kit';
 import type { Land, Spot, Way } from './land';
 import { lanesOf, type Lane } from './lanes';
 import { lampsOf, signallingMaterial, walkingMaterial, world } from './materials';
-import { barge, bus, cab, cabin, car, carriage, ferry, launch } from './models/small';
+import { bus, cab, cabin, car, carriage } from './models/small';
+import { barge, bargeDetails, ferry, ferryDetails, launch, launchDetails } from './models/vessels';
 import { plane as airliner } from './models/streets';
 import { sedan, crossover, cityBus } from './models/vehicles';
 import { randomFrom } from './random';
@@ -32,7 +33,7 @@ export interface Traffic {
   stop: () => void;
 }
 
-const SHAPES = { car, bus, sedan, crossover, cityBus, carriage, cab, ferry, barge, launch, cabin, plane: (k: Kit) => airliner(k, '#dc4a7c') };
+const SHAPES = { car, bus, sedan, crossover, cityBus, carriage, cab, ferry, barge, launch, ferryDetails, bargeDetails, launchDetails, cabin, plane: (k: Kit) => airliner(k, '#dc4a7c') };
 let made: Record<keyof typeof SHAPES, BufferGeometry> | undefined;
 /** The same few shapes drive through every city. */
 const vehicles = () => (made ??= Object.fromEntries(Object.entries(SHAPES).map(([name, build]) => [name, shapeOf(build)])) as Record<keyof typeof SHAPES, BufferGeometry>);
@@ -109,12 +110,13 @@ export const startTraffic = ({ group, land, streets, isLeft, around, railways, b
 
   const shapes = vehicles();
   const trains = startTrains({ group, railways, shapes, material, random });
+  const detail = { x: 0, z: 0, radius2: 0 };
   const kinds: BoatKind[] = [
-    { shape: shapes.ferry, size: [0.5, 0.76], pace: [0.13, 0.21], share: 0.5, paints: ['#ffffff'] },
-    { shape: shapes.barge, size: [0.6, 0.82], pace: [0.08, 0.12], share: 0.26, paints: ['#4d7f96', '#a94f45', '#5b8a72', '#48566b'] },
-    { shape: shapes.launch, size: [0.3, 0.4], pace: [0.1, 0.17], share: 0.24, paints: ['#f7f1e6', '#e58aa6', '#7fb3b0', '#f0c36a'] },
+    { shape: shapes.ferry, fittings: shapes.ferryDetails, size: [0.5, 0.76], pace: [0.13, 0.21], share: 0.5, paints: ['#225b88', '#be443d', '#138486', '#29446b'] },
+    { shape: shapes.barge, fittings: shapes.bargeDetails, size: [0.6, 0.82], pace: [0.08, 0.12], share: 0.26, paints: ['#4d7f96', '#a94f45', '#5b8a72', '#48566b'] },
+    { shape: shapes.launch, fittings: shapes.launchDetails, size: [0.3, 0.4], pace: [0.1, 0.17], share: 0.24, paints: ['#f7f1e6', '#e9644f', '#349299', '#f0b745'] },
   ];
-  const fleet = startBoats({ group, lanes: lanesOf(boats), kinds, material, random });
+  const fleet = startBoats({ group, lanes: lanesOf(boats), kinds, material, random, detail });
   const cabins = lanesOf(cables).flatMap((lane): Cabin[] => {
     const count = Math.max(2, Math.round(lane.length / 1.4));
     return Array.from({ length: count }, (_, i) => ({ lane, from: i / count, way: i % 2 ? 1 : -1 }));
@@ -147,7 +149,6 @@ export const startTraffic = ({ group, land, streets, isLeft, around, railways, b
   const crossovers = close(shapes.crossover, Math.ceil(MOST_CARS / 2));
   const coaches = close(shapes.cityBus, buses.instanceMatrix.count);
   const road = [cars, buses, saloons, crossovers, coaches];
-  const detail = { x: 0, z: 0, radius2: 0 };
   const clock = { now: 0 };
   const calls = busStopsOf(land, streets, stops, isTaken);
   const ways = entrancesOf(land, streets, entrances, (x, z) => isTaken(x, z) || calls.some((call) => Math.hypot(call.x - x, call.z - z) < 0.22));

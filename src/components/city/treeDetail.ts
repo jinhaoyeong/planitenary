@@ -1,11 +1,12 @@
-import { Color, Frustum, InstancedMesh, Matrix4, Object3D, Sphere, Vector3, type Material, type PerspectiveCamera } from 'three';
-import { Kit, type Builder } from './kit';
+import { Color, Frustum, InstancedMesh, Matrix4, Object3D, Sphere, Vector3, type BufferGeometry, type Material, type PerspectiveCamera } from 'three';
+import { Kit, STUFF, type Builder } from './kit';
 
 export interface CityTree {
   x: number;
   y: number;
   z: number;
   size: number;
+  crown: number;
   gone: boolean;
   /** Gone for the plan, not only for an idea. */
   cut: boolean;
@@ -19,11 +20,25 @@ interface Forest {
   islands: ReadonlyMap<{ at: [number, number] }, { group: { visible: boolean }; trees: CityTree[] }>;
 }
 
+const TREE_SCALE = 2.9;
+
+// Rotating a tree or switching its geometry on zoom must never make it
+// grow through a wall. Include displacement from peak gusts in SWAY.
+export function crownSpread(shape: BufferGeometry) {
+  const { position, paint } = shape.attributes;
+  let radius = 0;
+  for (let i = 0; i < position.count; i++) {
+    const sway = paint.getW(i) === STUFF.leaves ? Math.max(0, position.getY(i)) * 0.176 : 0;
+    radius = Math.max(radius, Math.hypot(position.getX(i), position.getZ(i)) + sway);
+  }
+  return radius * TREE_SCALE;
+}
+
 const placer = new Object3D();
 function matrixFor(tree: CityTree, size: number, dx = 0, dz = 0) {
   placer.position.set(tree.x + dx, tree.y, tree.z + dz);
   placer.rotation.set(0, tree.slot * 2.4, 0);
-  placer.scale.setScalar(size * 2.9);
+  placer.scale.setScalar(size * TREE_SCALE);
   placer.updateMatrix();
   return placer.matrix;
 }
@@ -89,7 +104,7 @@ export function makeTreeDetail(scene: Object3D, paint: Material, capacity: numbe
       for (const tree of trees) {
         if (tree.gone) continue;
         const x = tree.x + dx, z = tree.z + dz;
-        const h = tree.size * 2.9;
+        const h = tree.size * TREE_SCALE;
         const y = tree.y + h * 0.55;
         const depth = (x - eye.x) * forward.x + (y - eye.y) * forward.y + (z - eye.z) * forward.z;
         if (depth <= 0 || h * pixels < depth * 23) continue;
@@ -146,5 +161,9 @@ export function makeTreeDetail(scene: Object3D, paint: Material, capacity: numbe
     return result;
   }
 
-  return { prepare, update, shadowsChanged, invalidate: () => { dirty = true; } };
+  function spread(close: Builder, far: BufferGeometry) {
+    return Math.max(crownSpread(batch(close).geometry), crownSpread(far));
+  }
+
+  return { prepare, spread, update, shadowsChanged, invalidate: () => { dirty = true; } };
 }

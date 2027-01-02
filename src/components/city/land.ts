@@ -884,7 +884,7 @@ export const treeSpots = (land: Land, streets: Streets, most: number, random: ()
 };
 
 /** Smaller trees where people live and farm: along the streets, in the yards between the houses, and by the fields. */
-export const streetTrees = (land: Land, streets: Streets, { isFree, livedAt }: { isFree: (x: number, z: number) => boolean; livedAt: (x: number, z: number) => number }, most: number, random: () => number): Spot[] => {
+export const streetTrees = (land: Land, streets: Streets, { isFree, livedAt }: { isFree: (x: number, z: number) => boolean; livedAt: (x: number, z: number) => number }, most: number, random: () => number, hasRoom: (x: number, z: number) => boolean): Spot[] => {
   const { side, isWet, isRound, isOn } = land;
   const isGood = (x: number, z: number) => Math.max(Math.abs(x), Math.abs(z)) < side - 0.06 && !isWet(x, z) && (!isRound || isOn(x, z, 0.1));
   const beside: Spot[] = [];
@@ -905,15 +905,21 @@ export const streetTrees = (land: Land, streets: Streets, { isFree, livedAt }: {
     }
   }
   const spots: Spot[] = [];
-  const keep = Math.min(1, (most * 0.55) / Math.max(1, beside.length));
-  for (const spot of beside) if (random() < keep) spots.push(spot);
+  // Sample both sides without replacement. When a wall blocks a tree, try
+  // another stretch of pavement before spending the remaining budget in yards.
+  for (let i = 0; i < Math.min(most, beside.length) && spots.length < most * 0.55; i++) {
+    const j = i + Math.floor(random() * (beside.length - i));
+    const spot = beside[j];
+    beside[j] = beside[i];
+    if (hasRoom(...spot)) spots.push(spot);
+  }
   for (let tries = 0; tries < most * 8 && spots.length < most; tries += 1) {
     const [x, z] = [(random() * 2 - 1) * side, (random() * 2 - 1) * side];
     const lived = livedAt(x, z);
     // By the fields they stand in rows and clumps.
     const clump = Math.sin(x * 3.1 + z * 1.7) * Math.sin(z * 2.7 - x * 1.3);
     if (lived < 0.12 ? random() > 0.1 + Math.max(0, clump - 0.35) : !isFree(x, z)) continue;
-    if (isGood(x, z) && streets.offRoad(x, z, undefined, 0.15) > 0.03) spots.push([x, z]);
+    if (isGood(x, z) && streets.offRoad(x, z, undefined, 0.15) > 0.03 && hasRoom(x, z)) spots.push([x, z]);
   }
   return spots;
 };

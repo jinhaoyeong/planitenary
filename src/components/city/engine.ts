@@ -46,6 +46,7 @@ import { FLOOR, FOOT, TRACK_WIDE, SHED, trackShape, edgeShape, landShape, layBoa
 import { atOnce, paced, type Steps } from './steps';
 import { buildTown, coverOf, type House, type Town } from './town';
 import { isInside } from './homeDetails';
+import { housesNear, treeFit } from './houseBounds';
 import { setUpShade } from './shade';
 import { townMaterial, townShadow } from './townPaint';
 import { lookOf, type TownLook } from './townLooks';
@@ -617,7 +618,7 @@ const createEngine = (): CityEngine => {
   const wishFor = (shape: ModelShape, scale: number, spot: Spot, turns: number[]): Wish => ({ ...shape.foot, spot, turns, scale, least: Math.min(scale, (FULL * shape.size * SMALLEST) / shape.half), sea: shape.sea });
   /** The land made level for what stands there. */
   const padOf = ({ site, footing }: Mark) => ({ off: (x: number, z: number) => offSite(site, x, z), height: footing.ground, atWater: footing.atWater, at: site.at, reach: reachOfSite(site) });
-  const isNear = (marks: Mark[], room: number) => (x: number, z: number) => marks.some(({ site }) => Math.abs(site.at[0] - x) < 6 && Math.abs(site.at[1] - z) < 6 && offSite(site, x, z) <= room);
+  const isNear = (marks: Mark[], room: number) => (x: number, z: number, crown = 0) => marks.some(({ site }) => Math.abs(site.at[0] - x) < 6 && Math.abs(site.at[1] - z) < 6 && offSite(site, x, z) <= Math.max(room, crown));
   const isInTheWayOf = (marks: Mark[]) => (house: House) => marks.some(({ site }) => Math.hypot(site.at[0] - house.x, site.at[1] - house.z) < reachOfSite(site) + house.reach + 0.05 && isOnSite(house.outline, site));
   /** Stands it on its site. Where that reaches over the water or a neighbour's lower ground, on a stone quay that goes down to the bottom. */
   const stand = (land: Land, group: Group, mark: Mark, [ox, oz]: Spot = [0, 0]) => {
@@ -664,12 +665,15 @@ const createEngine = (): CityEngine => {
   };
 
   const treeDetail = makeTreeDetail(scene, scenery, isCoarse ? 36 : 72);
-  const treeShapes = new Map<string, { shape: BufferGeometry; share: number; close: Builder }[]>();
+  const treeShapes = new Map<string, { shape: BufferGeometry; share: number; close: Builder; spread: number }[]>();
   /** Plants trees that grow in that part of the world, a mixture of a few kinds. */
-  const plant = (group: Group, region: Region, spots: { x: number; y: number; z: number; size: number }[], random: () => number, isYard = false) => {
+  const plant = (group: Group, town: Town, region: Region, spots: { x: number; y: number; z: number; size: number }[], random: () => number, isYard = false, islandSite?: Site) => {
     const key = `${region}${isYard ? ' yard' : ''}`;
     let kinds = treeShapes.get(key);
-    if (!kinds) treeShapes.set(key, kinds = (isYard ? yardTreesOf : woodsOf)(region).map(([{ far, close }, share]) => ({ shape: shapeOf(far), close, share })));
+    if (!kinds) treeShapes.set(key, kinds = (isYard ? yardTreesOf : woodsOf)(region).map(([{ far, close }, share]) => {
+      const shape = shapeOf(far);
+      return { shape, close, share, spread: treeDetail.spread(close, shape) };
+    }));
     const woods = kinds.map(({ shape }) => {
       const wood = new InstancedMesh(shape, scenery, Math.max(1, spots.length));
       wood.count = 0;
@@ -680,15 +684,20 @@ const createEngine = (): CityEngine => {
       return wood;
     });
     const tone = new Color();
-    const trees = spots.map((spot) => {
+    const trees: CityTree[] = [];
+    for (const spot of spots) {
       let pick = random();
       const kind = Math.max(0, kinds.findIndex(({ share }) => (pick -= share) <= 0));
+      const tint = 0.82 + random() * 0.34;
+      const { close, spread } = kinds[kind];
+      const size = spot.size * treeFit(town, spot.x, spot.z, spread * spot.size);
+      const crown = spread * size;
+      if (!size || (islandSite && offSite(islandSite, spot.x, spot.z) <= crown)) continue;
       const wood = woods[kind];
-      const slot = wood.count;
-      wood.count += 1;
-      wood.setColorAt(slot, tone.setScalar(0.82 + random() * 0.34));
-      return { ...spot, gone: false, cut: false, wood, slot, close: kinds[kind].close };
-    });
+      const slot = wood.count++;
+      wood.setColorAt(slot, tone.setScalar(tint));
+      trees.push({ ...spot, size, crown, gone: false, cut: false, wood, slot, close });
+    }
     return { woods, trees };
   };
   /** A far place is looked at from beyond it, with the city behind. */
@@ -768,7 +777,7 @@ const createEngine = (): CityEngine => {
       put(town.shape, standing, true);
       const random = randomFrom(hashOf(name));
       const spots = treeSpots(land, streets, 170, random).filter(([x, z]) => offSite(mark.site, x, z) > 0.1);
-      const { woods, trees } = plant(group, built.region, spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: 0.07 * (0.8 + random() * 0.7) })), random);
+      const { woods, trees } = plant(group, town, built.region, spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: 0.07 * (0.8 + random() * 0.7) })), random, false, mark.site);
       trees.forEach((tree) => setTree(tree, tree.size));
       island.trees = trees;
       treeDetail.invalidate();
@@ -956,8 +965,11 @@ const createEngine = (): CityEngine => {
     }
     /** `size` is about a third of how high it stands. */
     const asTrees = (spots: Spot[], size: number) => spots.map(([x, z]) => ({ x, z, y: land.heightAt(x, z), size: size * (0.72 + random() * 0.6) }));
-    const large = plant(group, region, asTrees(treeSpots(land, streets, isCoarse ? 1100 : 2400, random), land.metres > 700 ? 0.066 : 0.056), random);
-    const little = plant(group, region, asTrees(streetTrees(land, streets, town.around, isCoarse ? 1500 : 5200, random), 0.034), random, true);
+    const large = plant(group, town, region, asTrees(treeSpots(land, streets, isCoarse ? 1100 : 2400, random), land.metres > 700 ? 0.066 : 0.056), random);
+    await breathe();
+    const yards = streetTrees(land, streets, town.around, isCoarse ? 1500 : 5200, random,
+      (x, z) => treeFit(town, x, z, 0.05) > 0);
+    const little = plant(group, town, region, asTrees(yards, 0.034), random, true);
     const [woods, trees] = [[...large.woods, ...little.woods], [...large.trees, ...little.trees]];
 
     const near = landmarks.filter(({ mark }) => !mark.far);
@@ -1166,7 +1178,7 @@ const createEngine = (): CityEngine => {
     town.clear((house) => houses.has(house));
     built.dressed = { land, streets, green: built.dressed?.green ?? greenOf(land), town: built.town, look: built.look, isTaken: built.cleared.isTaken };
     if (built === onShow) sharpen();
-    for (const tree of built.trees) tree.gone = tree.cut = isCovered(tree.x, tree.z) || isLined(tree.x, tree.z, 0.03) || spots.some(([x, z]) => Math.hypot(x - tree.x, z - tree.z) < 0.1);
+    for (const tree of built.trees) tree.gone = tree.cut = isCovered(tree.x, tree.z, tree.crown) || isLined(tree.x, tree.z, Math.max(0.03, tree.crown)) || spots.some(([x, z]) => Math.hypot(x - tree.x, z - tree.z) < 0.1);
   };
 
   /** Where the map has stations, or stops, on the board. */
@@ -1324,7 +1336,7 @@ const createEngine = (): CityEngine => {
     built.town.clear((house) => houses.has(house) || isUnder(house));
     const woods = new Set<InstancedMesh>();
     for (const tree of built.trees) {
-      const isGone = tree.cut || isCovered(tree.x, tree.z);
+      const isGone = tree.cut || isCovered(tree.x, tree.z, tree.crown);
       if (isGone === tree.gone) continue;
       tree.gone = isGone;
       setTree(tree, isGone ? 0 : tree.size * Math.max(0, shareAt(built, tree.x, tree.z)));
@@ -2466,26 +2478,10 @@ const createEngine = (): CityEngine => {
   /** How far the camera is raised over a roof that would be in its way. */
   let lifted = 0;
   let isLifting = false;
-  /** The houses by where they stand, for finding the one a spot is in. */
-  const byPlace = new WeakMap<Town, Map<number, House[]>>();
-  const cellOf = (x: number, z: number) => Math.floor(x / 0.8) * 4096 + Math.floor(z / 0.8);
   /** How high one has to be there not to be inside anything. */
   const roofOver = ({ town, landmarks }: BuiltCity, x: number, y: number, z: number) => {
-    let cells = byPlace.get(town);
-    if (!cells) {
-      byPlace.set(town, cells = new Map());
-      for (const house of town.houses) {
-        const reach = house.reach + 0.1;
-        for (let i = Math.floor((house.x - reach) / 0.8); i <= (house.x + reach) / 0.8; i += 1) for (let j = Math.floor((house.z - reach) / 0.8); j <= (house.z + reach) / 0.8; j += 1) {
-          const cell = i * 4096 + j;
-          const there = cells.get(cell);
-          if (there) there.push(house);
-          else cells.set(cell, [house]);
-        }
-      }
-    }
     let high = y;
-    for (const { top, outline, isGone } of cells.get(cellOf(x, z)) ?? []) {
+    for (const { top, outline, isGone } of housesNear(town, x, z)) {
       if (isGone || top + 0.12 < high) continue;
       if ([[0, 0], [0.07, 0], [-0.07, 0], [0, 0.07], [0, -0.07]].some(([dx, dz]) => isInside(outline, x + dx, z + dz))) high = top + 0.12;
     }

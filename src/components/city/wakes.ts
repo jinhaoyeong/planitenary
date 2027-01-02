@@ -36,7 +36,7 @@ const material = () => new ShaderMaterial({
       float wide=.03*size+back*.062;float off=(side-.075*size-back*.335)/wide;
       float arm=exp(-off*off*.8)*cos(off*2.5)*(.93+.07*cos(back*wave*1.6))*(.3+.7*exp(-back/(9.*vBoat.w)));
       // Between them, rounder waves that follow the boat; they are gone well before the arms are.
-      float inside=smoothstep(.3,-1.2,off);
+      float inside=1.-smoothstep(-1.2,.3,off);
       float after=cos(wave*(back+side*side*.9/(back+.15)))*inside*exp(-back/(3.2*vBoat.w))*exp(-side*side/(.012+back*back*.05))*.42;
       return (arm+after)*smoothstep(-.04,.05,at.x);
     }
@@ -46,10 +46,10 @@ const material = () => new ShaderMaterial({
       float along=(high(vAt+vec2(e,0.))-high(vAt-vec2(e,0.)));float beside=(high(vAt+vec2(0.,e))-high(vAt-vec2(0.,e)));
       vec2 way=vBoat.xy;vec2 lean=(-way*along+vec2(-way.y,way.x)*beside)*fade*clamp(size*2.4,.75,1.7);
       float stern=vAt.x-size*.86;float side=abs(vAt.y);
-      float wash=smoothstep(1.,.25,side/(size*(.085+.07*min(1.,max(0.,stern)/.7))))*step(0.,stern)*exp(-max(0.,stern)/(5.5*vBoat.w));
+      float wash=(1.-smoothstep(.25,1.,side/(size*(.085+.07*min(1.,max(0.,stern)/.7)))))*smoothstep(-.03,.06,stern)*exp(-max(0.,stern)/(5.5*vBoat.w));
       float off=(side-.075*size-max(0.,vAt.x)*.335)/(.03*size+max(0.,vAt.x)*.062);
-      float bow=exp(-off*off*3.4)*exp(-max(0.,vAt.x)/(3.4*vBoat.w))*smoothstep(-.03,.05,vAt.x);
-      gl_FragColor=vec4(lean,(wash*.8+bow*.72)*fade,1.);
+      float bow=exp(-off*off*1.8)*exp(-max(0.,vAt.x)/(3.4*vBoat.w))*smoothstep(-.03,.05,vAt.x);
+      gl_FragColor=vec4(lean*.64,(wash*.96+bow*.82)*fade,1.);
     }`,
   side: DoubleSide,
   depthTest: false,

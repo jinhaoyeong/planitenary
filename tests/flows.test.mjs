@@ -386,3 +386,120 @@ test('street models have finite geometry, vehicle lights and separate walking jo
     assert.ok([-3, -2, 0, 2, 3].every(id => joint.array.includes(id)));
   }
 });
+
+test('trees clear walls and eaves without discarding open corners and courtyards', async () => {
+  const { treeFit } = await import('../src/components/city/houseBounds.ts');
+  const town = { houses: [
+    { x: 0, z: 0, reach: 1, roof: 'flat', outline: [[-1, 0], [0, -1], [1, 0], [0, 1]],
+      courtyards: [[[-0.2, -0.2], [0.2, -0.2], [0.2, 0.2], [-0.2, 0.2]]] },
+    { x: -2.1, z: 0, reach: 0.15, roof: 'temple', outline: [[-2.2, -0.1], [-2, -0.1], [-2, 0.1], [-2.2, 0.1]] },
+  ] };
+  assert.equal(treeFit(town, 0.3, 0.3, 0.04), 0); // Trunk inside the house.
+  assert.equal(treeFit(town, 0.52, 0.52, 0.08), 0); // Only the crown hits the diagonal.
+  assert.equal(treeFit(town, 0.7, 0.7, 0.08), 1);
+  assert.equal(treeFit(town, 0, 0, 0.12), 1);
+  assert.equal(treeFit(town, 0, 0.18, 0.08), 0);
+  assert.equal(treeFit(town, -1.97, 0, 0.04), 0); // Roof overhang across a cell boundary.
+  const fit = treeFit(town, -1.92, 0, 0.1);
+  assert.ok(fit >= 0.5 && fit < 1 && 0.1 * fit <= 0.061);
+});
+
+test('street, grove and island trees leave room for either mesh and gusts at every zoom', async () => {
+  const { Group, MeshBasicMaterial } = await import('three');
+  const { makeTreeDetail } = await import('../src/components/city/treeDetail.ts');
+  const { woodsOf, yardTreesOf } = await import('../src/components/city/models/small.ts');
+  const { Kit, STUFF } = await import('../src/components/city/kit.ts');
+  const detail = makeTreeDetail(new Group(), new MeshBasicMaterial(), 1);
+  for (const [{ far, close }] of [...yardTreesOf('china'), ...woodsOf('tropics')]) {
+    const kit = new Kit();
+    far(kit);
+    const shape = kit.build();
+    const spread = detail.spread(close, shape);
+    const near = new Kit();
+    close(near);
+    for (const { attributes: { position, paint } } of [shape, near.build()]) {
+      for (let i = 0; i < position.count; i++) {
+        const sway = paint.getW(i) === STUFF.leaves ? Math.max(0, position.getY(i)) * 0.175 : 0;
+        assert.ok(spread >= 2.9 * (Math.hypot(position.getX(i), position.getZ(i)) + sway));
+      }
+    }
+  }
+});
+
+test('street planting retries blocked curb and yard spots without exceeding the budget', async () => {
+  const { streetTrees } = await import('../src/components/city/land.ts');
+  const { randomFrom } = await import('../src/components/city/random.ts');
+  const street = { kind: 1, half: 0.04, gap: 0.15, level: new Uint8Array(20), deck: new Uint8Array(20),
+    x: Array.from({ length: 20 }, (_, i) => -1.5 + i * 0.15), z: new Float32Array(20) };
+  const spots = streetTrees({ side: 2, isWet: () => false }, { all: [street], offRoad: () => 1 },
+    { isFree: () => true, livedAt: () => 1 }, 20, randomFrom(874), (_, z) => z > 0);
+  assert.equal(spots.length, 20);
+  assert.ok(spots.every(([, z]) => z > 0));
+  assert.ok(spots.some(([, z]) => Math.abs(z - 0.052) < 1e-6));
+  assert.ok(spots.some(([, z]) => z > 0.06));
+});
+
+test('river vessels have solid hulls across the waterline, lights and separate close-up fittings', async () => {
+  const { Kit, STUFF } = await import('../src/components/city/kit.ts');
+  const vessels = await import('../src/components/city/models/vessels.ts');
+  const shape = build => {
+    const k = new Kit();
+    build(k);
+    const g = k.build();
+    for (const attribute of Object.values(g.attributes)) assert.ok(attribute.array.every(Number.isFinite));
+    assert.ok(g.index.array.every(i => i < g.attributes.position.count));
+    g.computeBoundingBox();
+    return g;
+  };
+  for (const type of ['ferry', 'barge', 'launch']) {
+    const hull = shape(vessels[type]), close = shape(vessels[type + 'Details']);
+    const { min, max } = hull.boundingBox;
+    assert.ok(min.y < 0 && max.y > 0 && min.x < 0 && max.x > 0);
+    assert.ok(close.boundingBox.min.y > 0);
+    const { paint } = hull.attributes;
+    const materials = new Set(Array.from({ length: paint.count }, (_, i) => paint.getW(i)));
+    assert.ok(materials.has(STUFF.lamp) && materials.has(STUFF.plain));
+    if (type !== 'launch') assert.ok(materials.has(STUFF.glass));
+    assert.ok(hull.index.count < close.index.count);
+  }
+});
+
+test('fittings match the right hull as the camera pans, even when motion is reduced', async () => {
+  const { BoxGeometry, Color, Group, Matrix4, MeshBasicMaterial } = await import('three');
+  const { startBoats } = await import('../src/components/city/boats.ts');
+  const { evenly } = await import('../src/components/city/lanes.ts');
+  const detail = { x: 0, z: 0, radius2: 0 };
+  const lane = evenly([[-5, 0, 0], [5, 0, 0]]);
+  const kind = { shape: new BoxGeometry(), fittings: new BoxGeometry(), share: 1,
+    paints: ['#ffc099', '#813310', '#2e479b'], size: [0.6, 0.72], pace: [0.11, 0.15] };
+  const group = new Group();
+  const { randomFrom } = await import('../src/components/city/random.ts');
+  const fleet = startBoats({ group, lanes: [lane], kinds: [kind], material: new MeshBasicMaterial(), random: randomFrom(15), detail });
+  const [hull, close] = fleet.meshes;
+  const matrix = new Matrix4(), tint = new Color();
+  fleet.move(0, 0);
+  assert.equal(hull.count, 3);
+  assert.equal(close.count, 0);
+  for (const index of [2, 1, 0, 2]) {
+    hull.getMatrixAt(index, matrix);
+    assert.ok(matrix.determinant() > 0);
+    detail.x = matrix.elements[12];
+    detail.radius2 = 0.25;
+    fleet.move(0, 0);
+    assert.equal(close.count, 1);
+    assert.deepEqual(Array.from(close.instanceMatrix.array.slice(0, 16)), matrix.elements);
+    hull.getColorAt(index, tint);
+    const actual = new Color();
+    close.getColorAt(0, actual);
+    assert.ok(tint.equals(actual));
+  }
+  detail.radius2 = 25;
+  fleet.move(0.1, 0.1);
+  assert.equal(close.count, hull.count);
+  assert.deepEqual(close.instanceMatrix.array, hull.instanceMatrix.array);
+  assert.deepEqual(close.instanceColor.array, hull.instanceColor.array);
+  detail.radius2 = 0;
+  fleet.move(0.2, 0.1);
+  assert.equal(close.count, 0);
+  assert.equal(group.children.length, 2);
+});

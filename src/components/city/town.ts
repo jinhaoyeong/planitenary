@@ -21,6 +21,7 @@ export interface House {
   /** Where its walls step back, or its eaves. */
   low: number;
   outline: Spot[];
+  courtyards?: Spot[][];
   use: number;
   roof: Roof;
   /** A number of its own, from 0 to 1. */
@@ -400,7 +401,7 @@ export const buildTown = function* (land: Land, streets: Streets, look: TownLook
       tileNow = tile;
     }
     tiles[tiles.length - 1].to = faces.count;
-    houses.push({ x, z, reach, y, top, low, outline: outer, use, roof, own, front, kind: isLot ? kind : -1, start, count: faces.count - start, isGone: false });
+    houses.push({ x, z, reach, y, top, low, outline: outer, courtyards: yards.length ? yards : undefined, use, roof, own, front, kind: isLot ? kind : -1, start, count: faces.count - start, isGone: false });
   }
 
   yield;

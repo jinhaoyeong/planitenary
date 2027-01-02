@@ -244,7 +244,10 @@ export const waterMaterial = () => {
       float brink = mix(0., 1. - smoothstep(.52, .86, textureLod(uPicture, spotOn, 1.2).b), isBoard);
       float foam = max(brink * .62, (1. - bank) * .2) * smoothstep(.42, .7, one.z * .6 + two.z * .5 + .12 * sin(uTime * .8 + at.x * 5. + at.y * 4.));
       foam = max(foam, smoothstep(.88, 1.04, one.z * .62 + two.z * .5) * .13 * gustAt(at) * (1. - fadeOf(at * 9.)));
-      float churned = smoothstep(.2, .95, wake.z * (.3 + 1.25 * detail(at * 2.3 - WIND * beat * .5, RIPPLE).z)) * .84;
+      // Break the wake into patches of spray instead of one unbroken crest.
+      vec4 spray = detail(at * 6.4 - WIND * beat * 2., RIPPLE);
+      float churned = smoothstep(.16, .91, wake.z * (.2 + 1.45 * spray.z)) * .88;
+      ripple += wake.z * leaning(spray) * .8;
       foam = max(foam, churned);
       tone = mix(tone, vec3(.86, .92, .92), foam);
       diffuseColor.rgb = diffuse * tone * mix(vec3(1.), vec3(.3, .42, .5), uNight);`)
